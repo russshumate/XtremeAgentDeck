@@ -1,21 +1,21 @@
-# AgentDeck
+# XtremeAgentDeck
 
 **Run your AI coding agents from anywhere: one board for every session, everything that feeds them, and everything waiting on you.**
 
-AgentDeck is a cross-platform app, built with [Uno Platform](https://platform.uno), for developers who work through several AI coding agents (such as Claude Code) at once. It runs next to your agents on your desktop and puts them on a board you can see and drive from your phone, a browser or another computer.
+XtremeAgentDeck is a cross-platform app, built with [Uno Platform](https://platform.uno), for developers who work through several AI coding agents (such as Claude Code) at once. It runs next to your agents on your desktop and puts them on a board you can see and drive from your phone, a browser or another computer.
 
-> Working title. AgentDeck is our entry for **UNO TANK** (Uno Platform, finals at UNOCONF 2027).
+> Working title. XtremeAgentDeck is our entry for **UNO TANK** (Uno Platform, finals at UNOCONF 2027).
 ---
 
 ## The story
 
 We spent two weeks on a cruise, with our agents still working at home. The desktop session kept running, but keeping it moving from a phone on ship Wi-Fi was painful: we couldn't tell at a glance which sessions were done, stuck or waiting on us. New tickets and teammates' messages piled up unseen. Agents that could have started on new work sat idle until we got back to a keyboard.
 
-Coding with agents changed the developer's job from writing changes to keeping several agents moving. AgentDeck is the tool for that job, and it has to work wherever you are.
+Coding with agents changed the developer's job from writing changes to keeping several agents moving. XtremeAgentDeck is the tool for that job, and it has to work wherever you are.
 
 ## The problems it solves
 
-1. **Driving your desktop agents from anywhere.** Your agents and your code stay on your desktop. From a phone, a browser or another machine you can follow a session, answer it, steer it and start new ones, over a slow, unreliable connection: AgentDeck sends small updates instead of streaming a screen, keeps working through dropouts and catches up when the connection returns.
+1. **Driving your desktop agents from anywhere.** Your agents and your code stay on your desktop. From a phone, a browser or another machine you can follow a session, answer it, steer it and start new ones, over a slow, unreliable connection: XtremeAgentDeck sends small updates instead of streaming a screen, keeps working through dropouts and catches up when the connection returns.
 2. **Seeing where every session stands.** Every session is a card on a board, in a column that says what it is waiting for: you, a review, a test run, a free slot. Lanes group them by project, and the ones that need you are always on top.
 3. **Seeing everything that feeds your work.** Issue trackers (Jira first), email (Outlook first) and messages from teammates' agents, in one feed next to the board. You can act on an item where it appears, and turn any item into work for an agent.
 4. **Starting work without waiting for you.** Triggers start an agent when new work arrives, such as a ticket assigned to you. Rules decide which work starts on its own, which gets read and summarized first, and which waits for you.
@@ -67,7 +67,7 @@ Remote comes early on purpose: it is the part with the most unknowns (connection
 
 ## How we're building it
 
-AgentDeck is built with AI-assisted development, the subject of the contest:
+XtremeAgentDeck is built with AI-assisted development, the subject of the contest:
 
 - **Claude Code** (Anthropic), on our own Anthropic account.
 - **Uno Platform MCPs**: the documentation MCP and the App MCP, so the agent can run the app, inspect its visual tree and verify each change in the running app.
