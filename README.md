@@ -4,8 +4,7 @@
 
 AgentDeck is a cross-platform app, built with [Uno Platform](https://platform.uno), for developers who work through several AI coding agents (such as Claude Code) at once. It runs next to your agents on your desktop and puts them on a board you can see and drive from your phone, a browser or another computer.
 
-> Working title. AgentDeck is our entry for **UNO TANK** (Uno Platform, finals at UNOCONF 2027). AgentDeck is a new app, started from scratch with Uno Platform after the contest launched on December 18, 2026.
-
+> Working title. AgentDeck is our entry for **UNO TANK** (Uno Platform, finals at UNOCONF 2027).
 ---
 
 ## The story
