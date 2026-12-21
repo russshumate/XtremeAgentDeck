@@ -4,7 +4,7 @@
 
 XtremeAgentDeck is a cross-platform app, built with [Uno Platform](https://platform.uno), for developers who work through several AI coding agents (such as Claude Code) at once. It runs next to your agents on your desktop and puts them on a board you can see and drive from your phone, a browser or another computer.
 
-> Working title. XtremeAgentDeck is our entry for **UNO TANK** (Uno Platform, finals at UNOCONF 2027).
+> XtremeAgentDeck is our entry for **UNO TANK** (Uno Platform, finals at UNOCONF 2027).
 ---
 
 ## The story
