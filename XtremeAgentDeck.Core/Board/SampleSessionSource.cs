@@ -1,0 +1,45 @@
+namespace XtremeAgentDeck.Core.Board;
+
+/// <summary>
+/// Made-up sessions for the first board screen, until real session discovery arrives.
+/// The projects, branches and tasks are fictional.
+/// </summary>
+public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
+{
+    public SampleSessionSource() : this(TimeProvider.System) { }
+
+    public ValueTask<IReadOnlyList<SessionCard>> GetSessionsAsync(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        DateTimeOffset Ago(int minutes) => now.AddMinutes(-minutes);
+
+        IReadOnlyList<SessionCard> sessions =
+        [
+            new("s1", "Add rate limiting to the public API", "storefront-api", "feat/rate-limits", "Claude Code",
+                SessionStatus.NeedsYou, "Permission prompt: run database migration", Ago(42)),
+            new("s2", "Fix flaky checkout test", "storefront-web", "fix/checkout-flake", "Claude Code",
+                SessionStatus.NeedsYou, "Asks: keep the retry or remove the test?", Ago(18)),
+            new("s3", "Release notes for 2.4", "docs-site", "docs/release-2.4", "Claude Code",
+                SessionStatus.NeedsYou, "Approval: push to main", Ago(5)),
+
+            new("s4", "Migrate image uploads to streaming", "storefront-api", "feat/stream-uploads", "Claude Code",
+                SessionStatus.Working, "Running the test suite (212 of 480)", Ago(1)),
+            new("s5", "Dark mode for the settings page", "storefront-web", "feat/settings-dark", "Claude Code",
+                SessionStatus.Working, "Editing SettingsPage.xaml", Ago(3)),
+            new("s6", "Upgrade the logging library", "billing-worker", "chore/logging-upgrade", "Claude Code",
+                SessionStatus.Working, "Queued: waiting for a free slot", Ago(9)),
+
+            new("s7", "Paginate the orders endpoint", "storefront-api", "feat/orders-paging", "Claude Code",
+                SessionStatus.ReadyToReview, "Pull request #318 opened, checks passed", Ago(55)),
+            new("s8", "Tidy up the onboarding copy", "docs-site", "docs/onboarding-copy", "Claude Code",
+                SessionStatus.ReadyToReview, "Pull request #77 opened, checks running", Ago(130)),
+
+            new("s9", "Retry failed webhook deliveries", "billing-worker", "feat/webhook-retry", "Claude Code",
+                SessionStatus.Done, "Merged and deployed", Ago(60 * 5)),
+            new("s10", "Remove the legacy search page", "storefront-web", "chore/remove-legacy-search", "Claude Code",
+                SessionStatus.Done, "Merged, ticket closed", Ago(60 * 26)),
+        ];
+
+        return ValueTask.FromResult(sessions);
+    }
+}

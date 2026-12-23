@@ -1,0 +1,43 @@
+<Project Sdk="Uno.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\XtremeAgentDeck.Core\XtremeAgentDeck.Core.csproj" />
+  </ItemGroup>
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-android;net10.0-ios;net10.0-browserwasm;net10.0-desktop;net10.0</TargetFrameworks>
+    <!-- CI builds one platform at a time: pass -p:AppTargets=net10.0-desktop (for example) to build only that. -->
+    <TargetFrameworks Condition="'$(AppTargets)' != ''">$(AppTargets)</TargetFrameworks>
+
+    <OutputType>Exe</OutputType>
+    <UnoSingleProject>true</UnoSingleProject>
+
+    <!-- Display name -->
+    <ApplicationTitle>XtremeAgentDeck</ApplicationTitle>
+    <!-- App Identifier -->
+    <ApplicationId>io.github.russshumate.agentdeck</ApplicationId>
+    <!-- Versions -->
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <!-- Package Publisher -->
+    <ApplicationPublisher>O=XtremeAgentDeck</ApplicationPublisher>
+    <!-- Package Description -->
+    <Description>XtremeAgentDeck powered by Uno Platform.</Description>
+
+    <!--
+      UnoFeatures are used to quickly add and manage features enabled for your app.
+      https://aka.platform.uno/singleproject-features
+    -->
+    <UnoFeatures>
+      Hosting;
+      Toolkit;
+      Logging;
+      MVUX;
+      Configuration;
+      HttpKiota;
+      Serialization;
+      Navigation;
+      ThemeService;
+      Skia;
+    </UnoFeatures>
+  </PropertyGroup>
+
+</Project>

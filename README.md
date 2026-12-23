@@ -5,17 +5,31 @@
 XtremeAgentDeck is a cross-platform app, built with [Uno Platform](https://platform.uno), for developers who work through several AI coding agents (such as Claude Code) at once. It runs next to your agents on your desktop and puts them on a board you can see and drive from your phone, a browser or another computer.
 
 > XtremeAgentDeck is our entry for **UNO TANK** (Uno Platform, finals at UNOCONF 2027).
+
+![The XtremeAgentDeck board on desktop, light theme](docs/images/board-light.png)
+
+<p>
+  <img src="docs/images/board-dark.png" alt="The board in the dark theme" width="68%">
+  <img src="docs/images/board-phone.png" alt="The board on a narrow screen, with Needs you on top" width="28%">
+</p>
+
 ---
 
 ## The story
 
-We spent two weeks on a cruise, with our agents still working at home. The desktop session kept running, but keeping it moving from a phone on ship Wi-Fi was painful: we couldn't tell at a glance which sessions were done, stuck or waiting on us. New tickets and teammates' messages piled up unseen. Agents that could have started on new work sat idle until we got back to a keyboard.
+We spent two weeks on a cruise, with our agents still working at home. The ship's Wi-Fi was fine, and we reached the desktop with Remote Desktop from our laptops. The connection was never the problem. The problems were the same ones we have sitting at the desk:
 
-Coding with agents changed the developer's job from writing changes to keeping several agents moving. XtremeAgentDeck is the tool for that job, and it has to work wherever you are.
+- We couldn't tell at a glance which sessions were done, stuck or waiting on us.
+- New tickets and teammates' messages piled up unseen.
+- Agents that could have started on new work sat idle until we noticed.
+
+Remoting back into the desktop only added a layer: a whole desktop squeezed into a laptop window, just to read one line or answer one question. A companion app running locally on the laptop would have been the better way to work: its own window, its own board and inbox, talking to the agents on the desktop.
+
+Coding with agents changed the developer's job from writing changes to keeping several agents moving. That job needs organizing, at the desk or away from it. XtremeAgentDeck is the tool for that job, and it works wherever you are.
 
 ## The problems it solves
 
-1. **Driving your desktop agents from anywhere.** Your agents and your code stay on your desktop. From a phone, a browser or another machine you can follow a session, answer it, steer it and start new ones, over a slow, unreliable connection: XtremeAgentDeck sends small updates instead of streaming a screen, keeps working through dropouts and catches up when the connection returns.
+1. **One home for your sessions, reachable from anywhere.** Running an agent app on each of your devices gives you a separate set of sessions on each one, and none of them knows about the others. Remoting back into the desktop works, but it means driving a whole desktop through a window. XtremeAgentDeck keeps every session on one primary desktop, the single source of truth, where your agents and your code stay. On your laptop, phone or a browser it runs as a local companion app, a window onto that desktop: you follow a session, answer it, steer it and start new ones there. A slow or unreliable connection doesn't stop you either: the companion exchanges small updates instead of streaming a screen, keeps working through dropouts and catches up when the connection returns.
 2. **Seeing where every session stands.** Every session is a card on a board, in a column that says what it is waiting for: you, a review, a test run, a free slot. Lanes group them by project, and the ones that need you are always on top.
 3. **Seeing everything that feeds your work.** Issue trackers (Jira first), email (Outlook first) and messages from teammates' agents, in one feed next to the board. You can act on an item where it appears, and turn any item into work for an agent.
 4. **Starting work without waiting for you.** Triggers start an agent when new work arrives, such as a ticket assigned to you. Rules decide which work starts on its own, which gets read and summarized first, and which waits for you.
@@ -64,6 +78,13 @@ Remote comes early on purpose: it is the part with the most unknowns (connection
 - More agent tools beyond Claude Code.
 - Team boards: several developers' agents on one board.
 - Voice input on the phone, usage and cost per session.
+- **Push instead of polling.** Jira (webhooks), Outlook (Microsoft Graph change notifications) and GitHub (webhooks) can notify on change. Each needs a public HTTPS endpoint, so a small cloud receiver (such as an Azure Function) does three things:
+  - takes the webhook and checks its signature;
+  - passes a short "source X changed" signal to the host, through the relay the app already uses for companions (or a hub such as Azure SignalR Service);
+  - lets the host re-read only that source.
+
+  The receiver also renews subscriptions: Graph mail subscriptions last about 3 days, and app-registered Jira webhooks 30 days. Until then the feed polls, about every minute for the issue tracker.
+- **Watch local files instead of polling.** Agent session files and git folders are watched for changes rather than read on a timer.
 
 ## How we're building it
 
@@ -73,6 +94,35 @@ XtremeAgentDeck is built with AI-assisted development, the subject of the contes
 - **Uno Platform MCPs**: the documentation MCP and the App MCP, so the agent can run the app, inspect its visual tree and verify each change in the running app.
 
 Every AI tool used is listed in the final submission, as the contest asks.
+
+## Build and run
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and the Uno Platform tooling. Run [`uno-check`](https://aka.platform.uno/uno-check) once to install what is missing.
+
+```shell
+# Desktop (Windows, macOS, Linux)
+dotnet run --project XtremeAgentDeck -f net10.0-desktop
+
+# Browser (WebAssembly); needs: dotnet workload install wasm-tools
+dotnet run --project XtremeAgentDeck -f net10.0-browserwasm
+
+# Tests
+dotnet test XtremeAgentDeck.Tests
+```
+
+The solution:
+
+| Project | What it holds |
+|---|---|
+| `XtremeAgentDeck` | The Uno Platform app (single project, Fluent theme, MVUX) for desktop, WebAssembly, Android and iOS |
+| `XtremeAgentDeck.Core` | Plain .NET: sessions, board columns and the rules that arrange them, with no UI |
+| `XtremeAgentDeck.Tests` | Unit tests for `XtremeAgentDeck.Core` |
+
+The board shows sample sessions for now; real session discovery arrives in Phase 1.
+
+## License
+
+[MIT](LICENSE)
 
 ## Status
 

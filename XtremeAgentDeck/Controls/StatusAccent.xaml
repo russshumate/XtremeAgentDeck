@@ -1,0 +1,34 @@
+<UserControl x:Class="XtremeAgentDeck.Controls.StatusAccent"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False">
+  <!-- A block of the colour that belongs to a session status. Theme resources in the states keep it right in light and dark. -->
+  <Border x:Name="Fill"
+          CornerRadius="{x:Bind CornerRadius, Mode=OneWay}"
+          Background="{ThemeResource StatusWorkingBrush}">
+    <VisualStateManager.VisualStateGroups>
+      <VisualStateGroup x:Name="StatusStates">
+        <VisualState x:Name="NeedsYou">
+          <VisualState.Setters>
+            <Setter Target="Fill.Background" Value="{ThemeResource StatusNeedsYouBrush}" />
+          </VisualState.Setters>
+        </VisualState>
+        <VisualState x:Name="Working">
+          <VisualState.Setters>
+            <Setter Target="Fill.Background" Value="{ThemeResource StatusWorkingBrush}" />
+          </VisualState.Setters>
+        </VisualState>
+        <VisualState x:Name="ReadyToReview">
+          <VisualState.Setters>
+            <Setter Target="Fill.Background" Value="{ThemeResource StatusReadyToReviewBrush}" />
+          </VisualState.Setters>
+        </VisualState>
+        <VisualState x:Name="Done">
+          <VisualState.Setters>
+            <Setter Target="Fill.Background" Value="{ThemeResource StatusDoneBrush}" />
+          </VisualState.Setters>
+        </VisualState>
+      </VisualStateGroup>
+    </VisualStateManager.VisualStateGroups>
+  </Border>
+</UserControl>

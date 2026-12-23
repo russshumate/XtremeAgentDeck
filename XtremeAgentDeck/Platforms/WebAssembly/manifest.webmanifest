@@ -1,0 +1,10 @@
+{
+  "background_color": "#ffffff",
+  "description": "XtremeAgentDeck",
+  "display": "standalone",
+  "name": "XtremeAgentDeck",
+  "short_name": "XtremeAgentDeck",
+  "start_url": "/index.html",
+  "theme_color": "#ffffff",
+  "scope": "/"
+}
