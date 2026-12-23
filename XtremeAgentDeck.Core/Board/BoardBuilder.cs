@@ -40,6 +40,45 @@ public static class BoardBuilder
             .ToImmutableList();
     }
 
+    /// <summary>
+    /// Builds one lane per project. Lanes with cards waiting for you come first (the longest
+    /// wait first); the rest follow, most recent activity first.
+    /// </summary>
+    public static ImmutableList<BoardLane> BuildLanes(
+        IEnumerable<SessionCard> sessions, DateTimeOffset now, IReadOnlySet<string>? folded = null)
+    {
+        return sessions
+            .GroupBy(s => s.Project, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new
+            {
+                Lane = new BoardLane(g.First().Project, Build(g, now), folded?.Contains(g.Key) == true),
+                OldestWait = g.Where(s => s.Status == SessionStatus.NeedsYou).Select(s => (DateTimeOffset?)s.LastActivity).Min(),
+                Latest = g.Max(s => s.LastActivity),
+            })
+            .OrderBy(x => x.OldestWait is null)
+            .ThenBy(x => x.OldestWait)
+            .ThenByDescending(x => x.Latest)
+            .Select(x => x.Lane)
+            .ToImmutableList();
+    }
+
+    /// <summary>
+    /// True when the card matches every word of the search: each word must appear in the title,
+    /// project, branch, folder, detail, agent or column name. A blank search matches everything.
+    /// </summary>
+    public static bool Matches(SessionCard card, string? search)
+    {
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            return true;
+        }
+
+        string[] fields = [card.Title, card.Project, card.Branch, card.Folder, card.Detail, card.Agent, TitleOf(card.Status)];
+        return search
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .All(word => fields.Any(f => f.Contains(word, StringComparison.OrdinalIgnoreCase)));
+    }
+
     /// <summary>Formats an age as short text: "now", "12m", "3h" or "2d".</summary>
     public static string FormatAge(TimeSpan age) => age switch
     {

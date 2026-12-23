@@ -32,12 +32,16 @@
           </Grid>
           <TextBlock Text="{Binding Title}"
                      Style="{StaticResource BodyStrongTextBlockStyle}"
-                     TextWrapping="WrapWholeWords" />
+                     TextWrapping="WrapWholeWords"
+                     MaxLines="3"
+                     TextTrimming="CharacterEllipsis" />
           <TextBlock Text="{Binding Detail}"
                      Style="{StaticResource BodyTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                     TextWrapping="WrapWholeWords" />
-          <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                     TextWrapping="WrapWholeWords"
+                     MaxLines="4"
+                     TextTrimming="CharacterEllipsis" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,4,0,0">
             <TextBlock Text="{Binding Branch}"
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
@@ -53,7 +57,7 @@
 
     <!-- A column's header: status dot, title and card count. -->
     <DataTemplate x:Key="ColumnHeaderTemplate">
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="16,14,16,10">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="12,10">
         <controls:StatusAccent Status="{Binding Status}" Width="10" Height="10" CornerRadius="5" VerticalAlignment="Center" />
         <TextBlock Grid.Column="1" Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" />
         <Border Grid.Column="2"
@@ -72,54 +76,93 @@
       <StackPanel Spacing="8" />
     </ItemsPanelTemplate>
 
-    <!-- Wide screens: fixed-width columns side by side, each scrolling on its own. -->
-    <DataTemplate x:Key="WideColumnTemplate">
-      <Grid Width="320"
-            RowDefinitions="Auto,*"
-            Background="{ThemeResource LayerFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            CornerRadius="8">
-        <ContentControl Content="{Binding}"
-                        ContentTemplate="{StaticResource ColumnHeaderTemplate}"
-                        HorizontalContentAlignment="Stretch"
-                        IsTabStop="False" />
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-          <StackPanel Padding="12,0,12,12">
-            <TextBlock Text="Nothing here"
-                       Margin="4,8"
-                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                       Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
-            <ItemsControl ItemsSource="{Binding Cards}"
-                          ItemTemplate="{StaticResource CardTemplate}"
-                          ItemsPanel="{StaticResource CardStackPanel}"
-                          IsTabStop="False" />
-          </StackPanel>
-        </ScrollViewer>
-      </Grid>
+    <ItemsPanelTemplate x:Key="EqualColumns">
+      <controls:EqualColumnsPanel Spacing="12" MinColumnWidth="150" />
+    </ItemsPanelTemplate>
+
+    <!-- A lane's header: a button that folds and unfolds the lane. -->
+    <DataTemplate x:Key="LaneHeaderTemplate">
+      <Button HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Left"
+              Background="Transparent"
+              BorderThickness="0"
+              Padding="8,6"
+              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.ToggleLane}"
+              CommandParameter="{Binding Project}"
+              AutomationProperties.Name="{Binding Project}"
+              ToolTipService.ToolTip="Fold or unfold this project">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <FontIcon Glyph="{Binding FoldGlyph}" FontSize="12" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Project}" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding CountsText}"
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
     </DataTemplate>
 
-    <!-- Narrow screens (phones): the columns stacked, Needs you on top, the whole page scrolling. -->
-    <DataTemplate x:Key="NarrowColumnTemplate">
-      <StackPanel>
+    <!-- Wide screens: a lane is a row; its cards sit under the column headers. -->
+    <DataTemplate x:Key="WideLaneTemplate">
+      <StackPanel Spacing="6" Margin="0,0,0,14">
         <ContentControl Content="{Binding}"
-                        ContentTemplate="{StaticResource ColumnHeaderTemplate}"
+                        ContentTemplate="{StaticResource LaneHeaderTemplate}"
                         HorizontalContentAlignment="Stretch"
                         IsTabStop="False" />
-        <TextBlock Text="Nothing here"
-                   Margin="16,0,16,8"
-                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                   Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
-        <ItemsControl ItemsSource="{Binding Cards}"
-                      ItemTemplate="{StaticResource CardTemplate}"
-                      ItemsPanel="{StaticResource CardStackPanel}"
-                      Margin="12,0,12,8"
-                      IsTabStop="False" />
+        <ItemsControl ItemsSource="{Binding Columns}"
+                      ItemsPanel="{StaticResource EqualColumns}"
+                      Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}}"
+                      IsTabStop="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                      BorderThickness="1"
+                      CornerRadius="8"
+                      Padding="8"
+                      MinHeight="48">
+                <ItemsControl ItemsSource="{Binding Cards}"
+                              ItemTemplate="{StaticResource CardTemplate}"
+                              ItemsPanel="{StaticResource CardStackPanel}"
+                              IsTabStop="False" />
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- Narrow screens (phones): each lane stacks only the columns that have cards. -->
+    <DataTemplate x:Key="NarrowLaneTemplate">
+      <StackPanel Margin="0,0,0,8">
+        <ContentControl Content="{Binding}"
+                        ContentTemplate="{StaticResource LaneHeaderTemplate}"
+                        HorizontalContentAlignment="Stretch"
+                        IsTabStop="False" />
+        <ItemsControl ItemsSource="{Binding NonEmptyColumns}"
+                      Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}}"
+                      IsTabStop="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <StackPanel>
+                <ContentControl Content="{Binding}"
+                                ContentTemplate="{StaticResource ColumnHeaderTemplate}"
+                                HorizontalContentAlignment="Stretch"
+                                IsTabStop="False" />
+                <ItemsControl ItemsSource="{Binding Cards}"
+                              ItemTemplate="{StaticResource CardTemplate}"
+                              ItemsPanel="{StaticResource CardStackPanel}"
+                              Margin="0,0,0,8"
+                              IsTabStop="False" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
     </DataTemplate>
   </Page.Resources>
 
-  <Grid utu:SafeArea.Insets="VisibleBounds" RowDefinitions="Auto,*">
+  <Grid utu:SafeArea.Insets="VisibleBounds" RowDefinitions="Auto,Auto,*">
     <VisualStateManager.VisualStateGroups>
       <VisualStateGroup x:Name="LayoutStates">
         <VisualState x:Name="Wide">
@@ -133,61 +176,108 @@
           </VisualState.StateTriggers>
           <VisualState.Setters>
             <Setter Target="WideBoard.Visibility" Value="Collapsed" />
+            <Setter Target="ColumnHeaders.Visibility" Value="Collapsed" />
             <Setter Target="NarrowBoard.Visibility" Value="Visible" />
             <Setter Target="Header.Padding" Value="16,12" />
+            <Setter Target="SearchBox.(Grid.Row)" Value="1" />
+            <Setter Target="SearchBox.(Grid.Column)" Value="0" />
+            <Setter Target="SearchBox.(Grid.ColumnSpan)" Value="3" />
+            <Setter Target="SearchBox.Width" Value="NaN" />
+            <Setter Target="SearchBox.Margin" Value="0,10,0,0" />
           </VisualState.Setters>
         </VisualState>
       </VisualStateGroup>
     </VisualStateManager.VisualStateGroups>
 
-    <!-- Header -->
-    <Grid x:Name="Header" ColumnDefinitions="*,Auto" Padding="24,16,24,16">
-      <StackPanel Spacing="2">
+    <!-- Header: title and counts, search, and the board's buttons. -->
+    <Grid x:Name="Header" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" Padding="24,16,24,12">
+      <StackPanel Spacing="2" VerticalAlignment="Center">
         <TextBlock Text="XtremeAgentDeck"
                    Style="{StaticResource SubtitleTextBlockStyle}"
                    AutomationProperties.HeadingLevel="Level1" />
         <TextBlock Text="{Binding Summary}"
                    Style="{StaticResource CaptionTextBlockStyle}"
-                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   TextTrimming="CharacterEllipsis"
+                   AutomationProperties.AutomationId="BoardSummary" />
       </StackPanel>
-      <Button Grid.Column="1"
-              VerticalAlignment="Center"
-              Command="{Binding ToggleTheme}"
-              ToolTipService.ToolTip="Switch between light and dark"
-              AutomationProperties.Name="Switch between light and dark"
-              AutomationProperties.AutomationId="ThemeToggleButton">
-        <FontIcon Glyph="&#xE793;" FontSize="16" />
-      </Button>
+      <TextBox x:Name="SearchBox"
+               Grid.Column="1"
+               Width="320"
+               VerticalAlignment="Center"
+               PlaceholderText="Search sessions"
+               Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+               AutomationProperties.Name="Search sessions"
+               AutomationProperties.AutomationId="SearchBox" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <Button Command="{Binding UnfoldAll}"
+                ToolTipService.ToolTip="Unfold every project"
+                AutomationProperties.Name="Unfold every project"
+                AutomationProperties.AutomationId="UnfoldAllButton">
+          <FontIcon Glyph="&#xE740;" FontSize="16" />
+        </Button>
+        <Button Command="{Binding FoldAll}"
+                ToolTipService.ToolTip="Fold every project"
+                AutomationProperties.Name="Fold every project"
+                AutomationProperties.AutomationId="FoldAllButton">
+          <FontIcon Glyph="&#xE73F;" FontSize="16" />
+        </Button>
+        <Button Command="{Binding ToggleTheme}"
+                ToolTipService.ToolTip="Switch between light and dark"
+                AutomationProperties.Name="Switch between light and dark"
+                AutomationProperties.AutomationId="ThemeToggleButton">
+          <FontIcon Glyph="&#xE793;" FontSize="16" />
+        </Button>
+      </StackPanel>
     </Grid>
 
-    <!-- Wide board -->
-    <ScrollViewer x:Name="WideBoard"
+    <!-- Wide: the column headers, lined up with every lane's columns below. -->
+    <ItemsControl x:Name="ColumnHeaders"
                   Grid.Row="1"
-                  HorizontalScrollMode="Enabled"
-                  HorizontalScrollBarVisibility="Auto"
-                  VerticalScrollMode="Disabled"
-                  VerticalScrollBarVisibility="Disabled"
+                  ItemsSource="{Binding Columns}"
+                  ItemsPanel="{StaticResource EqualColumns}"
+                  Margin="24,0,24,8"
+                  IsTabStop="False">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  BorderThickness="1"
+                  CornerRadius="8">
+            <ContentControl Content="{Binding}"
+                            ContentTemplate="{StaticResource ColumnHeaderTemplate}"
+                            HorizontalContentAlignment="Stretch"
+                            IsTabStop="False" />
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <TextBlock Grid.Row="2"
+               Text="No sessions match the search."
+               Margin="24,16"
+               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+               Visibility="{Binding NothingMatches, Converter={StaticResource BoolToVisibility}}"
+               AutomationProperties.AutomationId="NothingMatches" />
+
+    <!-- Wide board: one row per project. -->
+    <ScrollViewer x:Name="WideBoard"
+                  Grid.Row="2"
                   AutomationProperties.AutomationId="WideBoard">
-      <ItemsControl ItemsSource="{Binding Columns}"
-                    ItemTemplate="{StaticResource WideColumnTemplate}"
+      <ItemsControl ItemsSource="{Binding Lanes}"
+                    ItemTemplate="{StaticResource WideLaneTemplate}"
                     Padding="24,0,24,24"
-                    IsTabStop="False">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <StackPanel Orientation="Horizontal" Spacing="16" />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-      </ItemsControl>
+                    IsTabStop="False" />
     </ScrollViewer>
 
-    <!-- Narrow board -->
+    <!-- Narrow board: projects stacked, each with its own columns. -->
     <ScrollViewer x:Name="NarrowBoard"
-                  Grid.Row="1"
+                  Grid.Row="2"
                   Visibility="Collapsed"
                   AutomationProperties.AutomationId="NarrowBoard">
-      <ItemsControl ItemsSource="{Binding Columns}"
-                    ItemTemplate="{StaticResource NarrowColumnTemplate}"
-                    Padding="0,0,0,16"
+      <ItemsControl ItemsSource="{Binding Lanes}"
+                    ItemTemplate="{StaticResource NarrowLaneTemplate}"
+                    Padding="12,0,12,16"
                     IsTabStop="False" />
     </ScrollViewer>
   </Grid>
