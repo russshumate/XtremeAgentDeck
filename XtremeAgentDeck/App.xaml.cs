@@ -73,8 +73,7 @@ public partial class App : Application
                 .ConfigureServices((context, services) =>
                 {
                     services.AddSingleton(TimeProvider.System);
-                    // Sample sessions until real session discovery arrives.
-                    services.AddSingleton<ISessionSource, SampleSessionSource>();
+                    services.AddSingleton<ISessionSource>(sp => ChooseSessionSource(sp.GetRequiredService<TimeProvider>()));
                 })
                 .UseNavigation(ReactiveViewModelMappings.ViewModelMappings, RegisterRoutes)
             );
@@ -89,6 +88,26 @@ public partial class App : Application
             () => Task.FromResult(builder.Build()),
             initialRoute: "Board"
         );
+    }
+
+    /// <summary>
+    /// The real Claude Code sessions on a desktop that has them; the made-up sample sessions
+    /// anywhere else, or when XTREMEAGENTDECK_SAMPLE_SESSIONS=1 (for screenshots and demos).
+    /// </summary>
+    private static ISessionSource ChooseSessionSource(TimeProvider time)
+    {
+        var wantSample = Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SAMPLE_SESSIONS") == "1";
+        var isDesktop = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+        if (!wantSample && isDesktop)
+        {
+            var claude = new ClaudeCodeSessionSource(time);
+            if (claude.IsAvailable)
+            {
+                return claude;
+            }
+        }
+
+        return new SampleSessionSource(time);
     }
 
     private static void RegisterRoutes(IViewRegistry views, IRouteRegistry routes)

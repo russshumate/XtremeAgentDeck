@@ -1,0 +1,294 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading.Channels;
+using XtremeAgentDeck.Core.Board;
+
+namespace XtremeAgentDeck.Core.Sessions.ClaudeCode;
+
+/// <summary>Where to look for Claude Code sessions, and how far back.</summary>
+public sealed record ClaudeCodeOptions
+{
+    /// <summary>The Claude Code data folder: CLAUDE_CONFIG_DIR when set, otherwise ~/.claude.</summary>
+    public string Home { get; init; } = DefaultHome();
+
+    /// <summary>Ended sessions older than this stay off the board.</summary>
+    public TimeSpan RecentWindow { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>The most ended sessions to show; running sessions always show.</summary>
+    public int MaxEndedSessions { get; init; } = 60;
+
+    /// <summary>How often the board refreshes even when no file changed (ages, ended processes).</summary>
+    public TimeSpan RefreshInterval { get; init; } = TimeSpan.FromSeconds(30);
+
+    public static string DefaultHome() =>
+        Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } dir
+            ? dir
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
+}
+
+/// <summary>
+/// Finds Claude Code sessions on this machine by reading the files Claude Code already writes:
+/// <c>sessions/&lt;pid&gt;.json</c> for the processes running now, and
+/// <c>projects/&lt;folder&gt;/&lt;session&gt;.jsonl</c> for each session's transcript.
+/// It only reads; it never changes those files.
+/// </summary>
+public sealed partial class ClaudeCodeSessionSource : ISessionSource
+{
+    private readonly ClaudeCodeOptions _options;
+    private readonly TimeProvider _time;
+    private readonly Func<int, bool> _isRunning;
+    private readonly ConcurrentDictionary<string, (long Length, DateTime WrittenUtc, TranscriptSummary Summary)> _cache = new();
+
+    public ClaudeCodeSessionSource(ClaudeCodeOptions options, TimeProvider time, Func<int, bool>? isRunning = null)
+    {
+        _options = options;
+        _time = time;
+        _isRunning = isRunning ?? IsProcessRunning;
+    }
+
+    public ClaudeCodeSessionSource(TimeProvider time) : this(new ClaudeCodeOptions(), time) { }
+
+    private string SessionsDir => Path.Combine(_options.Home, "sessions");
+    private string ProjectsDir => Path.Combine(_options.Home, "projects");
+
+    /// <summary>True when the Claude Code data folder exists on this machine.</summary>
+    public bool IsAvailable => Directory.Exists(ProjectsDir);
+
+    public ValueTask<IReadOnlyList<SessionCard>> GetSessionsAsync(CancellationToken ct) =>
+        new(Task.Run(() => Load(ct), ct));
+
+    public async IAsyncEnumerable<IReadOnlyList<SessionCard>> WatchAsync([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+        using var sessionsWatcher = Watch(SessionsDir, "*.json", includeSubdirectories: false, changes.Writer);
+        using var projectsWatcher = Watch(ProjectsDir, "*.jsonl", includeSubdirectories: true, changes.Writer);
+
+        while (!ct.IsCancellationRequested)
+        {
+            yield return await GetSessionsAsync(ct);
+
+            // Wait for a file change or the refresh interval, whichever comes first.
+            using var tick = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            tick.CancelAfter(_options.RefreshInterval);
+            try
+            {
+                await changes.Reader.ReadAsync(tick.Token);
+                // A busy session writes many lines in a burst: let it settle before reading.
+                await Task.Delay(TimeSpan.FromMilliseconds(750), ct);
+                changes.Reader.TryRead(out _);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Refresh interval passed with no change.
+            }
+        }
+    }
+
+    private IReadOnlyList<SessionCard> Load(CancellationToken ct)
+    {
+        var now = _time.GetUtcNow();
+        var live = ReadLiveSessions();
+        var cards = new List<SessionCard>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Running sessions first: they always show, however old their transcript is.
+        foreach (var session in live.Values)
+        {
+            ct.ThrowIfCancellationRequested();
+            var transcript = FindTranscript(session) is { } path ? Summarize(path) : null;
+            cards.Add(ToCard(session, transcript ?? new TranscriptSummary { SessionId = session.SessionId, Folder = session.Folder }, now));
+            seen.Add(session.SessionId);
+        }
+
+        // Then the most recent ended sessions.
+        var cutoff = now.UtcDateTime - _options.RecentWindow;
+        var recent = RecentTranscripts(cutoff)
+            .Where(f => !seen.Contains(Path.GetFileNameWithoutExtension(f.Name)))
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .Take(_options.MaxEndedSessions);
+
+        foreach (var file in recent)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (Summarize(file.FullName) is { LastActivity: not null } transcript)
+            {
+                cards.Add(ToCard(null, transcript, now));
+            }
+        }
+
+        return cards;
+    }
+
+    private static SessionCard ToCard(LiveSession? live, TranscriptSummary transcript, DateTimeOffset now)
+    {
+        var folder = transcript.Folder ?? live?.Folder ?? "";
+        var status = SessionRules.StatusOf(live, transcript);
+        return new SessionCard(
+            transcript.SessionId,
+            SessionRules.TitleOf(live, transcript, folder),
+            SessionRules.ProjectOf(folder),
+            SessionRules.BranchOf(transcript.Branch),
+            SessionRules.AgentName,
+            status,
+            SessionRules.DetailOf(status, live, transcript),
+            transcript.LastActivity ?? now)
+        {
+            Folder = folder,
+        };
+    }
+
+    private Dictionary<string, LiveSession> ReadLiveSessions()
+    {
+        var result = new Dictionary<string, LiveSession>(StringComparer.OrdinalIgnoreCase);
+        if (!Directory.Exists(SessionsDir))
+        {
+            return result;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(SessionsDir, "*.json"))
+        {
+            if (ParseLiveSession(file) is { } session && _isRunning(session.Pid))
+            {
+                result[session.SessionId] = session;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Reads one <c>sessions/&lt;pid&gt;.json</c> entry; null when it can't be read.</summary>
+    public static LiveSession? ParseLiveSession(string file)
+    {
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var doc = JsonDocument.Parse(stream);
+            var o = doc.RootElement;
+            if (!o.TryGetProperty("pid", out var pid) || !pid.TryGetInt32(out var pidValue)
+                || Text(o, "sessionId") is not { Length: > 0 } sessionId)
+            {
+                return null;
+            }
+
+            return new LiveSession(pidValue, sessionId, Text(o, "cwd"), Text(o, "name"), Text(o, "status"));
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null; // Being rewritten right now, or just removed.
+        }
+
+        static string? Text(JsonElement o, string name) =>
+            o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    }
+
+    private IEnumerable<FileInfo> RecentTranscripts(DateTime cutoffUtc)
+    {
+        if (!Directory.Exists(ProjectsDir))
+        {
+            yield break;
+        }
+
+        foreach (var dir in new DirectoryInfo(ProjectsDir).EnumerateDirectories())
+        {
+            if (dir.LastWriteTimeUtc < cutoffUtc && !HasRecentFile(dir, cutoffUtc))
+            {
+                continue;
+            }
+
+            foreach (var file in dir.EnumerateFiles("*.jsonl"))
+            {
+                if (file.LastWriteTimeUtc >= cutoffUtc)
+                {
+                    yield return file;
+                }
+            }
+        }
+
+        // A folder's own time can lag behind the files in it, so check them when it looks old.
+        static bool HasRecentFile(DirectoryInfo dir, DateTime cutoff) =>
+            dir.EnumerateFiles("*.jsonl").Any(f => f.LastWriteTimeUtc >= cutoff);
+    }
+
+    private string? FindTranscript(LiveSession session)
+    {
+        var name = session.SessionId + ".jsonl";
+        if (session.Folder is { Length: > 0 } folder)
+        {
+            var guess = Path.Combine(ProjectsDir, EncodeFolder(folder), name);
+            if (File.Exists(guess))
+            {
+                return guess;
+            }
+        }
+
+        return Directory.Exists(ProjectsDir)
+            ? new DirectoryInfo(ProjectsDir).EnumerateDirectories()
+                .Select(d => Path.Combine(d.FullName, name))
+                .FirstOrDefault(File.Exists)
+            : null;
+    }
+
+    /// <summary>Claude Code names a project's transcript folder after its path, with every other character as '-'.</summary>
+    public static string EncodeFolder(string folder) => NonAlphanumeric().Replace(folder, "-");
+
+    private TranscriptSummary? Summarize(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (_cache.TryGetValue(path, out var cached) && cached.Length == info.Length && cached.WrittenUtc == info.LastWriteTimeUtc)
+            {
+                return cached.Summary;
+            }
+
+            var summary = TranscriptReader.Read(path);
+            _cache[path] = (info.Length, info.LastWriteTimeUtc, summary);
+            return summary;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static FileSystemWatcher? Watch(string dir, string filter, bool includeSubdirectories, ChannelWriter<bool> changes)
+    {
+        if (!Directory.Exists(dir))
+        {
+            return null;
+        }
+
+        var watcher = new FileSystemWatcher(dir, filter)
+        {
+            IncludeSubdirectories = includeSubdirectories,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+        };
+        FileSystemEventHandler onChange = (_, _) => changes.TryWrite(true);
+        watcher.Changed += onChange;
+        watcher.Created += onChange;
+        watcher.Deleted += onChange;
+        watcher.Renamed += (_, _) => changes.TryWrite(true);
+        watcher.Error += (_, _) => changes.TryWrite(true);
+        watcher.EnableRaisingEvents = true;
+        return watcher;
+    }
+
+    private static bool IsProcessRunning(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    [GeneratedRegex("[^A-Za-z0-9]")]
+    private static partial Regex NonAlphanumeric();
+}

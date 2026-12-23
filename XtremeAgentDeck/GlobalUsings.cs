@@ -10,4 +10,5 @@ global using Uno.Extensions.Toolkit;
 global using XtremeAgentDeck.Services.Endpoints;
 global using Uno.Extensions.Http.Kiota;
 global using ApplicationExecutionState = Windows.ApplicationModel.Activation.ApplicationExecutionState;
+global using XtremeAgentDeck.Core.Sessions.ClaudeCode;
 [assembly: Uno.Extensions.Reactive.Config.BindableGenerationTool(3)]

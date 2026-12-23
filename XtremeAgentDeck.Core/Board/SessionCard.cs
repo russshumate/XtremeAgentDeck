@@ -21,4 +21,7 @@ public sealed record SessionCard(
 {
     /// <summary>How long ago the session last did something, as short text ("4m", "2h", "3d").</summary>
     public string AgeText { get; init; } = "";
+
+    /// <summary>The folder the session works in, when known.</summary>
+    public string Folder { get; init; } = "";
 }

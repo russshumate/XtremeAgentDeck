@@ -1,0 +1,186 @@
+using System.Text.Json;
+
+namespace XtremeAgentDeck.Tests;
+
+/// <summary>Session discovery against a made-up Claude Code data folder.</summary>
+public class ClaudeCodeSessionSourceTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
+
+    private string _home = "";
+
+    [SetUp]
+    public void SetUp()
+    {
+        _home = Path.Combine(Path.GetTempPath(), "agentdeck-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(_home, "sessions"));
+        Directory.CreateDirectory(Path.Combine(_home, "projects"));
+    }
+
+    [TearDown]
+    public void TearDown() => Directory.Delete(_home, recursive: true);
+
+    [Test]
+    public void Reader_takes_title_folder_branch_and_last_words()
+    {
+        var path = WriteTranscript("C:\\code\\shop", "s1", "feat/cart",
+            User("Add a cart page\nwith totals", 30),
+            Assistant("I'll start with the model.", 25),
+            Title("Cart page"),
+            Assistant("The cart page is done. Want me to open a pull request?", 20));
+
+        var summary = TranscriptReader.Read(path);
+
+        summary.SessionId.Should().Be("s1");
+        summary.Title.Should().Be("Cart page");
+        summary.FirstPrompt.Should().StartWith("Add a cart page");
+        summary.Folder.Should().Be("C:\\code\\shop");
+        summary.Branch.Should().Be("feat/cart");
+        summary.LastAssistantText.Should().StartWith("The cart page is done");
+        summary.LastActivity.Should().Be(Now.AddMinutes(-20));
+    }
+
+    [Test]
+    public void Reader_skips_subagent_lines_and_broken_lines()
+    {
+        var path = WriteTranscript("C:\\code\\shop", "s2", "main",
+            User("Tidy the README", 10),
+            Assistant("Done.", 9),
+            Sidechain(Assistant("subagent chatter", 1)),
+            "{\"type\":\"assistant\",\"message\":{\"content\":[{\"ty");
+
+        var summary = TranscriptReader.Read(path);
+
+        summary.LastAssistantText.Should().Be("Done.");
+        summary.LastActivity.Should().Be(Now.AddMinutes(-9));
+    }
+
+    [Test]
+    public void Reader_remembers_the_tool_a_busy_session_is_using()
+    {
+        var path = WriteTranscript("C:\\code\\shop", "s3", "main",
+            User("Run the tests", 5),
+            ToolUse("Bash", 4));
+
+        TranscriptReader.Read(path).LastToolName.Should().Be("Bash");
+    }
+
+    [Test]
+    public async Task Running_sessions_go_to_working_or_needs_you()
+    {
+        WriteTranscript("C:\\code\\shop", "busy-one", "feat/a", User("Build it", 3), ToolUse("Edit", 1));
+        WriteTranscript("C:\\code\\shop", "idle-one", "feat/b", User("Plan it", 9), Assistant("Here is the plan. Go ahead?", 8));
+        WriteLive(101, "busy-one", "C:\\code\\shop", "Build the thing", "busy");
+        WriteLive(102, "idle-one", "C:\\code\\shop", null, "idle");
+
+        var cards = await Source(running: [101, 102]).GetSessionsAsync(CancellationToken.None);
+
+        var busy = cards.Single(c => c.Id == "busy-one");
+        busy.Status.Should().Be(SessionStatus.Working);
+        busy.Title.Should().Be("Build the thing");
+        busy.Detail.Should().Be("Using Edit");
+
+        var idle = cards.Single(c => c.Id == "idle-one");
+        idle.Status.Should().Be(SessionStatus.NeedsYou);
+        idle.Title.Should().Be("Plan it");
+        idle.Detail.Should().Be("Here is the plan. Go ahead?");
+        idle.Project.Should().Be("shop");
+    }
+
+    [Test]
+    public async Task Ended_sessions_go_to_review_or_done_by_branch()
+    {
+        var repo = Directory.CreateDirectory(Path.Combine(_home, "shop")).FullName;
+        WriteTranscript(repo, "on-branch", "feat/c", User("Feature C", 60), Assistant("Finished.", 50));
+        WriteTranscript(repo, "on-main", "main", User("Typo fix", 60), Assistant("Fixed.", 40));
+        WriteTranscript(Path.Combine(_home, "removed-worktree"), "shipped", "feat/d", User("Feature D", 60), Assistant("Merged.", 30));
+        WriteLive(103, "on-branch", repo, null, "idle"); // Its process has exited.
+
+        var cards = await Source(running: []).GetSessionsAsync(CancellationToken.None);
+
+        cards.Single(c => c.Id == "on-branch").Status.Should().Be(SessionStatus.ReadyToReview);
+        cards.Single(c => c.Id == "on-main").Status.Should().Be(SessionStatus.Done);
+        cards.Single(c => c.Id == "shipped").Status.Should().Be(SessionStatus.Done, "its folder no longer exists");
+    }
+
+    [Test]
+    public async Task Old_ended_sessions_stay_off_the_board()
+    {
+        var path = WriteTranscript("C:\\code\\shop", "old", "main", User("Long ago", 60), Assistant("Ok.", 59));
+        File.SetLastWriteTimeUtc(path, Now.UtcDateTime.AddDays(-30));
+
+        var cards = await Source(running: []).GetSessionsAsync(CancellationToken.None);
+
+        cards.Should().NotContain(c => c.Id == "old");
+    }
+
+    [TestCase("C:\\code\\shop", "shop")]
+    [TestCase("C:\\code\\shop\\.claude\\worktrees\\cart-page", "shop")]
+    [TestCase("/home/dev/src/api/", "api")]
+    [TestCase("", "Unknown project")]
+    public void Project_is_the_repository_folder(string folder, string expected) =>
+        SessionRules.ProjectOf(folder).Should().Be(expected);
+
+    [Test]
+    public void Transcript_folder_names_follow_claude_code() =>
+        ClaudeCodeSessionSource.EncodeFolder("C:\\Users\\dev\\source\\repos\\shop").Should().Be("C--Users-dev-source-repos-shop");
+
+    [Test]
+    public void One_line_takes_the_first_real_line_and_cuts_it()
+    {
+        SessionRules.OneLine("\n## Summary\nmore", 50).Should().Be("Summary");
+        SessionRules.OneLine(new string('x', 20), 10).Should().Be(new string('x', 9) + "…");
+        SessionRules.OneLine("   ", 10).Should().BeNull();
+        SessionRules.OneLine("Merged in [PR #12](https://example.com/12), see `Foo.cs` **now**", 80)
+            .Should().Be("Merged in PR #12, see Foo.cs now");
+    }
+
+    [TestCase("Bash", "Bash")]
+    [TestCase("mcp__uno-app__uno_app_find_elements", "uno_app_find_elements")]
+    public void Tool_names_are_shortened(string tool, string expected) =>
+        SessionRules.ToolOf(tool).Should().Be(expected);
+
+    private ClaudeCodeSessionSource Source(int[] running)
+    {
+        var time = new FixedTime(Now);
+        return new ClaudeCodeSessionSource(new ClaudeCodeOptions { Home = _home }, time, pid => running.Contains(pid));
+    }
+
+    private string WriteTranscript(string folder, string sessionId, string branch, params string[] lines)
+    {
+        var dir = Path.Combine(_home, "projects", ClaudeCodeSessionSource.EncodeFolder(folder));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, sessionId + ".jsonl");
+        var stamped = lines.Select(l => l.Replace("$CWD", JsonEncodedText.Encode(folder).ToString()).Replace("$BRANCH", branch));
+        File.WriteAllLines(path, stamped);
+        File.SetLastWriteTimeUtc(path, Now.UtcDateTime.AddMinutes(-1));
+        return path;
+    }
+
+    private void WriteLive(int pid, string sessionId, string folder, string? name, string status) =>
+        File.WriteAllText(Path.Combine(_home, "sessions", pid + ".json"), JsonSerializer.Serialize(new
+        {
+            pid, sessionId, cwd = folder, name, status,
+        }));
+
+    private static string Stamp(int minutesAgo) => Now.AddMinutes(-minutesAgo).ToString("O");
+
+    private static string User(string text, int minutesAgo) =>
+        $$$"""{"type":"user","cwd":"$CWD","gitBranch":"$BRANCH","timestamp":"{{{Stamp(minutesAgo)}}}","message":{"role":"user","content":{{{JsonSerializer.Serialize(text)}}}}}""";
+
+    private static string Assistant(string text, int minutesAgo) =>
+        $$$"""{"type":"assistant","cwd":"$CWD","gitBranch":"$BRANCH","timestamp":"{{{Stamp(minutesAgo)}}}","message":{"role":"assistant","content":[{"type":"text","text":{{{JsonSerializer.Serialize(text)}}}}]}}""";
+
+    private static string ToolUse(string tool, int minutesAgo) =>
+        $$$"""{"type":"assistant","cwd":"$CWD","gitBranch":"$BRANCH","timestamp":"{{{Stamp(minutesAgo)}}}","message":{"role":"assistant","content":[{"type":"tool_use","name":"{{{tool}}}","input":{}}]}}""";
+
+    private static string Title(string title) =>
+        $$$"""{"type":"custom-title","customTitle":{{{JsonSerializer.Serialize(title)}}}}""";
+
+    private static string Sidechain(string line) => line.Replace("{\"type\":", "{\"isSidechain\":true,\"type\":");
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}
