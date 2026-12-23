@@ -53,9 +53,9 @@ One C# and XAML codebase covers all of them. That is what Uno Platform is for, a
 
 ## How it fits together
 
-- **The host** is the desktop app. It discovers agent sessions on the machine, reads what the agent tools already write locally, starts and stops agents, polls the feeds and runs the triggers. It is the single source of truth.
-- **Companions** (phone, web, another desktop) show the host's board and send it commands. They hold no state of their own.
-- **The link** between them is a paired, end-to-end encrypted connection through a relay. The relay only passes messages; it cannot read them. Your code never leaves your desktop.
+- **The host** runs on your primary desktop. It discovers agent sessions on the machine, reads what the agent tools already write locally, starts and stops agents, polls the feeds and runs the triggers. It is the single source of truth.
+- **Companions** show the host's board and send it commands. They hold no state of their own. A companion runs on the host desktop too, because the board, the feed and the inbox are a better way to work than the agent app's own window alone. The same companion runs on a laptop, a phone or in a browser.
+- **The link** between a remote companion and the host is a paired, end-to-end encrypted connection through a relay. The relay only passes messages; it cannot read them. On the host desktop the companion talks to the host directly. Your code never leaves your desktop.
 
 ## Plan
 
