@@ -47,7 +47,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet workload install wasm-tools
-      - run: dotnet publish XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -p:AppTargets=net10.0-browserwasm -o artifacts/wasm
+      - run: dotnet publish XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -f net10.0-browserwasm -p:AppTargets=net10.0-browserwasm -o artifacts/wasm
       - uses: actions/upload-artifact@v4
         with:
           name: wasm
