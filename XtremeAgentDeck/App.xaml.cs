@@ -92,11 +92,13 @@ public partial class App : Application
 
     /// <summary>
     /// The real Claude Code sessions on a desktop that has them; the made-up sample sessions
-    /// anywhere else, or when XTREMEAGENTDECK_SAMPLE_SESSIONS=1 (for screenshots and demos).
+    /// anywhere else, or when asked for with XTREMEAGENTDECK_SAMPLE_SESSIONS=1 or the
+    /// --sample-sessions argument (for screenshots and demos).
     /// </summary>
     private static ISessionSource ChooseSessionSource(TimeProvider time)
     {
-        var wantSample = Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SAMPLE_SESSIONS") == "1";
+        var wantSample = Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SAMPLE_SESSIONS") == "1"
+            || Environment.GetCommandLineArgs().Contains("--sample-sessions", StringComparer.OrdinalIgnoreCase);
         var isDesktop = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
         if (!wantSample && isDesktop)
         {
