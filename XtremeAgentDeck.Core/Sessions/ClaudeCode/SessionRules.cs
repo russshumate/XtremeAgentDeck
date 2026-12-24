@@ -13,18 +13,19 @@ public static partial class SessionRules
 
     private static readonly string[] MainBranches = ["main", "master", "trunk", "develop", "HEAD"];
 
+    /// <summary>Tools whose whole job is to ask you something; a call to one waits for you even while the session says busy.</summary>
+    private static readonly string[] AskingTools = ["AskUserQuestion", "ExitPlanMode"];
+
     /// <summary>
     /// The column a session belongs in.
-    /// Running and busy: Working. Running and idle: it has stopped and waits for you.
-    /// Ended on a work branch: ready to review. Ended anywhere else: done.
+    /// Running and busy: Working, unless it is asking you something. Running and not busy: it has
+    /// stopped and waits for you. Ended on a work branch: ready to review. Ended anywhere else: done.
     /// </summary>
     public static SessionStatus StatusOf(LiveSession? live, TranscriptSummary transcript, Func<string, bool>? folderExists = null)
     {
         if (live is not null)
         {
-            return string.Equals(live.Status, "busy", StringComparison.OrdinalIgnoreCase)
-                ? SessionStatus.Working
-                : SessionStatus.NeedsYou;
+            return WaitOf(live, transcript) == WaitKind.None ? SessionStatus.Working : SessionStatus.NeedsYou;
         }
 
         // A session whose folder is gone (a worktree cleaned up after its work shipped) is done.
@@ -36,6 +37,60 @@ public static partial class SessionRules
 
         return IsWorkBranch(transcript.Branch) ? SessionStatus.ReadyToReview : SessionStatus.Done;
     }
+
+    /// <summary>
+    /// What a running session waits for, worked out from its status and the end of its transcript:
+    /// <list type="bullet">
+    /// <item>A call to a tool that asks you something (a question, a plan to approve) with no answer yet: a question.</item>
+    /// <item>Busy otherwise: not waiting.</item>
+    /// <item>Any status other than busy or idle (Claude Code waiting on you): a permission prompt, or a question when the pending call asks one.</item>
+    /// <item>Idle with a tool call still waiting for its result: held at a permission prompt.</item>
+    /// <item>Idle after a reply that ends in a question: a question.</item>
+    /// <item>Idle otherwise: the turn ended.</item>
+    /// </list>
+    /// An ended session (<paramref name="live"/> null) waits for nothing.
+    /// </summary>
+    public static WaitKind WaitOf(LiveSession? live, TranscriptSummary transcript)
+    {
+        if (live is null)
+        {
+            return WaitKind.None;
+        }
+
+        var pending = transcript.PendingTools.LastOrDefault();
+        if (pending is not null && IsAskingTool(pending.Name))
+        {
+            return WaitKind.Question;
+        }
+
+        if (string.Equals(live.Status, "busy", StringComparison.OrdinalIgnoreCase))
+        {
+            return WaitKind.None;
+        }
+
+        if (pending is not null || !string.Equals(live.Status, "idle", StringComparison.OrdinalIgnoreCase) && live.Status is { Length: > 0 })
+        {
+            return WaitKind.Permission;
+        }
+
+        return EndsInQuestion(transcript.LastToolName is null ? transcript.LastAssistantText : null)
+            ? WaitKind.Question
+            : WaitKind.TurnEnded;
+    }
+
+    /// <summary>True when the last line of the text ends with a question mark.</summary>
+    public static bool EndsInQuestion(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var last = text.TrimEnd().Split('\n')[^1].TrimEnd('*', '_', ' ', ')');
+        return last.EndsWith('?');
+    }
+
+    private static bool IsAskingTool(string tool) => AskingTools.Contains(ToolOf(tool), StringComparer.Ordinal);
 
     /// <summary>The branch as shown on a card: blank when the session wasn't on a named branch.</summary>
     public static string BranchOf(string? branch) =>
@@ -85,13 +140,20 @@ public static partial class SessionRules
         return parts.Length > 0 ? parts[^1] : folder;
     }
 
-    public static string DetailOf(SessionStatus status, LiveSession? live, TranscriptSummary transcript) => status switch
+    public static string DetailOf(SessionStatus status, LiveSession? live, TranscriptSummary transcript)
     {
-        SessionStatus.Working => transcript.LastToolName is { Length: > 0 } tool ? $"Using {ToolOf(tool)}" : "Working",
-        SessionStatus.NeedsYou when live?.Status is { Length: > 0 } s && !s.Equals("idle", StringComparison.OrdinalIgnoreCase)
-            => $"Waiting: {s}",
-        _ => OneLine(transcript.LastAssistantText, 140) ?? OneLine(transcript.LastPrompt, 140) ?? "",
-    };
+        var pending = transcript.PendingTools.LastOrDefault();
+        return (status, WaitOf(live, transcript)) switch
+        {
+            (SessionStatus.Working, _) => transcript.LastToolName is { Length: > 0 } tool ? $"Using {ToolOf(tool)}" : "Working",
+            (_, WaitKind.Question) when pending is not null && IsAskingTool(pending.Name)
+                => ToolOf(pending.Name) == "ExitPlanMode" ? "Asks you to approve a plan" : $"Asks: {OneLine(pending.What, 130) ?? "a question"}",
+            (_, WaitKind.Permission) when pending is not null
+                => $"Permission: {ToolOf(pending.Name)}" + (OneLine(pending.What, 110) is { } what ? $" · {what}" : ""),
+            (_, WaitKind.Permission) when live?.Status is { Length: > 0 } s => $"Waiting: {s}",
+            _ => OneLine(transcript.LastAssistantText, 140) ?? OneLine(transcript.LastPrompt, 140) ?? "",
+        };
+    }
 
     /// <summary>The first non-blank line of the text, cut to the given length.</summary>
     public static string? OneLine(string? text, int max)

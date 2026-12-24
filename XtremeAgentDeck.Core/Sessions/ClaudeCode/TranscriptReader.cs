@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 
@@ -15,7 +16,16 @@ public sealed record TranscriptSummary
     public DateTimeOffset? LastActivity { get; init; }
     public string? LastAssistantText { get; init; }
     public string? LastToolName { get; init; }
+
+    /// <summary>Tool calls the agent made that have no result yet, oldest first.</summary>
+    public ImmutableList<PendingTool> PendingTools { get; init; } = [];
 }
+
+/// <summary>A tool call still waiting for its result: running, or held at a permission prompt or question.</summary>
+/// <param name="Id">The tool call's id.</param>
+/// <param name="Name">The tool's name, as the agent called it.</param>
+/// <param name="What">One line on what it was asked to do, or the question it asks.</param>
+public sealed record PendingTool(string Id, string Name, string? What);
 
 /// <summary>
 /// Reads a Claude Code transcript (one JSON object per line). Transcripts can grow to many
@@ -45,6 +55,8 @@ public static class TranscriptReader
     /// <summary>Folds the given lines into the summary. Later lines win, except the first prompt.</summary>
     public static TranscriptSummary Scan(IEnumerable<string> lines, TranscriptSummary summary, bool fromHead)
     {
+        // Calls from the head of a long file can't be matched with results in the part not read.
+        summary = summary with { PendingTools = [] };
         foreach (var line in lines)
         {
             if (line.Length < 2 || line[0] != '{')
@@ -105,6 +117,17 @@ public static class TranscriptReader
 
         if (type == "user")
         {
+            if (content.ValueKind == JsonValueKind.Array && !s.PendingTools.IsEmpty)
+            {
+                foreach (var part in content.EnumerateArray())
+                {
+                    if (Str(part, "type") == "tool_result" && Str(part, "tool_use_id") is { } done)
+                    {
+                        s = s with { PendingTools = s.PendingTools.RemoveAll(p => p.Id == done) };
+                    }
+                }
+            }
+
             var isMeta = o.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True;
             if (fromHead && s.FirstPrompt is null && !isMeta && content.ValueKind == JsonValueKind.String)
             {
@@ -126,6 +149,12 @@ public static class TranscriptReader
                         break;
                     case "tool_use":
                         s = s with { LastToolName = Str(part, "name") };
+                        if (Str(part, "id") is { } id && Str(part, "name") is { } name)
+                        {
+                            var input = part.TryGetProperty("input", out var i) ? i : default;
+                            s = s with { PendingTools = s.PendingTools.Add(new PendingTool(id, name, QuestionOf(input) ?? TranscriptDetailsReader.DescribeInput(input))) };
+                        }
+
                         break;
                 }
             }
@@ -133,6 +162,13 @@ public static class TranscriptReader
 
         return s;
     }
+
+    /// <summary>The first question of an AskUserQuestion call, if the input has one.</summary>
+    private static string? QuestionOf(JsonElement input) =>
+        input.ValueKind == JsonValueKind.Object && input.TryGetProperty("questions", out var qs)
+            && qs.ValueKind == JsonValueKind.Array && qs.GetArrayLength() > 0
+            ? Str(qs[0], "question")
+            : null;
 
     private static string? Str(JsonElement o, string name) =>
         o.ValueKind == JsonValueKind.Object && o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String

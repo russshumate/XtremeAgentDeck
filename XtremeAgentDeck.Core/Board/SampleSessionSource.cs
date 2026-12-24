@@ -16,11 +16,11 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
         IReadOnlyList<SessionCard> sessions =
         [
             new("s1", "Add rate limiting to the public API", "storefront-api", "feat/rate-limits", "Claude Code",
-                SessionStatus.NeedsYou, "Permission prompt: run database migration", Ago(42)),
+                SessionStatus.NeedsYou, "Permission: Bash · run the database migration", Ago(42)) { Wait = WaitKind.Permission },
             new("s2", "Fix flaky checkout test", "storefront-web", "fix/checkout-flake", "Claude Code",
-                SessionStatus.NeedsYou, "Asks: keep the retry or remove the test?", Ago(18)),
+                SessionStatus.NeedsYou, "Asks: keep the retry or remove the test?", Ago(18)) { Wait = WaitKind.Question },
             new("s3", "Release notes for 2.4", "docs-site", "docs/release-2.4", "Claude Code",
-                SessionStatus.NeedsYou, "Approval: push to main", Ago(5)),
+                SessionStatus.NeedsYou, "The release notes are drafted in docs/releases/2.4.md.", Ago(5)) { Wait = WaitKind.TurnEnded },
 
             new("s4", "Migrate image uploads to streaming", "storefront-api", "feat/stream-uploads", "Claude Code",
                 SessionStatus.Working, "Running the test suite (212 of 480)", Ago(1)),
@@ -68,7 +68,7 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
             new(Before(47), MessageRole.Agent, plan),
         };
 
-        if (card.Status == SessionStatus.NeedsYou)
+        if (card.IsUrgent)
         {
             timeline.Add(new(end, TimelineKind.Wait, card.Detail));
             messages.Add(new(end, MessageRole.Agent, $"The change is ready, but I need you before I go on.\n\n{card.Detail}"));

@@ -15,3 +15,19 @@ public enum SessionStatus
     /// <summary>The work is finished.</summary>
     Done,
 }
+
+/// <summary>What a session in <see cref="SessionStatus.NeedsYou"/> is waiting for.</summary>
+public enum WaitKind
+{
+    /// <summary>Not waiting for you.</summary>
+    None,
+
+    /// <summary>Stopped at a permission prompt: it wants to run a tool and needs your yes.</summary>
+    Permission,
+
+    /// <summary>Asked you a question and can't go on without the answer.</summary>
+    Question,
+
+    /// <summary>Finished its turn; the next step is yours when you're ready.</summary>
+    TurnEnded,
+}

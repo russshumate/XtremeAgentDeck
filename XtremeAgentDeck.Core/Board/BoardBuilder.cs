@@ -20,8 +20,9 @@ public static class BoardBuilder
     };
 
     /// <summary>
-    /// Builds every column, empty ones included. In <see cref="SessionStatus.NeedsYou"/> the card that has
-    /// waited longest comes first; every other column shows the most recent activity first.
+    /// Builds every column, empty ones included. In <see cref="SessionStatus.NeedsYou"/> the agents blocked on
+    /// you (a permission prompt or a question) come before those that only finished their turn, and within
+    /// each the card that has waited longest comes first; every other column shows the most recent activity first.
     /// </summary>
     public static ImmutableList<BoardColumn> Build(IEnumerable<SessionCard> sessions, DateTimeOffset now)
     {
@@ -33,7 +34,7 @@ public static class BoardBuilder
             .Select(status =>
             {
                 var cards = status == SessionStatus.NeedsYou
-                    ? byStatus[status].OrderBy(s => s.LastActivity)
+                    ? byStatus[status].OrderByDescending(s => s.IsUrgent).ThenBy(s => s.LastActivity)
                     : byStatus[status].OrderByDescending(s => s.LastActivity);
                 return new BoardColumn(status, TitleOf(status), cards.ToImmutableList());
             })
@@ -41,8 +42,8 @@ public static class BoardBuilder
     }
 
     /// <summary>
-    /// Builds one lane per project. Lanes with cards waiting for you come first (the longest
-    /// wait first); the rest follow, most recent activity first.
+    /// Builds one lane per project. Lanes with an agent blocked on you come first, then lanes with
+    /// cards waiting for you (the longest wait first in each); the rest follow, most recent activity first.
     /// </summary>
     public static ImmutableList<BoardLane> BuildLanes(
         IEnumerable<SessionCard> sessions, DateTimeOffset now, IReadOnlySet<string>? folded = null)
@@ -52,10 +53,12 @@ public static class BoardBuilder
             .Select(g => new
             {
                 Lane = new BoardLane(g.First().Project, Build(g, now), folded?.Contains(g.Key) == true),
+                Urgent = g.Any(s => s.Status == SessionStatus.NeedsYou && s.IsUrgent),
                 OldestWait = g.Where(s => s.Status == SessionStatus.NeedsYou).Select(s => (DateTimeOffset?)s.LastActivity).Min(),
                 Latest = g.Max(s => s.LastActivity),
             })
-            .OrderBy(x => x.OldestWait is null)
+            .OrderByDescending(x => x.Urgent)
+            .ThenBy(x => x.OldestWait is null)
             .ThenBy(x => x.OldestWait)
             .ThenByDescending(x => x.Latest)
             .Select(x => x.Lane)
@@ -64,7 +67,7 @@ public static class BoardBuilder
 
     /// <summary>
     /// True when the card matches every word of the search: each word must appear in the title,
-    /// project, branch, folder, detail, agent or column name. A blank search matches everything.
+    /// project, branch, folder, detail, agent, column name or what it waits for. A blank search matches everything.
     /// </summary>
     public static bool Matches(SessionCard card, string? search)
     {
@@ -73,7 +76,7 @@ public static class BoardBuilder
             return true;
         }
 
-        string[] fields = [card.Title, card.Project, card.Branch, card.Folder, card.Detail, card.Agent, TitleOf(card.Status)];
+        string[] fields = [card.Title, card.Project, card.Branch, card.Folder, card.Detail, card.Agent, TitleOf(card.Status), card.WaitText];
         return search
             .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .All(word => fields.Any(f => f.Contains(word, StringComparison.OrdinalIgnoreCase)));

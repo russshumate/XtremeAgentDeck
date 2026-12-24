@@ -85,7 +85,7 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
 
     public SessionStatus Status => Card.Status;
 
-    public string StatusText => BoardBuilder.TitleOf(Card.Status);
+    public string StatusText => Card.HasWait ? $"{BoardBuilder.TitleOf(Card.Status)}: {Card.WaitText.ToLowerInvariant()}" : BoardBuilder.TitleOf(Card.Status);
 
     public string Detail => Card.Detail;
 

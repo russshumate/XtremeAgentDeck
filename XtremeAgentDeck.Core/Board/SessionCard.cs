@@ -24,4 +24,34 @@ public sealed record SessionCard(
 
     /// <summary>The folder the session works in, when known.</summary>
     public string Folder { get; init; } = "";
+
+    /// <summary>What a card in Needs you is waiting for.</summary>
+    public WaitKind Wait { get; init; }
+
+    /// <summary>True when the agent is blocked on you: a permission prompt or a question.</summary>
+    public bool IsUrgent => Wait is WaitKind.Permission or WaitKind.Question;
+
+    /// <summary>True when the card shows what it is waiting for.</summary>
+    public bool HasWait => Wait != WaitKind.None;
+
+    /// <summary>True when the agent only finished its turn: it waits for you, but nothing is blocked.</summary>
+    public bool IsTurnEnded => Wait == WaitKind.TurnEnded;
+
+    /// <summary>A Segoe Fluent glyph for what the card waits for.</summary>
+    public string WaitGlyph => Wait switch
+    {
+        WaitKind.Permission => "\uE72E", // Lock
+        WaitKind.Question => "\uE897",   // Help
+        WaitKind.TurnEnded => "\uE8FB",  // Accept
+        _ => "",
+    };
+
+    /// <summary>A short label for what the card waits for: "Permission", "Question" or "Your turn".</summary>
+    public string WaitText => Wait switch
+    {
+        WaitKind.Permission => "Permission",
+        WaitKind.Question => "Question",
+        WaitKind.TurnEnded => "Your turn",
+        _ => "",
+    };
 }

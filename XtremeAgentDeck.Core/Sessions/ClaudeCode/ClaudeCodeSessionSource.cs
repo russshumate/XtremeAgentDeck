@@ -176,6 +176,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             transcript.LastActivity ?? now)
         {
             Folder = folder,
+            Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
         };
     }
 

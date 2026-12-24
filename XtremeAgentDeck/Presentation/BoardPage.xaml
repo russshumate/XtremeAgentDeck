@@ -40,6 +40,25 @@
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
           </Grid>
+          <!-- What a card in Needs you waits for: blocked on you (strong) or only its turn ended (quiet). -->
+          <Border Visibility="{Binding IsUrgent, Converter={StaticResource BoolToVisibility}}"
+                  HorizontalAlignment="Left"
+                  Padding="6,1,8,2"
+                  CornerRadius="4"
+                  BorderThickness="1"
+                  BorderBrush="{ThemeResource StatusNeedsYouBrush}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <FontIcon Glyph="{Binding WaitGlyph}" FontSize="11" Foreground="{ThemeResource StatusNeedsYouBrush}" />
+              <TextBlock Text="{Binding WaitText}" Style="{StaticResource CaptionTextBlockStyle}"
+                         Foreground="{ThemeResource StatusNeedsYouBrush}" FontWeight="SemiBold" />
+            </StackPanel>
+          </Border>
+          <StackPanel Orientation="Horizontal" Spacing="5"
+                      Visibility="{Binding IsTurnEnded, Converter={StaticResource BoolToVisibility}}">
+            <FontIcon Glyph="{Binding WaitGlyph}" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock Text="{Binding WaitText}" Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+          </StackPanel>
           <TextBlock Text="{Binding Title}"
                      Style="{StaticResource BodyStrongTextBlockStyle}"
                      TextWrapping="WrapWholeWords"
