@@ -24,6 +24,7 @@
               AutomationProperties.Name="{Binding Title}"
               ToolTipService.ToolTip="Open the details">
       <Grid ColumnDefinitions="4,*"
+            Opacity="{Binding Opacity}"
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
@@ -35,10 +36,15 @@
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        TextTrimming="CharacterEllipsis" />
-            <TextBlock Grid.Column="1"
-                       Text="{Binding AgeText}"
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="Archived"
+                       Visibility="{Binding IsArchived, Converter={StaticResource BoolToVisibility}}"
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock Text="{Binding AgeText}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            </StackPanel>
           </Grid>
           <!-- What a card in Needs you waits for: blocked on you (strong) or only its turn ended (quiet). -->
           <Border Visibility="{Binding IsUrgent, Converter={StaticResource BoolToVisibility}}"
@@ -261,6 +267,16 @@
                AutomationProperties.Name="Search sessions"
                AutomationProperties.AutomationId="SearchBox" />
       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <Button Command="{Binding ToggleShowArchived}"
+                ToolTipService.ToolTip="Show or hide the archived sessions"
+                AutomationProperties.Name="Show or hide the archived sessions"
+                AutomationProperties.AutomationId="ShowArchivedButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE7B8;" FontSize="16" />
+            <TextBlock Text="{Binding ArchivedText}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
+                       AutomationProperties.AutomationId="ArchivedText" />
+          </StackPanel>
+        </Button>
         <Button Command="{Binding UnfoldAll}"
                 ToolTipService.ToolTip="Unfold every project"
                 AutomationProperties.Name="Unfold every project"
@@ -343,7 +359,7 @@
           BorderThickness="1,0,0,0"
           Visibility="{Binding IsDetailsOpen, Converter={StaticResource BoolToVisibility}}"
           AutomationProperties.AutomationId="DetailsPanel">
-      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="12,12,20,8">
         <Button Command="{Binding CloseDetails}"
                 ToolTipService.ToolTip="Close the details"
                 AutomationProperties.Name="Close the details"
@@ -354,6 +370,30 @@
           <FontIcon x:Name="DetailsBackIcon" Glyph="&#xE8BB;" FontSize="14" />
         </Button>
         <TextBlock Grid.Column="1" Text="Session details" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+        <Button Grid.Column="2"
+                Command="{Binding ArchiveCard}"
+                CommandParameter="{Binding Details.Card.Id}"
+                Visibility="{Binding Details.CanArchive, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Take this session off the board. It comes back if it does anything new."
+                AutomationProperties.Name="Archive this session"
+                AutomationProperties.AutomationId="ArchiveButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE7B8;" FontSize="14" />
+            <TextBlock Text="Archive" />
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="2"
+                Command="{Binding RestoreCard}"
+                CommandParameter="{Binding Details.Card.Id}"
+                Visibility="{Binding Details.CanRestore, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Put this session back on the board"
+                AutomationProperties.Name="Put back on the board"
+                AutomationProperties.AutomationId="RestoreButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE7A7;" FontSize="14" />
+            <TextBlock Text="Put back" />
+          </StackPanel>
+        </Button>
       </Grid>
       <controls:SessionDetailsView Grid.Row="1" DataContext="{Binding Details}" />
     </Grid>

@@ -73,6 +73,7 @@ public partial class App : Application
                 .ConfigureServices((context, services) =>
                 {
                     services.AddSingleton(TimeProvider.System);
+                    services.AddSingleton<IArchiveStore>(_ => JsonFileArchiveStore.ForCurrentUser());
                     services.AddSingleton<ISessionSource>(sp => ChooseSessionSource(sp.GetRequiredService<TimeProvider>()));
                 })
                 .UseNavigation(ReactiveViewModelMappings.ViewModelMappings, RegisterRoutes)

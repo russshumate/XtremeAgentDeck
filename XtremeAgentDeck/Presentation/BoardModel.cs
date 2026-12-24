@@ -6,7 +6,7 @@ namespace XtremeAgentDeck.Presentation;
 /// The board screen: every session as a card, in a lane for its project and a column that says
 /// what it is waiting for.
 /// </summary>
-public partial record BoardModel(ISessionSource Source, IThemeService Theme, TimeProvider Time)
+public partial record BoardModel(ISessionSource Source, IThemeService Theme, TimeProvider Time, IArchiveStore ArchiveStore)
 {
     /// <summary>The sessions, renewed each time they change. Everything else on the screen derives from it.</summary>
     private IFeed<IImmutableList<SessionCard>> Sessions { get; } =
@@ -19,9 +19,31 @@ public partial record BoardModel(ISessionSource Source, IThemeService Theme, Tim
     public IState<IImmutableSet<string>> Folded =>
         State<IImmutableSet<string>>.Value(this, NoLanesFolded);
 
+    /// <summary>The sessions taken off the board, and when. The board's own list, kept by the app.</summary>
+    public IState<IImmutableDictionary<string, DateTimeOffset>> Archived =>
+        State.Async(this, async ct => await ArchiveStore.LoadAsync(ct));
+
+    /// <summary>True while archived cards are shown on the board too.</summary>
+    public IState<bool> ShowArchived => State<bool>.Value(this, () => false);
+
+    /// <summary>Every session, with the archived ones marked.</summary>
+    private IFeed<IImmutableList<SessionCard>> Marked =>
+        Feed.Combine(Sessions, Archived).Select(x => (IImmutableList<SessionCard>)SessionArchive.Mark(x.Item1, x.Item2));
+
+    /// <summary>The sessions on the board: archived ones only while they are shown.</summary>
+    private IFeed<IImmutableList<SessionCard>> Visible =>
+        Feed.Combine(Marked, ShowArchived).Select(x => (IImmutableList<SessionCard>)SessionArchive.Visible(x.Item1, x.Item2));
+
+    /// <summary>The label of the archive button: how many sessions are archived.</summary>
+    public IFeed<string> ArchivedText => Feed.Combine(Marked, ShowArchived).Select(x =>
+    {
+        var count = x.Item1.Count(c => c.IsArchived);
+        return x.Item2 ? $"Hide archived ({count})" : $"Archived ({count})";
+    });
+
     /// <summary>The cards that match the search.</summary>
     private IFeed<IImmutableList<SessionCard>> Matching =>
-        Feed.Combine(Sessions, Search).Select(x =>
+        Feed.Combine(Visible, Search).Select(x =>
             (IImmutableList<SessionCard>)x.Item1.Where(card => BoardBuilder.Matches(card, x.Item2)).ToImmutableList());
 
     /// <summary>One lane per project. While searching, every lane with a match is open.</summary>
@@ -53,14 +75,14 @@ public partial record BoardModel(ISessionSource Source, IThemeService Theme, Tim
 
     /// <summary>The open card, read in depth. Renewed when the sessions change, so a running session stays live.</summary>
     public IFeed<SessionDetails> Details =>
-        Feed.Combine(Sessions, OpenCardId).SelectAsync(async (x, ct) =>
+        Feed.Combine(Marked, OpenCardId).SelectAsync(async (x, ct) =>
             x.Item1.FirstOrDefault(c => c.Id == x.Item2) is { } card
                 ? await Source.GetDetailsAsync(card, ct)
                 : null!);
 
     /// <summary>True while a card's details are open.</summary>
     public IFeed<bool> IsDetailsOpen =>
-        Feed.Combine(Sessions, OpenCardId).Select(x => x.Item2.Length > 0 && x.Item1.Any(c => c.Id == x.Item2));
+        Feed.Combine(Visible, OpenCardId).Select(x => x.Item2.Length > 0 && x.Item1.Any(c => c.Id == x.Item2));
 
     /// <summary>Opens a card's details.</summary>
     public async ValueTask OpenCard(string id, CancellationToken ct) =>
@@ -69,6 +91,36 @@ public partial record BoardModel(ISessionSource Source, IThemeService Theme, Tim
     /// <summary>Closes the details and goes back to the board.</summary>
     public async ValueTask CloseDetails(CancellationToken ct) =>
         await OpenCardId.UpdateAsync(_ => "", ct);
+
+    /// <summary>Takes the open card off the board and closes its details.</summary>
+    public async ValueTask ArchiveCard(string id, CancellationToken ct)
+    {
+        await Archived.UpdateAsync(a => a is null ? null : SessionArchive.Archive(a, id, Time.GetUtcNow()), ct);
+        await SaveArchive(ct);
+        if (!(await ShowArchived))
+        {
+            await CloseDetails(ct);
+        }
+    }
+
+    /// <summary>Puts an archived card back on the board.</summary>
+    public async ValueTask RestoreCard(string id, CancellationToken ct)
+    {
+        await Archived.UpdateAsync(a => a is null ? null : SessionArchive.Restore(a, id), ct);
+        await SaveArchive(ct);
+    }
+
+    /// <summary>Shows the archived cards on the board, or hides them again.</summary>
+    public async ValueTask ToggleShowArchived(CancellationToken ct) =>
+        await ShowArchived.UpdateAsync(show => !show, ct);
+
+    private async ValueTask SaveArchive(CancellationToken ct)
+    {
+        if (await Archived is { } archive)
+        {
+            await ArchiveStore.SaveAsync(SessionArchive.Prune(archive, Time.GetUtcNow()), ct);
+        }
+    }
 
     /// <summary>Folds a project's lane, or unfolds it.</summary>
     public async ValueTask ToggleLane(string project, CancellationToken ct) =>

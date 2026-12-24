@@ -95,6 +95,12 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
 
     public bool HasTimeline => !Timeline.IsEmpty;
 
+    /// <summary>True when the session can be taken off the board: anything but a session at work.</summary>
+    public bool CanArchive => !Card.IsArchived && Card.Status != SessionStatus.Working;
+
+    /// <summary>True when the session is archived and can be put back.</summary>
+    public bool CanRestore => Card.IsArchived;
+
     public bool HasMessages => !Messages.IsEmpty;
 
     /// <summary>A note under the timeline when it doesn't go back to the start.</summary>

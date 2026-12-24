@@ -28,6 +28,12 @@ public sealed record SessionCard(
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 
+    /// <summary>True when the card was taken off the board (it shows only while archived cards are shown).</summary>
+    public bool IsArchived { get; init; }
+
+    /// <summary>The card's opacity: archived cards are dimmed.</summary>
+    public double Opacity => IsArchived ? 0.6 : 1.0;
+
     /// <summary>True when the agent is blocked on you: a permission prompt or a question.</summary>
     public bool IsUrgent => Wait is WaitKind.Permission or WaitKind.Question;
 
