@@ -220,6 +220,11 @@
             <Setter Target="SearchBox.(Grid.ColumnSpan)" Value="3" />
             <Setter Target="SearchBox.Width" Value="NaN" />
             <Setter Target="SearchBox.Margin" Value="0,10,0,0" />
+            <!-- The buttons get a row of their own, so the title keeps its width. -->
+            <Setter Target="HeaderButtons.(Grid.Row)" Value="2" />
+            <Setter Target="HeaderButtons.(Grid.Column)" Value="0" />
+            <Setter Target="HeaderButtons.(Grid.ColumnSpan)" Value="3" />
+            <Setter Target="HeaderButtons.Margin" Value="0,10,0,0" />
           </VisualState.Setters>
         </VisualState>
       </VisualStateGroup>
@@ -248,7 +253,7 @@
     </VisualStateManager.VisualStateGroups>
 
     <!-- Header: title and counts, search, and the board's buttons. -->
-    <Grid x:Name="Header" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" Padding="24,16,24,12">
+    <Grid x:Name="Header" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" Padding="24,16,24,12">
       <StackPanel Spacing="2" VerticalAlignment="Center">
         <TextBlock Text="XtremeAgentDeck"
                    Style="{StaticResource SubtitleTextBlockStyle}"
@@ -267,7 +272,7 @@
                Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                AutomationProperties.Name="Search sessions"
                AutomationProperties.AutomationId="SearchBox" />
-      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+      <StackPanel x:Name="HeaderButtons" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
         <Button Command="{Binding OpenNewSession}"
                 Style="{StaticResource AccentButtonStyle}"
                 Visibility="{Binding CanStartSessions, Converter={StaticResource BoolToVisibility}}"

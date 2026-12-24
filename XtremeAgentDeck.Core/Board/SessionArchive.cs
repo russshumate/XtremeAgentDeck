@@ -54,11 +54,14 @@ public sealed class JsonFileArchiveStore(string path) : IArchiveStore
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    /// <summary>The store in the app's data folder for this user.</summary>
-    public static JsonFileArchiveStore ForCurrentUser() => new(System.IO.Path.Combine(
+    /// <summary>
+    /// The store in the app's data folder for this user. The made-up sample sessions get a file
+    /// of their own, so archiving them in a demo never mixes with the real archive.
+    /// </summary>
+    public static JsonFileArchiveStore ForCurrentUser(string fileName = "archive.json") => new(System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create),
         "XtremeAgentDeck",
-        "archive.json"));
+        fileName));
 
     public string Path { get; } = path;
 

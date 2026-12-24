@@ -38,6 +38,8 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
                 SessionStatus.Done, "Merged and deployed", Ago(60 * 5)),
             new("s10", "Remove the legacy search page", "storefront-web", "chore/remove-legacy-search", "Claude Code",
                 SessionStatus.Done, "Merged, ticket closed", Ago(60 * 26)),
+            new("s11", "Export reports as CSV", "billing-worker", "feat/csv-export", "Claude Code",
+                SessionStatus.Done, "Branch merged into main", Ago(60 * 3)),
         ];
 
         // Made-up folders, one per project, so the details panel has one to show.

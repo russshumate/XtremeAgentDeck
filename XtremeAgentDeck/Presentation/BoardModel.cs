@@ -108,7 +108,7 @@ public partial record BoardModel(
         .OrderByDescending(c => c.LastActivity)
         .Select(c => SessionRules.RepositoryOf(c.Folder))
         .Distinct(StringComparer.OrdinalIgnoreCase)
-        .Where(Directory.Exists)
+        .Where(r => Source is SampleSessionSource || Directory.Exists(r))
         .Take(8)
         .ToImmutableList()).AsListFeed();
 

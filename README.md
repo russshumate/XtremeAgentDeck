@@ -51,6 +51,38 @@ The problem is cross-platform by nature, so the app is too:
 
 One C# and XAML codebase covers all of them. That is what Uno Platform is for, and it lets a small team build the host and its companions together.
 
+## How it works
+
+The screenshots use made-up sample sessions (`--sample-sessions`).
+
+1. Every session is a card on the board, and the ones in **Needs you** say what they need: a permission to grant, a question to answer, or just your turn to reply.
+
+   ![Needs you cards with Permission, Question and Your turn badges](docs/images/how-1-needs-you.png)
+
+2. Click a card to open its details beside the board: branch, folder, times, the latest messages and a timeline of what the agent did.
+
+   ![A card's details open beside the board](docs/images/how-2-details-beside.png)
+
+3. On a phone-sized window the same details open as a page of their own, with a back button.
+
+   <img src="docs/images/how-3-details-phone.png" alt="The card details as a page on a narrow screen" width="320">
+
+4. When a finished session no longer needs a place on the board, archive it from its details. Sessions whose branch is merged have already moved to **Done** on their own.
+
+   ![The Archive button in the details of a finished session](docs/images/how-4-archive-button.png)
+
+5. Archived cards leave the board, and the archive button shows them again, dimmed, so you can put one back.
+
+   ![The board showing an archived card, dimmed](docs/images/how-5-archived-shown.png)
+
+6. To start new work, open **New session**, pick a repository and describe the task: the agent starts in a new branch and worktree of its own.
+
+   ![The New session form filled in with a repository and a task](docs/images/how-6-new-session.png)
+
+Search narrows the board to the sessions that match, in every column at once.
+
+![The board filtered by a search](docs/images/board-search.png)
+
 ## How it fits together
 
 - **The host** runs on your primary desktop. It discovers agent sessions on the machine, reads what the agent tools already write locally, starts and stops agents, polls the feeds and runs the triggers. It is the single source of truth.
@@ -118,7 +150,7 @@ The solution:
 | `XtremeAgentDeck.Core` | Plain .NET: sessions, board columns and the rules that arrange them, with no UI |
 | `XtremeAgentDeck.Tests` | Unit tests for `XtremeAgentDeck.Core` |
 
-The board shows sample sessions for now; real session discovery arrives in Phase 1.
+On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead.
 
 ## License
 
