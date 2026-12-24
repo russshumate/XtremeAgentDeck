@@ -150,6 +150,25 @@ public static partial class SessionRules
         return parts.Length > 0 ? parts[^1] : folder;
     }
 
+    /// <summary>
+    /// The repository folder a session's folder belongs to: a worktree under ".claude/worktrees"
+    /// belongs to the folder that holds it.
+    /// </summary>
+    public static string RepositoryOf(string folder)
+    {
+        var trimmed = folder.TrimEnd('\\', '/');
+        foreach (var marker in new[] { "\\.claude\\worktrees\\", "/.claude/worktrees/" })
+        {
+            var at = trimmed.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (at > 0)
+            {
+                return trimmed[..at];
+            }
+        }
+
+        return trimmed;
+    }
+
     public static string DetailOf(SessionStatus status, LiveSession? live, TranscriptSummary transcript)
     {
         var pending = transcript.PendingTools.LastOrDefault();

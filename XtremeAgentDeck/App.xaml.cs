@@ -74,6 +74,9 @@ public partial class App : Application
                 {
                     services.AddSingleton(TimeProvider.System);
                     services.AddSingleton<IArchiveStore>(_ => JsonFileArchiveStore.ForCurrentUser());
+                    services.AddSingleton<ISessionStarter>(_ => new SessionStarter(
+                        new ClaudeCodeLauncher(),
+                        isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()));
                     services.AddSingleton<ISessionSource>(sp => ChooseSessionSource(sp.GetRequiredService<TimeProvider>()));
                 })
                 .UseNavigation(ReactiveViewModelMappings.ViewModelMappings, RegisterRoutes)

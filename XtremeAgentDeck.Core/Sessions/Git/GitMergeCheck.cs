@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 
 namespace XtremeAgentDeck.Core.Sessions.Git;
 
@@ -103,46 +102,6 @@ public sealed class GitMergeCheck : IMergeCheck
         text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>Runs a read-only git command; null when git is missing, fails or takes too long.</summary>
-    private static string? RunGit(string folder, string[] args)
-    {
-        try
-        {
-            var info = new ProcessStartInfo("git")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            info.ArgumentList.Add("-C");
-            info.ArgumentList.Add(folder);
-            foreach (var a in args)
-            {
-                info.ArgumentList.Add(a);
-            }
-
-            // Never take git's optional locks: the board only looks.
-            info.Environment["GIT_OPTIONAL_LOCKS"] = "0";
-
-            using var process = Process.Start(info);
-            if (process is null)
-            {
-                return null;
-            }
-
-            var output = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(5000))
-            {
-                try { process.Kill(); } catch (InvalidOperationException) { }
-                return null;
-            }
-
-            return process.ExitCode == 0 ? output.Result : null;
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
-        {
-            return null;
-        }
-    }
+    private static string? RunGit(string folder, string[] args) =>
+        GitRunner.Run(folder, args) is { Succeeded: true } result ? result.Output : null;
 }

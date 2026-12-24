@@ -6,7 +6,8 @@ namespace XtremeAgentDeck.Presentation;
 /// The board screen: every session as a card, in a lane for its project and a column that says
 /// what it is waiting for.
 /// </summary>
-public partial record BoardModel(ISessionSource Source, IThemeService Theme, TimeProvider Time, IArchiveStore ArchiveStore)
+public partial record BoardModel(
+    ISessionSource Source, IThemeService Theme, TimeProvider Time, IArchiveStore ArchiveStore, ISessionStarter Starter)
 {
     /// <summary>The sessions, renewed each time they change. Everything else on the screen derives from it.</summary>
     private IFeed<IImmutableList<SessionCard>> Sessions { get; } =
@@ -85,8 +86,86 @@ public partial record BoardModel(ISessionSource Source, IThemeService Theme, Tim
         Feed.Combine(Visible, OpenCardId).Select(x => x.Item2.Length > 0 && x.Item1.Any(c => c.Id == x.Item2));
 
     /// <summary>Opens a card's details.</summary>
-    public async ValueTask OpenCard(string id, CancellationToken ct) =>
+    public async ValueTask OpenCard(string id, CancellationToken ct)
+    {
+        await NewSessionOpen.UpdateAsync(_ => false, ct);
         await OpenCardId.UpdateAsync(_ => id, ct);
+    }
+
+    /// <summary>True while the side panel shows something: a card's details or a new session.</summary>
+    public IFeed<bool> IsSidePanelOpen =>
+        Feed.Combine(IsDetailsOpen, NewSessionOpen).Select(x => x.Item1 || x.Item2);
+
+    /// <summary>True while the form for a new session is open.</summary>
+    public IState<bool> NewSessionOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>True where this app can start sessions itself (the desktop that runs the agents).</summary>
+    public IFeed<bool> CanStartSessions => Feed.Async(ct => ValueTask.FromResult(Starter.IsSupported));
+
+    /// <summary>The repositories the recent sessions worked in, most recent first, to pick from.</summary>
+    public IListFeed<string> Repositories => Sessions.Select(cards => (IImmutableList<string>)cards
+        .Where(c => c.Folder.Length > 0)
+        .OrderByDescending(c => c.LastActivity)
+        .Select(c => SessionRules.RepositoryOf(c.Folder))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .Where(Directory.Exists)
+        .Take(8)
+        .ToImmutableList()).AsListFeed();
+
+    /// <summary>The repository the new session starts in.</summary>
+    public IState<string> NewRepository => State<string>.Value(this, () => "");
+
+    /// <summary>What the new session should do; its first prompt.</summary>
+    public IState<string> NewTask => State<string>.Value(this, () => "");
+
+    /// <summary>The new session's branch; blank for one named after the task.</summary>
+    public IState<string> NewBranch => State<string>.Value(this, () => "");
+
+    /// <summary>The branch a blank branch box stands for.</summary>
+    public IFeed<string> SuggestedBranch => NewTask.Select(task => Worktrees.BranchFor(task ?? ""));
+
+    /// <summary>How the last start went.</summary>
+    public IState<string> NewSessionMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Opens the form for a new session, in the open card's repository when there is one.</summary>
+    public async ValueTask OpenNewSession(CancellationToken ct)
+    {
+        var details = await Details;
+        if (details is not null && details.Card.Folder.Length > 0)
+        {
+            await NewRepository.UpdateAsync(_ => SessionRules.RepositoryOf(details.Card.Folder), ct);
+        }
+        else if (string.IsNullOrWhiteSpace(await NewRepository) && (await Repositories)?.FirstOrDefault() is { } recent)
+        {
+            await NewRepository.UpdateAsync(_ => recent, ct);
+        }
+
+        await CloseDetails(ct);
+        await NewSessionMessage.UpdateAsync(_ => "", ct);
+        await NewSessionOpen.UpdateAsync(_ => true, ct);
+    }
+
+    /// <summary>Closes the form for a new session.</summary>
+    public async ValueTask CloseNewSession(CancellationToken ct) =>
+        await NewSessionOpen.UpdateAsync(_ => false, ct);
+
+    /// <summary>Picks one of the recent repositories.</summary>
+    public async ValueTask PickRepository(string repository, CancellationToken ct) =>
+        await NewRepository.UpdateAsync(_ => repository, ct);
+
+    /// <summary>Makes the branch and worktree and starts the agent there. Its card appears once the agent is up.</summary>
+    public async ValueTask StartSession(CancellationToken ct)
+    {
+        var request = new NewSessionRequest(await NewRepository ?? "", await NewTask ?? "", await NewBranch);
+        await NewSessionMessage.UpdateAsync(_ => "Starting…", ct);
+        var result = await Starter.StartAsync(request, ct);
+        await NewSessionMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await NewTask.UpdateAsync(_ => "", ct);
+            await NewBranch.UpdateAsync(_ => "", ct);
+        }
+    }
 
     /// <summary>Closes the details and goes back to the board.</summary>
     public async ValueTask CloseDetails(CancellationToken ct) =>

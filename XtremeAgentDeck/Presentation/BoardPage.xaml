@@ -236,11 +236,12 @@
             <AdaptiveTrigger MinWindowWidth="0" />
           </VisualState.StateTriggers>
           <VisualState.Setters>
-            <Setter Target="DetailsPanel.(Grid.Column)" Value="0" />
-            <Setter Target="DetailsPanel.(Grid.ColumnSpan)" Value="2" />
-            <Setter Target="DetailsPanel.Width" Value="NaN" />
-            <Setter Target="DetailsPanel.BorderThickness" Value="0" />
+            <Setter Target="SidePanel.(Grid.Column)" Value="0" />
+            <Setter Target="SidePanel.(Grid.ColumnSpan)" Value="2" />
+            <Setter Target="SidePanel.Width" Value="NaN" />
+            <Setter Target="SidePanel.BorderThickness" Value="0" />
             <Setter Target="DetailsBackIcon.Glyph" Value="&#xE72B;" />
+            <Setter Target="NewSessionBackIcon.Glyph" Value="&#xE72B;" />
           </VisualState.Setters>
         </VisualState>
       </VisualStateGroup>
@@ -267,6 +268,17 @@
                AutomationProperties.Name="Search sessions"
                AutomationProperties.AutomationId="SearchBox" />
       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <Button Command="{Binding OpenNewSession}"
+                Style="{StaticResource AccentButtonStyle}"
+                Visibility="{Binding CanStartSessions, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Start a new session in a branch and worktree of its own"
+                AutomationProperties.Name="New session"
+                AutomationProperties.AutomationId="NewSessionButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE710;" FontSize="14" />
+            <TextBlock Text="New session" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
         <Button Command="{Binding ToggleShowArchived}"
                 ToolTipService.ToolTip="Show or hide the archived sessions"
                 AutomationProperties.Name="Show or hide the archived sessions"
@@ -348,15 +360,18 @@
                     IsTabStop="False" />
     </ScrollViewer>
 
-    <!-- The open card's details. -->
-    <Grid x:Name="DetailsPanel"
+    <!-- The side panel: an open card's details, or a new session. Beside the board, or a page of its own. -->
+    <Grid x:Name="SidePanel"
           Grid.Column="1"
           Grid.RowSpan="3"
           Width="440"
-          RowDefinitions="Auto,*"
           Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
           BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
           BorderThickness="1,0,0,0"
+          Visibility="{Binding IsSidePanelOpen, Converter={StaticResource BoolToVisibility}}">
+    <!-- The open card's details. -->
+    <Grid x:Name="DetailsPanel"
+          RowDefinitions="Auto,*"
           Visibility="{Binding IsDetailsOpen, Converter={StaticResource BoolToVisibility}}"
           AutomationProperties.AutomationId="DetailsPanel">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="12,12,20,8">
@@ -396,6 +411,99 @@
         </Button>
       </Grid>
       <controls:SessionDetailsView Grid.Row="1" DataContext="{Binding Details}" />
+    </Grid>
+
+    <!-- A new session: a repository, a task, and a branch and worktree of its own. -->
+    <Grid x:Name="NewSessionPanel"
+          RowDefinitions="Auto,*"
+          Visibility="{Binding NewSessionOpen, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="NewSessionPanel">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+        <Button Command="{Binding CloseNewSession}"
+                ToolTipService.ToolTip="Close"
+                AutomationProperties.Name="Close the new session"
+                AutomationProperties.AutomationId="CloseNewSessionButton">
+          <Button.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Escape" />
+          </Button.KeyboardAccelerators>
+          <FontIcon x:Name="NewSessionBackIcon" Glyph="&#xE8BB;" FontSize="14" />
+        </Button>
+        <TextBlock Grid.Column="1" Text="New session" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+      </Grid>
+      <ScrollViewer Grid.Row="1">
+        <StackPanel Spacing="16" Padding="20,4,20,24">
+          <TextBlock Text="The agent starts in a new branch and git worktree of its own, so it never touches your other work."
+                     Style="{StaticResource BodyTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+
+          <StackPanel Spacing="8">
+            <TextBox Header="Repository"
+                     PlaceholderText="A folder in a git repository"
+                     Text="{Binding NewRepository, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     AutomationProperties.Name="Repository"
+                     AutomationProperties.AutomationId="NewRepositoryBox" />
+            <ItemsControl ItemsSource="{Binding Repositories}" IsTabStop="False" AutomationProperties.AutomationId="RecentRepositories">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="4" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Left"
+                          Padding="10,6"
+                          Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PickRepository}"
+                          CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding}"
+                          ToolTipService.ToolTip="Start in this repository">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <FontIcon Glyph="&#xE8B7;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      <TextBlock Text="{Binding}" Style="{StaticResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <TextBox Header="Task"
+                   PlaceholderText="What should the agent do?"
+                   AcceptsReturn="True"
+                   TextWrapping="Wrap"
+                   MinHeight="120"
+                   Text="{Binding NewTask, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                   AutomationProperties.Name="Task"
+                   AutomationProperties.AutomationId="NewTaskBox" />
+
+          <TextBox Header="Branch"
+                   PlaceholderText="{Binding SuggestedBranch}"
+                   Text="{Binding NewBranch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                   AutomationProperties.Name="Branch"
+                   AutomationProperties.AutomationId="NewBranchBox" />
+
+          <Button Style="{StaticResource AccentButtonStyle}"
+                  HorizontalAlignment="Stretch"
+                  Command="{Binding StartSession}"
+                  AutomationProperties.Name="Start the session"
+                  AutomationProperties.AutomationId="StartSessionButton">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <FontIcon Glyph="&#xE768;" FontSize="14" />
+              <TextBlock Text="Start the session" />
+            </StackPanel>
+          </Button>
+
+          <TextBlock Text="{Binding NewSessionMessage}"
+                     Style="{StaticResource BodyTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="Wrap"
+                     IsTextSelectionEnabled="True"
+                     AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="NewSessionMessage" />
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
     </Grid>
   </Grid>
 </Page>
