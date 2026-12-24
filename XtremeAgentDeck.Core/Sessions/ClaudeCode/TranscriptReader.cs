@@ -139,7 +139,7 @@ public static class TranscriptReader
             ? v.GetString()
             : null;
 
-    private static List<string> ReadChunk(FileStream stream, long offset, int count, bool dropFirstLine)
+    internal static List<string> ReadChunk(FileStream stream, long offset, int count, bool dropFirstLine)
     {
         var buffer = new byte[count];
         stream.Seek(offset, SeekOrigin.Begin);

@@ -48,6 +48,28 @@ public partial record BoardModel(ISessionSource Source, IThemeService Theme, Tim
     /// <summary>True when no card matches the search.</summary>
     public IFeed<bool> NothingMatches => Feed.Combine(Matching, Search).Select(x => x.Item1.Count == 0 && !string.IsNullOrWhiteSpace(x.Item2));
 
+    /// <summary>The id of the card whose details are open; blank when none is.</summary>
+    public IState<string> OpenCardId => State<string>.Value(this, () => "");
+
+    /// <summary>The open card, read in depth. Renewed when the sessions change, so a running session stays live.</summary>
+    public IFeed<SessionDetails> Details =>
+        Feed.Combine(Sessions, OpenCardId).SelectAsync(async (x, ct) =>
+            x.Item1.FirstOrDefault(c => c.Id == x.Item2) is { } card
+                ? await Source.GetDetailsAsync(card, ct)
+                : null!);
+
+    /// <summary>True while a card's details are open.</summary>
+    public IFeed<bool> IsDetailsOpen =>
+        Feed.Combine(Sessions, OpenCardId).Select(x => x.Item2.Length > 0 && x.Item1.Any(c => c.Id == x.Item2));
+
+    /// <summary>Opens a card's details.</summary>
+    public async ValueTask OpenCard(string id, CancellationToken ct) =>
+        await OpenCardId.UpdateAsync(_ => id, ct);
+
+    /// <summary>Closes the details and goes back to the board.</summary>
+    public async ValueTask CloseDetails(CancellationToken ct) =>
+        await OpenCardId.UpdateAsync(_ => "", ct);
+
     /// <summary>Folds a project's lane, or unfolds it.</summary>
     public async ValueTask ToggleLane(string project, CancellationToken ct) =>
         await Folded.UpdateAsync(set => set is null ? null : set.Contains(project) ? set.Remove(project) : set.Add(project), ct);

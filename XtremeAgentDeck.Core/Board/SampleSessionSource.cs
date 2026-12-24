@@ -40,6 +40,47 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
                 SessionStatus.Done, "Merged, ticket closed", Ago(60 * 26)),
         ];
 
+        // Made-up folders, one per project, so the details panel has one to show.
+        sessions = [.. sessions.Select(s => s with { Folder = Path.Combine("~", "code", s.Project) })];
         return ValueTask.FromResult(sessions);
+    }
+
+    /// <summary>A made-up timeline that fits the card: a prompt, some work, and where it stands now.</summary>
+    public ValueTask<SessionDetails> GetDetailsAsync(SessionCard card, CancellationToken ct)
+    {
+        var end = card.LastActivity;
+        DateTimeOffset Before(int minutes) => end.AddMinutes(-minutes);
+
+        var prompt = $"{card.Title}. Work in {card.Branch} and keep the tests green.";
+        var plan = $"I'll start by reading how {card.Project} is laid out, then make the change in small steps.";
+        var timeline = new List<TimelineEntry>
+        {
+            new(Before(48), TimelineKind.Prompt, prompt),
+            new(Before(47), TimelineKind.Reply, plan),
+            new(Before(46), TimelineKind.ToolRun, "Grep: find the code that handles it"),
+            new(Before(41), TimelineKind.ToolRun, "Read: the files it touches"),
+            new(Before(30), TimelineKind.ToolRun, "Edit: make the change"),
+            new(Before(22), TimelineKind.ToolRun, "Bash: run the tests"),
+        };
+        var messages = new List<SessionMessage>
+        {
+            new(Before(48), MessageRole.You, prompt),
+            new(Before(47), MessageRole.Agent, plan),
+        };
+
+        if (card.Status == SessionStatus.NeedsYou)
+        {
+            timeline.Add(new(end, TimelineKind.Wait, card.Detail));
+            messages.Add(new(end, MessageRole.Agent, $"The change is ready, but I need you before I go on.\n\n{card.Detail}"));
+        }
+        else
+        {
+            timeline.Add(new(end, TimelineKind.Reply, card.Detail));
+            messages.Add(new(end, MessageRole.Agent, card.Detail));
+        }
+
+        timeline.Reverse();
+        messages.Reverse();
+        return ValueTask.FromResult(new SessionDetails(card, [.. timeline], [.. messages]) { StartedAt = Before(48) });
     }
 }

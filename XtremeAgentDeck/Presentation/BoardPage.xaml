@@ -10,14 +10,24 @@
   <Page.Resources>
     <converters:BoolToVisibilityConverter x:Key="BoolToVisibility" />
 
-    <!-- One session card. -->
+    <!-- One session card. Click it (or press Enter on it) to open its details. -->
     <DataTemplate x:Key="CardTemplate">
+      <Button HorizontalAlignment="Stretch"
+              HorizontalContentAlignment="Stretch"
+              VerticalContentAlignment="Stretch"
+              Padding="0"
+              BorderThickness="0"
+              CornerRadius="6"
+              Background="Transparent"
+              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenCard}"
+              CommandParameter="{Binding Id}"
+              AutomationProperties.Name="{Binding Title}"
+              ToolTipService.ToolTip="Open the details">
       <Grid ColumnDefinitions="4,*"
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
-            CornerRadius="6"
-            AutomationProperties.Name="{Binding Title}">
+            CornerRadius="6">
         <controls:StatusAccent Status="{Binding Status}" CornerRadius="5,0,0,5" />
         <StackPanel Grid.Column="1" Padding="12,10,12,12" Spacing="4">
           <Grid ColumnDefinitions="*,Auto">
@@ -53,6 +63,7 @@
           </Grid>
         </StackPanel>
       </Grid>
+      </Button>
     </DataTemplate>
 
     <!-- A column's header: status dot, title and card count. -->
@@ -162,7 +173,7 @@
     </DataTemplate>
   </Page.Resources>
 
-  <Grid utu:SafeArea.Insets="VisibleBounds" RowDefinitions="Auto,Auto,*">
+  <Grid utu:SafeArea.Insets="VisibleBounds" RowDefinitions="Auto,Auto,*" ColumnDefinitions="*,Auto">
     <VisualStateManager.VisualStateGroups>
       <VisualStateGroup x:Name="LayoutStates">
         <VisualState x:Name="Wide">
@@ -184,6 +195,27 @@
             <Setter Target="SearchBox.(Grid.ColumnSpan)" Value="3" />
             <Setter Target="SearchBox.Width" Value="NaN" />
             <Setter Target="SearchBox.Margin" Value="0,10,0,0" />
+          </VisualState.Setters>
+        </VisualState>
+      </VisualStateGroup>
+
+      <!-- Card details: beside the board when there is room, otherwise a page of their own. -->
+      <VisualStateGroup x:Name="DetailsLayoutStates">
+        <VisualState x:Name="DetailsBeside">
+          <VisualState.StateTriggers>
+            <AdaptiveTrigger MinWindowWidth="1100" />
+          </VisualState.StateTriggers>
+        </VisualState>
+        <VisualState x:Name="DetailsAsPage">
+          <VisualState.StateTriggers>
+            <AdaptiveTrigger MinWindowWidth="0" />
+          </VisualState.StateTriggers>
+          <VisualState.Setters>
+            <Setter Target="DetailsPanel.(Grid.Column)" Value="0" />
+            <Setter Target="DetailsPanel.(Grid.ColumnSpan)" Value="2" />
+            <Setter Target="DetailsPanel.Width" Value="NaN" />
+            <Setter Target="DetailsPanel.BorderThickness" Value="0" />
+            <Setter Target="DetailsBackIcon.Glyph" Value="&#xE72B;" />
           </VisualState.Setters>
         </VisualState>
       </VisualStateGroup>
@@ -280,5 +312,31 @@
                     Padding="12,0,12,16"
                     IsTabStop="False" />
     </ScrollViewer>
+
+    <!-- The open card's details. -->
+    <Grid x:Name="DetailsPanel"
+          Grid.Column="1"
+          Grid.RowSpan="3"
+          Width="440"
+          RowDefinitions="Auto,*"
+          Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+          BorderThickness="1,0,0,0"
+          Visibility="{Binding IsDetailsOpen, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="DetailsPanel">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+        <Button Command="{Binding CloseDetails}"
+                ToolTipService.ToolTip="Close the details"
+                AutomationProperties.Name="Close the details"
+                AutomationProperties.AutomationId="CloseDetailsButton">
+          <Button.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Escape" />
+          </Button.KeyboardAccelerators>
+          <FontIcon x:Name="DetailsBackIcon" Glyph="&#xE8BB;" FontSize="14" />
+        </Button>
+        <TextBlock Grid.Column="1" Text="Session details" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+      </Grid>
+      <controls:SessionDetailsView Grid.Row="1" DataContext="{Binding Details}" />
+    </Grid>
   </Grid>
 </Page>

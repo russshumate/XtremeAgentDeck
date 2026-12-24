@@ -16,4 +16,11 @@ public interface ISessionSource
     {
         yield return await GetSessionsAsync(ct);
     }
+
+    /// <summary>
+    /// Reads one session in depth, for the card that is open: its timeline and latest messages.
+    /// Only the opened card pays for this; the board itself stays cheap.
+    /// </summary>
+    ValueTask<SessionDetails> GetDetailsAsync(SessionCard card, CancellationToken ct) =>
+        ValueTask.FromResult(SessionDetails.FromCard(card));
 }

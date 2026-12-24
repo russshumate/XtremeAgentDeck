@@ -41,6 +41,8 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
     private readonly TimeProvider _time;
     private readonly Func<int, bool> _isRunning;
     private readonly ConcurrentDictionary<string, (long Length, DateTime WrittenUtc, TranscriptSummary Summary)> _cache = new();
+    private readonly ConcurrentDictionary<string, string> _transcripts = new(StringComparer.OrdinalIgnoreCase);
+    private (string Path, long Length, DateTime WrittenUtc, SessionDetails Details)? _lastDetails;
 
     public ClaudeCodeSessionSource(ClaudeCodeOptions options, TimeProvider time, Func<int, bool>? isRunning = null)
     {
@@ -98,7 +100,13 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
         foreach (var session in live.Values)
         {
             ct.ThrowIfCancellationRequested();
-            var transcript = FindTranscript(session) is { } path ? Summarize(path) : null;
+            var path = FindTranscript(session);
+            if (path is not null)
+            {
+                _transcripts[session.SessionId] = path;
+            }
+
+            var transcript = path is not null ? Summarize(path) : null;
             cards.Add(ToCard(session, transcript ?? new TranscriptSummary { SessionId = session.SessionId, Folder = session.Folder }, now));
             seen.Add(session.SessionId);
         }
@@ -115,11 +123,42 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             ct.ThrowIfCancellationRequested();
             if (Summarize(file.FullName) is { LastActivity: not null } transcript)
             {
+                _transcripts[transcript.SessionId] = file.FullName;
                 cards.Add(ToCard(null, transcript, now));
             }
         }
 
         return cards;
+    }
+
+    public ValueTask<SessionDetails> GetDetailsAsync(SessionCard card, CancellationToken ct) =>
+        new(Task.Run(() => LoadDetails(card), ct));
+
+    private SessionDetails LoadDetails(SessionCard card)
+    {
+        if (!_transcripts.TryGetValue(card.Id, out var path) || !File.Exists(path))
+        {
+            return SessionDetails.FromCard(card);
+        }
+
+        try
+        {
+            // The board refreshes when any session changes; only re-read this one when its own file did.
+            var info = new FileInfo(path);
+            if (_lastDetails is { } last && last.Path == path && last.Length == info.Length
+                && last.WrittenUtc == info.LastWriteTimeUtc)
+            {
+                return last.Details with { Card = card };
+            }
+
+            var details = TranscriptDetailsReader.Read(path, card);
+            _lastDetails = (path, info.Length, info.LastWriteTimeUtc, details);
+            return details;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return SessionDetails.FromCard(card);
+        }
     }
 
     private static SessionCard ToCard(LiveSession? live, TranscriptSummary transcript, DateTimeOffset now)

@@ -1,0 +1,105 @@
+using System.Collections.Immutable;
+
+namespace XtremeAgentDeck.Core.Board;
+
+/// <summary>What one step of a session's timeline was.</summary>
+public enum TimelineKind
+{
+    /// <summary>You asked the agent something.</summary>
+    Prompt,
+
+    /// <summary>The agent answered in words.</summary>
+    Reply,
+
+    /// <summary>The agent ran a tool: a command, an edit, a search.</summary>
+    ToolRun,
+
+    /// <summary>The session stood still, waiting for you.</summary>
+    Wait,
+
+    /// <summary>Something else worth a line: the conversation was compacted, a turn was interrupted.</summary>
+    Note,
+}
+
+/// <summary>One step of a session's timeline.</summary>
+/// <param name="At">When it happened.</param>
+/// <param name="Kind">What it was.</param>
+/// <param name="Text">One line about it.</param>
+public sealed record TimelineEntry(DateTimeOffset At, TimelineKind Kind, string Text)
+{
+    /// <summary>A Segoe Fluent glyph for the kind of step.</summary>
+    public string Glyph => Kind switch
+    {
+        TimelineKind.Prompt => "\uE77B",  // Contact
+        TimelineKind.Reply => "\uE8BD",   // Message
+        TimelineKind.ToolRun => "\uE756", // CommandPrompt
+        TimelineKind.Wait => "\uE916",    // Stopwatch
+        _ => "\uE946",                    // Info
+    };
+
+    /// <summary>The time of day, shown beside the step.</summary>
+    public string TimeText => At.ToLocalTime().ToString("HH:mm");
+}
+
+/// <summary>Who said a message.</summary>
+public enum MessageRole
+{
+    You,
+    Agent,
+}
+
+/// <summary>One message of the conversation, in full.</summary>
+public sealed record SessionMessage(DateTimeOffset At, MessageRole Role, string Text)
+{
+    /// <summary>"You" or "Agent", for the label above the message.</summary>
+    public string RoleText => Role == MessageRole.You ? "You" : "Agent";
+
+    /// <summary>True when the agent said it.</summary>
+    public bool IsAgent => Role == MessageRole.Agent;
+
+    /// <summary>When it was said, as short local text.</summary>
+    public string TimeText => At.ToLocalTime().ToString("MMM d, HH:mm");
+}
+
+/// <summary>Everything the details panel shows for one card.</summary>
+/// <param name="Card">The card as the board shows it.</param>
+/// <param name="Timeline">The session's steps, newest first.</param>
+/// <param name="Messages">The latest messages, newest first.</param>
+public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntry> Timeline, ImmutableList<SessionMessage> Messages)
+{
+    /// <summary>When the session started, if the transcript says.</summary>
+    public DateTimeOffset? StartedAt { get; init; }
+
+    /// <summary>True when only the most recent part of a long transcript was read.</summary>
+    public bool IsPartial { get; init; }
+
+    public string Title => Card.Title;
+
+    public string Project => Card.Project;
+
+    public string Branch => Card.Branch.Length > 0 ? Card.Branch : "No branch";
+
+    public string Folder => Card.Folder.Length > 0 ? Card.Folder : "Unknown folder";
+
+    public string Agent => Card.Agent;
+
+    public SessionStatus Status => Card.Status;
+
+    public string StatusText => BoardBuilder.TitleOf(Card.Status);
+
+    public string Detail => Card.Detail;
+
+    public string StartedText => StartedAt?.ToLocalTime().ToString("MMM d, HH:mm") ?? "Unknown";
+
+    public string LastActivityText => Card.LastActivity.ToLocalTime().ToString("MMM d, HH:mm");
+
+    public bool HasTimeline => !Timeline.IsEmpty;
+
+    public bool HasMessages => !Messages.IsEmpty;
+
+    /// <summary>A note under the timeline when it doesn't go back to the start.</summary>
+    public string PartialText => IsPartial ? "Older steps are not shown: this is a long session." : "";
+
+    /// <summary>Details with no transcript behind them: only what the card already says.</summary>
+    public static SessionDetails FromCard(SessionCard card) => new(card, [], []);
+}
