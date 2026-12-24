@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using XtremeAgentDeck.Core.Board;
+using XtremeAgentDeck.Core.Sessions.Git;
 
 namespace XtremeAgentDeck.Core.Sessions.ClaudeCode;
 
@@ -40,15 +41,17 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
     private readonly ClaudeCodeOptions _options;
     private readonly TimeProvider _time;
     private readonly Func<int, bool> _isRunning;
+    private readonly IMergeCheck _mergeCheck;
     private readonly ConcurrentDictionary<string, (long Length, DateTime WrittenUtc, TranscriptSummary Summary)> _cache = new();
     private readonly ConcurrentDictionary<string, string> _transcripts = new(StringComparer.OrdinalIgnoreCase);
     private (string Path, long Length, DateTime WrittenUtc, SessionDetails Details)? _lastDetails;
 
-    public ClaudeCodeSessionSource(ClaudeCodeOptions options, TimeProvider time, Func<int, bool>? isRunning = null)
+    public ClaudeCodeSessionSource(ClaudeCodeOptions options, TimeProvider time, Func<int, bool>? isRunning = null, IMergeCheck? mergeCheck = null)
     {
         _options = options;
         _time = time;
         _isRunning = isRunning ?? IsProcessRunning;
+        _mergeCheck = mergeCheck ?? new GitMergeCheck(time);
     }
 
     public ClaudeCodeSessionSource(TimeProvider time) : this(new ClaudeCodeOptions(), time) { }
@@ -161,10 +164,10 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
         }
     }
 
-    private static SessionCard ToCard(LiveSession? live, TranscriptSummary transcript, DateTimeOffset now)
+    private SessionCard ToCard(LiveSession? live, TranscriptSummary transcript, DateTimeOffset now)
     {
         var folder = transcript.Folder ?? live?.Folder ?? "";
-        var status = SessionRules.StatusOf(live, transcript);
+        var status = SessionRules.StatusOf(live, transcript, isMerged: _mergeCheck.IsMerged);
         return new SessionCard(
             transcript.SessionId,
             SessionRules.TitleOf(live, transcript, folder),

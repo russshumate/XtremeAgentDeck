@@ -19,9 +19,11 @@ public static partial class SessionRules
     /// <summary>
     /// The column a session belongs in.
     /// Running and busy: Working, unless it is asking you something. Running and not busy: it has
-    /// stopped and waits for you. Ended on a work branch: ready to review. Ended anywhere else: done.
+    /// stopped and waits for you. Ended on a work branch: ready to review, unless the branch is already
+    /// merged. Ended anywhere else: done.
     /// </summary>
-    public static SessionStatus StatusOf(LiveSession? live, TranscriptSummary transcript, Func<string, bool>? folderExists = null)
+    public static SessionStatus StatusOf(
+        LiveSession? live, TranscriptSummary transcript, Func<string, bool>? folderExists = null, Func<string, string, bool>? isMerged = null)
     {
         if (live is not null)
         {
@@ -35,7 +37,15 @@ public static partial class SessionRules
             return SessionStatus.Done;
         }
 
-        return IsWorkBranch(transcript.Branch) ? SessionStatus.ReadyToReview : SessionStatus.Done;
+        if (!IsWorkBranch(transcript.Branch))
+        {
+            return SessionStatus.Done;
+        }
+
+        // Its branch already landed in the main branch: nothing left to review.
+        return isMerged is not null && transcript.Folder is { Length: > 0 } repo && isMerged(repo, transcript.Branch!)
+            ? SessionStatus.Done
+            : SessionStatus.ReadyToReview;
     }
 
     /// <summary>
