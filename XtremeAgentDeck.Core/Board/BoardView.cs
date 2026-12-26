@@ -1,0 +1,272 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+
+namespace XtremeAgentDeck.Core.Board;
+
+/// <summary>
+/// The board as long-lived objects the screen binds to. Each new arrangement of the board is
+/// applied to the objects already on screen: a lane, column or card whose data did not change
+/// keeps its object (and so its container, focus and automation peer); a changed card updates
+/// in place; only cards that appear, leave or change place are added, removed or moved.
+/// </summary>
+/// <remarks>Not thread-safe: apply on the thread that owns the screen.</remarks>
+public sealed class BoardView
+{
+    private readonly Dictionary<string, CardView> _cards = new(StringComparer.Ordinal);
+
+    /// <summary>One lane per project, in board order.</summary>
+    public ObservableCollection<LaneView> Lanes { get; } = [];
+
+    /// <summary>Brings the board up to date with a new arrangement of its lanes.</summary>
+    public void Apply(IReadOnlyList<BoardLane> lanes)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        CardView CardFor(SessionCard card)
+        {
+            seen.Add(card.Id);
+            if (_cards.TryGetValue(card.Id, out var view))
+            {
+                view.Update(card);
+            }
+            else
+            {
+                _cards[card.Id] = view = new CardView(card);
+            }
+
+            return view;
+        }
+
+        ListReconciler.Reconcile(
+            Lanes,
+            lanes,
+            lane => lane.Project,
+            view => view.Project,
+            lane => new LaneView(lane.Project),
+            (view, lane) => view.Update(lane, CardFor),
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var id in _cards.Keys.Where(id => !seen.Contains(id)).ToList())
+        {
+            _cards.Remove(id);
+        }
+    }
+}
+
+/// <summary>One project's lane on screen. Its columns are created once and kept.</summary>
+public sealed class LaneView(string project) : ObservableObject
+{
+    private BoardLane? _lane;
+
+    public string Project { get; private set; } = project;
+
+    /// <summary>Every column, in board order.</summary>
+    public ObservableCollection<ColumnView> Columns { get; } = [];
+
+    /// <summary>The columns that have cards, for layouts that stack them.</summary>
+    public ObservableCollection<ColumnView> NonEmptyColumns { get; } = [];
+
+    public bool IsFolded => _lane?.IsFolded ?? false;
+
+    public bool IsOpen => !IsFolded;
+
+    public int Count => _lane?.Count ?? 0;
+
+    public int NeedsYouCount => _lane?.NeedsYouCount ?? 0;
+
+    public string CountsText => _lane?.CountsText ?? "";
+
+    public string FoldGlyph => _lane?.FoldGlyph ?? "";
+
+    internal void Update(BoardLane lane, Func<SessionCard, CardView> cardFor)
+    {
+        var old = _lane;
+        _lane = lane;
+
+        ListReconciler.Reconcile(
+            Columns,
+            lane.Columns,
+            column => column.Status,
+            view => view.Status,
+            column => new ColumnView(column.Status, column.Title),
+            (view, column) => view.Update(column, cardFor));
+
+        ListReconciler.Reconcile(
+            NonEmptyColumns,
+            Columns.Where(c => !c.IsEmpty).ToList(),
+            column => column.Status,
+            view => view.Status,
+            column => column,
+            (_, _) => { });
+
+        if (old is null || old.Project != lane.Project)
+        {
+            Project = lane.Project;
+            Changed(nameof(Project));
+        }
+
+        if (old is null || old.IsFolded != lane.IsFolded)
+        {
+            Changed(nameof(IsFolded), nameof(IsOpen), nameof(FoldGlyph));
+        }
+
+        if (old is null || old.CountsText != lane.CountsText)
+        {
+            Changed(nameof(Count), nameof(NeedsYouCount), nameof(CountsText));
+        }
+    }
+}
+
+/// <summary>One column of a lane on screen.</summary>
+public sealed class ColumnView(SessionStatus status, string title) : ObservableObject
+{
+    public SessionStatus Status { get; } = status;
+
+    public string Title { get; } = title;
+
+    public ObservableCollection<CardView> Cards { get; } = [];
+
+    public int Count => Cards.Count;
+
+    public bool IsEmpty => Cards.Count == 0;
+
+    internal void Update(BoardColumn column, Func<SessionCard, CardView> cardFor)
+    {
+        var count = Cards.Count;
+        ListReconciler.Reconcile(
+            Cards,
+            column.Cards,
+            card => card.Id,
+            view => view.Id,
+            cardFor,
+            (view, card) => cardFor(card));
+
+        if (count != Cards.Count)
+        {
+            Changed(nameof(Count), nameof(IsEmpty));
+        }
+    }
+}
+
+/// <summary>
+/// One session card on screen. It keeps its object while the session lasts; when the session
+/// changes, every property is announced as changed and the bindings refresh in place.
+/// </summary>
+public sealed class CardView(SessionCard card) : ObservableObject
+{
+    public SessionCard Card { get; private set; } = card;
+
+    public string Id => Card.Id;
+    public string Title => Card.Title;
+    public string Project => Card.Project;
+    public string Branch => Card.Branch;
+    public string Agent => Card.Agent;
+    public SessionStatus Status => Card.Status;
+    public string Detail => Card.Detail;
+    public DateTimeOffset LastActivity => Card.LastActivity;
+    public string AgeText => Card.AgeText;
+    public string Folder => Card.Folder;
+    public WaitKind Wait => Card.Wait;
+    public bool IsArchived => Card.IsArchived;
+    public double Opacity => Card.Opacity;
+    public bool IsUrgent => Card.IsUrgent;
+    public bool HasWait => Card.HasWait;
+    public bool IsTurnEnded => Card.IsTurnEnded;
+    public string WaitGlyph => Card.WaitGlyph;
+    public string WaitText => Card.WaitText;
+
+    /// <summary>Takes the session's latest state. Returns true when anything on the card changed.</summary>
+    public bool Update(SessionCard card)
+    {
+        if (card == Card)
+        {
+            return false;
+        }
+
+        Card = card;
+        Changed(string.Empty);
+        return true;
+    }
+}
+
+/// <summary>A minimal <see cref="INotifyPropertyChanged"/> base.</summary>
+public abstract class ObservableObject : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    protected void Changed(params string[] names)
+    {
+        foreach (var name in names)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
+    }
+}
+
+/// <summary>Brings an observable list in line with a new list, touching only what differs.</summary>
+public static class ListReconciler
+{
+    /// <summary>
+    /// Makes <paramref name="target"/> hold one item per entry of <paramref name="source"/>, in the same
+    /// order. Items whose key is still there are kept (and updated); the rest are removed; new keys are
+    /// created (and then updated, before they are added); kept items out of place are moved. Unchanged lists raise no events at all.
+    /// </summary>
+    public static void Reconcile<TItem, TSource, TKey>(
+        ObservableCollection<TItem> target,
+        IReadOnlyList<TSource> source,
+        Func<TSource, TKey> keyOfSource,
+        Func<TItem, TKey> keyOfItem,
+        Func<TSource, TItem> create,
+        Action<TItem, TSource> update,
+        IEqualityComparer<TKey>? comparer = null)
+        where TKey : notnull
+    {
+        comparer ??= EqualityComparer<TKey>.Default;
+        var wanted = new HashSet<TKey>(source.Select(keyOfSource), comparer);
+
+        for (var i = target.Count - 1; i >= 0; i--)
+        {
+            if (!wanted.Contains(keyOfItem(target[i])))
+            {
+                target.RemoveAt(i);
+            }
+        }
+
+        for (var i = 0; i < source.Count; i++)
+        {
+            var key = keyOfSource(source[i]);
+            if (i < target.Count && comparer.Equals(keyOfItem(target[i]), key))
+            {
+                update(target[i], source[i]);
+                continue;
+            }
+
+            var at = -1;
+            for (var j = i + 1; j < target.Count; j++)
+            {
+                if (comparer.Equals(keyOfItem(target[j]), key))
+                {
+                    at = j;
+                    break;
+                }
+            }
+
+            if (at >= 0)
+            {
+                target.Move(at, i);
+                update(target[i], source[i]);
+            }
+            else
+            {
+                var item = create(source[i]);
+                update(item, source[i]);
+                target.Insert(i, item);
+            }
+        }
+
+        // Duplicate keys in the source can leave extra items at the end.
+        while (target.Count > source.Count)
+        {
+            target.RemoveAt(target.Count - 1);
+        }
+    }
+}

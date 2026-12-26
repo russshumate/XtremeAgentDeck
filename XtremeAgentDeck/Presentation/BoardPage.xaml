@@ -348,7 +348,7 @@
     <ScrollViewer x:Name="WideBoard"
                   Grid.Row="2"
                   AutomationProperties.AutomationId="WideBoard">
-      <ItemsControl ItemsSource="{Binding Lanes}"
+      <ItemsControl ItemsSource="{Binding Board.Lanes}"
                     ItemTemplate="{StaticResource WideLaneTemplate}"
                     Padding="24,0,24,24"
                     IsTabStop="False" />
@@ -359,7 +359,7 @@
                   Grid.Row="2"
                   Visibility="Collapsed"
                   AutomationProperties.AutomationId="NarrowBoard">
-      <ItemsControl ItemsSource="{Binding Lanes}"
+      <ItemsControl ItemsSource="{Binding Board.Lanes}"
                     ItemTemplate="{StaticResource NarrowLaneTemplate}"
                     Padding="12,0,12,16"
                     IsTabStop="False" />

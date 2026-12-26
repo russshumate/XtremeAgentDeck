@@ -7,8 +7,16 @@ namespace XtremeAgentDeck.Presentation;
 /// what it is waiting for.
 /// </summary>
 public partial record BoardModel(
-    ISessionSource Source, IThemeService Theme, TimeProvider Time, IArchiveStore ArchiveStore, ISessionStarter Starter)
+    ISessionSource Source,
+    IThemeService Theme,
+    TimeProvider Time,
+    IArchiveStore ArchiveStore,
+    ISessionStarter Starter,
+    IDispatcher Dispatcher)
 {
+    /// <summary>The objects on screen, kept from one update to the next.</summary>
+    private readonly BoardView _board = new();
+
     /// <summary>The sessions, renewed each time they change. Everything else on the screen derives from it.</summary>
     private IFeed<IImmutableList<SessionCard>> Sessions { get; } =
         Feed.AsyncEnumerable(ct => Watch(Source, ct));
@@ -48,13 +56,26 @@ public partial record BoardModel(
             (IImmutableList<SessionCard>)x.Item1.Where(card => BoardBuilder.Matches(card, x.Item2)).ToImmutableList());
 
     /// <summary>One lane per project. While searching, every lane with a match is open.</summary>
-    public IListFeed<BoardLane> Lanes =>
+    private IFeed<IImmutableList<BoardLane>> Lanes =>
         Feed.Combine(Matching, Folded, Search)
             .Select(x => (IImmutableList<BoardLane>)BoardBuilder.BuildLanes(
                 x.Item1,
                 Time.GetUtcNow(),
-                string.IsNullOrWhiteSpace(x.Item3) ? new HashSet<string>(x.Item2, StringComparer.OrdinalIgnoreCase) : null))
-            .AsListFeed();
+                string.IsNullOrWhiteSpace(x.Item3) ? new HashSet<string>(x.Item2, StringComparer.OrdinalIgnoreCase) : null));
+
+    /// <summary>
+    /// The board on screen. Every new arrangement of the lanes is applied to the same objects on the
+    /// UI thread, so cards whose session did not change keep their containers, focus and automation peers.
+    /// </summary>
+    public IFeed<BoardView> Board => Lanes.SelectAsync(async (lanes, ct) =>
+    {
+        await Dispatcher.ExecuteAsync(_ =>
+        {
+            _board.Apply(lanes);
+            return ValueTask.FromResult(true);
+        }, ct);
+        return _board;
+    });
 
     /// <summary>The column headers across the top, with the number of matching cards in each.</summary>
     public IListFeed<BoardColumn> Columns =>
