@@ -25,6 +25,9 @@ public sealed record SessionCard(
     /// <summary>The folder the session works in, when known.</summary>
     public string Folder { get; init; } = "";
 
+    /// <summary>The first thing you asked the session, when known.</summary>
+    public string FirstPrompt { get; init; } = "";
+
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 

@@ -12,14 +12,38 @@ public partial record BoardModel(
     TimeProvider Time,
     IArchiveStore ArchiveStore,
     ISessionStarter Starter,
-    IDispatcher Dispatcher)
+    IDispatcher Dispatcher,
+    IScopeStore ScopeStore)
 {
     /// <summary>The objects on screen, kept from one update to the next.</summary>
     private readonly BoardView _board = new();
 
-    /// <summary>The sessions, renewed each time they change. Everything else on the screen derives from it.</summary>
-    private IFeed<IImmutableList<SessionCard>> Sessions { get; } =
+    /// <summary>Every session on the machine, renewed each time they change.</summary>
+    private IFeed<IImmutableList<SessionCard>> AllSessions { get; } =
         Feed.AsyncEnumerable(ct => Watch(Source, ct));
+
+    /// <summary>The scopes the user set up, and the one shown when the board opened.</summary>
+    private IFeed<ScopeSettings> ScopeSettings => Feed.Async(async ct => await ScopeStore.LoadAsync(ct));
+
+    /// <summary>The names in the scope picker: every session first, then each scope.</summary>
+    public IListFeed<string> ScopeNames => ScopeSettings.Select(s => (IImmutableList<string>)s.Names).AsListFeed();
+
+    /// <summary>True when there are scopes to pick from.</summary>
+    public IFeed<bool> HasScopes => ScopeSettings.Select(s => !s.Scopes.IsEmpty);
+
+    /// <summary>The name of the scope the board shows. Remembered for next time.</summary>
+    public IState<string> ActiveScope => State.Async(this, async ct => (await ScopeStore.LoadAsync(ct)).Current.Name)
+        .ForEach(async (name, ct) => await ScopeStore.SaveActiveAsync(
+            name is null || name == BoardScope.AllName ? null : name, ct));
+
+    /// <summary>The scope the board shows.</summary>
+    private IFeed<BoardScope> Scope => Feed.Combine(ScopeSettings, ActiveScope).Select(x => x.Item1.Find(x.Item2));
+
+    /// <summary>The sessions in the scope. Everything else on the screen derives from it.</summary>
+    private IFeed<IImmutableList<SessionCard>> Sessions =>
+        Feed.Combine(AllSessions, Scope).Select(x => x.Item2.IsAll
+            ? x.Item1
+            : (IImmutableList<SessionCard>)x.Item1.Where(x.Item2.Includes).ToImmutableList());
 
     /// <summary>What the search box holds. Every word must appear somewhere on a card.</summary>
     public IState<string> Search => State<string>.Value(this, () => "");
@@ -82,11 +106,12 @@ public partial record BoardModel(
         Matching.Select(cards => (IImmutableList<BoardColumn>)BoardBuilder.Build(cards, Time.GetUtcNow())).AsListFeed();
 
     /// <summary>One line that counts the matching cards in each column.</summary>
-    public IFeed<string> Summary => Feed.Combine(Matching, Search).Select(x =>
+    public IFeed<string> Summary => Feed.Combine(Matching, Search, Scope).Select(x =>
     {
         var counts = string.Join("  ·  ", BoardBuilder.Build(x.Item1, Time.GetUtcNow())
             .Select(c => $"{c.Count} {c.Title.ToLowerInvariant()}"));
-        return string.IsNullOrWhiteSpace(x.Item2) ? counts : $"Matching \u201C{x.Item2.Trim()}\u201D:  {counts}";
+        var matching = string.IsNullOrWhiteSpace(x.Item2) ? counts : $"Matching \u201C{x.Item2.Trim()}\u201D:  {counts}";
+        return x.Item3.IsAll ? matching : $"Only {x.Item3.Name}  ·  {matching}";
     });
 
     /// <summary>True when no card matches the search.</summary>

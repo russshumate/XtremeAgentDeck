@@ -273,6 +273,13 @@
                AutomationProperties.Name="Search sessions"
                AutomationProperties.AutomationId="SearchBox" />
       <StackPanel x:Name="HeaderButtons" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <ComboBox ItemsSource="{Binding ScopeNames}"
+                  SelectedItem="{Binding ActiveScope, Mode=TwoWay}"
+                  Visibility="{Binding HasScopes, Converter={StaticResource BoolToVisibility}}"
+                  MinWidth="150"
+                  ToolTipService.ToolTip="Show every session, or only one scope's"
+                  AutomationProperties.Name="Scope"
+                  AutomationProperties.AutomationId="ScopePicker" />
         <Button Command="{Binding OpenNewSession}"
                 Style="{StaticResource AccentButtonStyle}"
                 Visibility="{Binding CanStartSessions, Converter={StaticResource BoolToVisibility}}"

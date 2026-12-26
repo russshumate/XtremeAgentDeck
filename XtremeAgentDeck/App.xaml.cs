@@ -80,6 +80,9 @@ public partial class App : Application
                         new ClaudeCodeLauncher(),
                         isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()));
                     services.AddSingleton<ISessionSource>(sp => ChooseSessionSource(sp.GetRequiredService<TimeProvider>()));
+                    services.AddSingleton<IScopeStore>(sp => sp.GetRequiredService<ISessionSource>() is SampleSessionSource
+                        ? new NoScopeStore()
+                        : new JsonFileScopeStore(ScopesFilePath()));
                 })
                 .UseNavigation(ReactiveViewModelMappings.ViewModelMappings, RegisterRoutes)
             );
@@ -116,6 +119,24 @@ public partial class App : Application
         }
 
         return new SampleSessionSource(time);
+    }
+
+    /// <summary>
+    /// The file with the board's scopes: the one given with --scopes &lt;file&gt; or
+    /// XTREMEAGENTDECK_SCOPES, otherwise scopes.json in the app's data folder.
+    /// </summary>
+    private static string ScopesFilePath()
+    {
+        var args = Environment.GetCommandLineArgs();
+        var at = Array.FindIndex(args, a => a.Equals("--scopes", StringComparison.OrdinalIgnoreCase));
+        if (at >= 0 && at + 1 < args.Length)
+        {
+            return Path.GetFullPath(args[at + 1]);
+        }
+
+        return Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SCOPES") is { Length: > 0 } fromEnvironment
+            ? Path.GetFullPath(fromEnvironment)
+            : JsonFileScopeStore.DefaultPath;
     }
 
     private static void RegisterRoutes(IViewRegistry views, IRouteRegistry routes)

@@ -152,6 +152,17 @@ The solution:
 
 On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead.
 
+To focus the board on one part of your work, describe it in `scopes.json` in the app's data folder (`%LOCALAPPDATA%\XtremeAgentDeck` on Windows, `~/.local/share/XtremeAgentDeck` on Linux, `~/Library/Application Support/XtremeAgentDeck` on macOS), or point `--scopes <file>` or `XTREMEAGENTDECK_SCOPES` at another file. A session belongs to a scope when it works in one of the scope's repositories (worktrees included), or when its title, first prompt or branch mentions one of its ticket keys. A picker in the header switches between the scopes and all sessions, and the board remembers the choice.
+
+```json
+{
+  "active": "Storefront",
+  "scopes": [
+    { "name": "Storefront", "repositories": ["~/code/storefront"], "keyPrefixes": ["SHOP-"] }
+  ]
+}
+```
+
 ## License
 
 [MIT](LICENSE)
