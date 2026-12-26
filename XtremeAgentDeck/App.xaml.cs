@@ -83,6 +83,14 @@ public partial class App : Application
                     services.AddSingleton<IScopeStore>(sp => sp.GetRequiredService<ISessionSource>() is SampleSessionSource
                         ? new NoScopeStore()
                         : new JsonFileScopeStore(ScopesFilePath()));
+
+                    // Feed sources: every one plugs in as an IFeedSource; the hub polls each on its own schedule.
+                    if (IsSampleMode())
+                    {
+                        services.AddSingleton<IFeedSource>(sp => new SampleFeedSource(sp.GetRequiredService<TimeProvider>()));
+                    }
+
+                    services.AddSingleton(sp => new FeedHub(sp.GetServices<IFeedSource>(), sp.GetRequiredService<TimeProvider>()));
                 })
                 .UseNavigation(ReactiveViewModelMappings.ViewModelMappings, RegisterRoutes)
             );
@@ -106,8 +114,7 @@ public partial class App : Application
     /// </summary>
     private static ISessionSource ChooseSessionSource(TimeProvider time)
     {
-        var wantSample = Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SAMPLE_SESSIONS") == "1"
-            || Environment.GetCommandLineArgs().Contains("--sample-sessions", StringComparer.OrdinalIgnoreCase);
+        var wantSample = IsSampleMode();
         var isDesktop = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
         if (!wantSample && isDesktop)
         {
@@ -120,6 +127,12 @@ public partial class App : Application
 
         return new SampleSessionSource(time);
     }
+
+    /// <summary>True when the made-up sample data was asked for, or there is no desktop to read real sessions from.</summary>
+    private static bool IsSampleMode() =>
+        Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SAMPLE_SESSIONS") == "1"
+        || Environment.GetCommandLineArgs().Contains("--sample-sessions", StringComparer.OrdinalIgnoreCase)
+        || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
 
     /// <summary>
     /// The file with the board's scopes: the one given with --scopes &lt;file&gt; or

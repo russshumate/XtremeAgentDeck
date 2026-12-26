@@ -163,6 +163,10 @@ To focus the board on one part of your work, describe it in `scopes.json` in the
 }
 ```
 
+### Feed sources
+
+Everything that feeds your work comes through a feed source (`IFeedSource` in `XtremeAgentDeck.Core/Feed`). A source has a name, says how often to ask it, and answers with the items in the board's scope. The feed hub polls each source on its own schedule and merges their items, newest first; a source that fails keeps its last items and says what went wrong. Sessions work the same way: `CompositeSessionSource` puts the sessions of several agent tools on one board.
+
 ## License
 
 [MIT](LICENSE)
