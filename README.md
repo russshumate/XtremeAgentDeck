@@ -81,6 +81,8 @@ The screenshots use made-up sample sessions (`--sample-sessions`).
 
 Search narrows the board to the sessions that match, in every column at once.
 
+The board works from the keyboard: Tab to a card, the arrow keys move between cards and columns (and on into the next project), Enter opens a card, Escape closes it, Ctrl+F or / jumps to the search box, and Ctrl+N starts a new session.
+
 ![The board filtered by a search](docs/images/board-search.png)
 
 ## How it fits together

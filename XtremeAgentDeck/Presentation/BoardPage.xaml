@@ -22,7 +22,7 @@
               Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenCard}"
               CommandParameter="{Binding Id}"
               AutomationProperties.Name="{Binding Title}"
-              ToolTipService.ToolTip="Open the details">
+              ToolTipService.ToolTip="Open the details (Enter). Arrow keys move between cards.">
       <Grid ColumnDefinitions="4,*"
             Opacity="{Binding Opacity}"
             Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
@@ -372,7 +372,7 @@
                Grid.Column="1"
                Width="320"
                VerticalAlignment="Center"
-               PlaceholderText="Search sessions"
+               PlaceholderText="Search sessions (Ctrl+F or /)"
                Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                AutomationProperties.Name="Search sessions"
                AutomationProperties.AutomationId="SearchBox" />
@@ -387,9 +387,12 @@
         <Button Command="{Binding OpenNewSession}"
                 Style="{StaticResource AccentButtonStyle}"
                 Visibility="{Binding CanStartSessions, Converter={StaticResource BoolToVisibility}}"
-                ToolTipService.ToolTip="Start a new session in a branch and worktree of its own"
+                ToolTipService.ToolTip="Start a new session in a branch and worktree of its own (Ctrl+N)"
                 AutomationProperties.Name="New session"
                 AutomationProperties.AutomationId="NewSessionButton">
+          <Button.KeyboardAccelerators>
+            <KeyboardAccelerator Key="N" Modifiers="Control" />
+          </Button.KeyboardAccelerators>
           <StackPanel Orientation="Horizontal" Spacing="8">
             <FontIcon Glyph="&#xE710;" FontSize="14" />
             <TextBlock Text="New session" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
@@ -479,7 +482,8 @@
                   Grid.Row="2"
                   Grid.Column="1"
                   AutomationProperties.AutomationId="WideBoard">
-      <ItemsControl ItemsSource="{Binding Board.Lanes}"
+      <ItemsControl x:Name="WideLanes"
+                    ItemsSource="{Binding Board.Lanes}"
                     ItemTemplate="{StaticResource WideLaneTemplate}"
                     Padding="24,0,24,24"
                     IsTabStop="False" />
@@ -491,7 +495,8 @@
                   Grid.Column="1"
                   Visibility="Collapsed"
                   AutomationProperties.AutomationId="NarrowBoard">
-      <ItemsControl ItemsSource="{Binding Board.Lanes}"
+      <ItemsControl x:Name="NarrowLanes"
+                    ItemsSource="{Binding Board.Lanes}"
                     Visibility="{Binding PhoneBoardTab, Converter={StaticResource BoolToVisibility}}"
                     ItemTemplate="{StaticResource NarrowLaneTemplate}"
                     Padding="12,0,12,16"
