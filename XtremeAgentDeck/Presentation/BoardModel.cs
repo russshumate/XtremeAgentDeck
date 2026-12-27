@@ -13,7 +13,8 @@ public partial record BoardModel(
     IArchiveStore ArchiveStore,
     ISessionStarter Starter,
     IDispatcher Dispatcher,
-    IScopeStore ScopeStore)
+    ScopeSelection Scopes,
+    INavigator Navigator)
 {
     /// <summary>The objects on screen, kept from one update to the next.</summary>
     private readonly BoardView _board = new();
@@ -23,18 +24,18 @@ public partial record BoardModel(
         Feed.AsyncEnumerable(ct => Watch(Source, ct));
 
     /// <summary>The scopes the user set up, and the one shown when the board opened.</summary>
-    private IFeed<ScopeSettings> ScopeSettings => Feed.Async(async ct => await ScopeStore.LoadAsync(ct));
+    private IFeed<ScopeSettings> ScopeSettings => Feed.Async(async ct => await Scopes.LoadAsync(ct));
 
     /// <summary>The names in the scope picker: every session first, then each scope.</summary>
-    public IListFeed<string> ScopeNames => ScopeSettings.Select(s => (IImmutableList<string>)s.Names).AsListFeed();
+    /// <remarks>A plain list, not a list feed: a list feed's current item would select the first name on its own.</remarks>
+    public IFeed<IImmutableList<string>> ScopeNames => ScopeSettings.Select(s => (IImmutableList<string>)s.Names);
 
     /// <summary>True when there are scopes to pick from.</summary>
     public IFeed<bool> HasScopes => ScopeSettings.Select(s => !s.Scopes.IsEmpty);
 
     /// <summary>The name of the scope the board shows. Remembered for next time.</summary>
-    public IState<string> ActiveScope => State.Async(this, async ct => (await ScopeStore.LoadAsync(ct)).Current.Name)
-        .ForEach(async (name, ct) => await ScopeStore.SaveActiveAsync(
-            name is null || name == BoardScope.AllName ? null : name, ct));
+    public IState<string> ActiveScope => State.FromFeed(this, Feed.AsyncEnumerable(Scopes.WatchAsync))
+        .ForEach(async (name, ct) => await Scopes.SetAsync(name, ct));
 
     /// <summary>The scope the board shows.</summary>
     private IFeed<BoardScope> Scope => Feed.Combine(ScopeSettings, ActiveScope).Select(x => x.Item1.Find(x.Item2));
@@ -265,6 +266,10 @@ public partial record BoardModel(
     /// <summary>Empties the search box.</summary>
     public async ValueTask ClearSearch(CancellationToken ct) =>
         await Search.UpdateAsync(_ => "", ct);
+
+    /// <summary>Opens Settings.</summary>
+    public async ValueTask OpenSettings(CancellationToken ct) =>
+        await Navigator.NavigateViewModelAsync<SettingsModel>(this, cancellation: ct);
 
     /// <summary>Switches between the light and dark themes.</summary>
     public async ValueTask ToggleTheme() =>

@@ -79,7 +79,9 @@ public partial class App : Application
                     services.AddSingleton<ISessionStarter>(_ => new SessionStarter(
                         new ClaudeCodeLauncher(),
                         isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()));
-                    services.AddSingleton<ISessionSource>(sp => ChooseSessionSource(sp.GetRequiredService<TimeProvider>()));
+                    services.AddSingleton<ISessionSource>(sp => ChooseSessionSource(
+                        sp.GetRequiredService<TimeProvider>(),
+                        sp.GetRequiredService<ISettingsStore>()));
                     services.AddSingleton<IScopeStore>(sp => sp.GetRequiredService<ISessionSource>() is SampleSessionSource
                         ? new NoScopeStore()
                         : new JsonFileScopeStore(ScopesFilePath()));
@@ -89,6 +91,16 @@ public partial class App : Application
                     {
                         services.AddSingleton<IFeedSource>(sp => new SampleFeedSource(sp.GetRequiredService<TimeProvider>()));
                     }
+
+                    services.AddSingleton<ScopeSelection>();
+
+                    // Settings: one file, a section per feature. Tokens go to the operating system's secure store.
+                    services.AddSingleton<ISettingsStore>(_ => IsSampleMode()
+                        ? new InMemorySettingsStore()
+                        : new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath));
+                    services.AddSingleton<ISecretStore>(_ => IsSampleMode() ? new InMemorySecretStore() : SecretStores.ForThisMachine());
+                    services.AddSingleton(_ => new JiraClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
+                    services.AddSingleton<ConnectionService>();
 
                     services.AddSingleton(sp => new FeedHub(sp.GetServices<IFeedSource>(), sp.GetRequiredService<TimeProvider>()));
                 })
@@ -112,13 +124,15 @@ public partial class App : Application
     /// anywhere else, or when asked for with XTREMEAGENTDECK_SAMPLE_SESSIONS=1 or the
     /// --sample-sessions argument (for screenshots and demos).
     /// </summary>
-    private static ISessionSource ChooseSessionSource(TimeProvider time)
+    private static ISessionSource ChooseSessionSource(TimeProvider time, ISettingsStore settings)
     {
         var wantSample = IsSampleMode();
         var isDesktop = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
         if (!wantSample && isDesktop)
         {
-            var claude = new ClaudeCodeSessionSource(time);
+            // Read once at start: a new history window applies the next time the app starts.
+            var board = settings.LoadAsync(BoardSettings.Section, new BoardSettings(), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+            var claude = new ClaudeCodeSessionSource(new ClaudeCodeOptions { RecentWindow = board.HistoryWindow }, time);
             if (claude.IsAvailable)
             {
                 return claude;
@@ -155,11 +169,13 @@ public partial class App : Application
     private static void RegisterRoutes(IViewRegistry views, IRouteRegistry routes)
     {
         views.Register(
-            new ViewMap<BoardPage, BoardModel>()
+            new ViewMap<BoardPage, BoardModel>(),
+            new ViewMap<SettingsPage, SettingsModel>()
         );
 
         routes.Register(
-            new RouteMap("Board", View: views.FindByViewModel<BoardModel>(), IsDefault: true)
+            new RouteMap("Board", View: views.FindByViewModel<BoardModel>(), IsDefault: true),
+            new RouteMap("Settings", View: views.FindByViewModel<SettingsModel>())
         );
     }
 }

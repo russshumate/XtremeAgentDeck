@@ -1,0 +1,148 @@
+using XtremeAgentDeck.Core.Connections;
+using XtremeAgentDeck.Core.Settings;
+
+namespace XtremeAgentDeck.Presentation;
+
+/// <summary>A scope in the Settings list, and whether the board shows it.</summary>
+public sealed record ScopeChoice(string Name, bool IsActive)
+{
+    public string Glyph => IsActive ? "\uE73E" : "";
+}
+
+/// <summary>What a connection row shows: whether it is connected, as whom, and when it last synced.</summary>
+public sealed record ConnectionRow(bool IsConnected, string Title, string Status, string Site, string Email, string Projects)
+{
+    public bool IsDisconnected => !IsConnected;
+}
+
+/// <summary>
+/// The Settings screen: one page for every setting, in sections. Connections come first; the Board
+/// section holds how the board looks and what it shows. A new kind of setting is a new section.
+/// </summary>
+public partial record SettingsModel(
+    ConnectionService Connections,
+    ISettingsStore Settings,
+    ScopeSelection Scopes,
+    FeedHub Hub,
+    IThemeService Theme,
+    INavigator Navigator)
+{
+    // ── Connections ─────────────────────────────────────────────────────────────
+
+    /// <summary>The Jira row as it stands; renewed after connecting, testing or disconnecting.</summary>
+    public IState<ConnectionRow> Jira => State.Async(this, LoadJiraRow);
+
+    /// <summary>The site typed in the form.</summary>
+    public IState<string> JiraSite => State<string>.Value(this, () => "");
+
+    /// <summary>The email typed in the form.</summary>
+    public IState<string> JiraEmail => State<string>.Value(this, () => "");
+
+    /// <summary>
+    /// The API token typed in the form. It only passes through here on its way to the secure store, is
+    /// cleared once connected, and is never shown again.
+    /// </summary>
+    public IState<string> JiraToken => State<string>.Value(this, () => "");
+
+    /// <summary>The projects (spaces) to watch, as typed: "SHOP, BILL".</summary>
+    public IState<string> JiraProjects => State<string>.Value(this, () => "");
+
+    /// <summary>How the last action on the Jira row went.</summary>
+    public IState<string> JiraMessage => State<string>.Value(this, () => "");
+
+    /// <summary>True when this device can keep tokens in a secure store.</summary>
+    public bool CanStoreSecrets => Connections.CanStoreSecrets;
+
+    /// <summary>Checks the site, email and token with Jira, then keeps them.</summary>
+    public async ValueTask ConnectJira(CancellationToken ct)
+    {
+        await JiraMessage.UpdateAsync(_ => "Connecting…", ct);
+        var result = await Connections.ConnectJiraAsync(await JiraSite, await JiraEmail, await JiraToken, await JiraProjects, ct);
+        if (result.Succeeded)
+        {
+            await JiraToken.UpdateAsync(_ => "", ct);
+            Hub.RefreshSoon();
+        }
+
+        await JiraMessage.UpdateAsync(_ => result.Message, ct);
+        await RefreshJira(ct);
+    }
+
+    /// <summary>Signs in with the stored token to check it still works.</summary>
+    public async ValueTask TestJira(CancellationToken ct)
+    {
+        await JiraMessage.UpdateAsync(_ => "Testing…", ct);
+        var result = await Connections.TestJiraAsync(ct);
+        await JiraMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
+    /// <summary>Saves the projects to watch.</summary>
+    public async ValueTask SaveJiraProjects(CancellationToken ct)
+    {
+        await Connections.SaveJiraProjectsAsync(await JiraProjects, ct);
+        Hub.RefreshSoon();
+        await JiraMessage.UpdateAsync(_ => "Saved the projects to watch.", ct);
+        await RefreshJira(ct);
+    }
+
+    /// <summary>Forgets the connection and removes its token from the secure store.</summary>
+    public async ValueTask DisconnectJira(CancellationToken ct)
+    {
+        await Connections.DisconnectJiraAsync(ct);
+        Hub.RefreshSoon();
+        await JiraMessage.UpdateAsync(_ => "Disconnected. The token was removed from the secure store.", ct);
+        await RefreshJira(ct);
+    }
+
+    private async ValueTask RefreshJira(CancellationToken ct)
+    {
+        var row = await LoadJiraRow(ct);
+        await Jira.UpdateAsync(_ => row, ct);
+    }
+
+    private async ValueTask<ConnectionRow> LoadJiraRow(CancellationToken ct)
+    {
+        var connection = await Connections.GetJiraAsync(ct);
+        if (connection is null)
+        {
+            return new ConnectionRow(false, "Jira", "Not connected", "", "", "");
+        }
+
+        await JiraSite.UpdateAsync(_ => connection.Site, ct);
+        await JiraEmail.UpdateAsync(_ => connection.Email, ct);
+        await JiraProjects.UpdateAsync(_ => string.Join(", ", connection.Projects), ct);
+        var synced = Hub.Snapshot().Sources.FirstOrDefault(s => s.Id == "jira")?.LastFetched;
+        var status = $"Connected as {connection.AccountName}"
+            + (synced is { } at ? $"  ·  last synced {at.ToLocalTime():HH:mm}" : "");
+        var projects = connection.Projects.IsEmpty ? "Every project" : string.Join(", ", connection.Projects);
+        return new ConnectionRow(true, "Jira", status, connection.Site, connection.Email, projects);
+    }
+
+    // ── Board ───────────────────────────────────────────────────────────────────
+
+    /// <summary>The scopes to pick from, with the one the board shows marked. The same choice as the board's own picker.</summary>
+    public IListFeed<ScopeChoice> ScopeChoices => Feed.Combine(
+            Feed.Async(async ct => (await Scopes.LoadAsync(ct)).Names),
+            Feed.AsyncEnumerable(Scopes.WatchAsync))
+        .Select(x => (IImmutableList<ScopeChoice>)x.Item1.Select(name => new ScopeChoice(name, name == x.Item2)).ToImmutableList())
+        .AsListFeed();
+
+    /// <summary>Shows another scope on the board.</summary>
+    public async ValueTask PickScope(string name, CancellationToken ct) => await Scopes.SetAsync(name, ct);
+
+    /// <summary>How many days back sessions that ended still show.</summary>
+    public IState<double> HistoryDays => State.Async(this, async ct =>
+            (double)(await Settings.LoadAsync(BoardSettings.Section, new BoardSettings(), ct)).HistoryDays)
+        .ForEach(async (days, ct) => await Settings.SaveAsync(
+            BoardSettings.Section, new BoardSettings(double.IsNaN(days) ? BoardSettings.DefaultHistoryDays : Math.Clamp((int)Math.Round(days), 1, 365)), ct));
+
+    /// <summary>The scopes file, to edit by hand.</summary>
+    public string ScopesFile => Scopes.FilePath ?? "";
+
+    /// <summary>Switches between the light and dark themes.</summary>
+    public async ValueTask ToggleTheme() =>
+        await Theme.SetThemeAsync(Theme.IsDark ? AppTheme.Light : AppTheme.Dark);
+
+    /// <summary>Back to the board.</summary>
+    public async ValueTask GoBack(CancellationToken ct) => await Navigator.NavigateBackAsync(this, cancellation: ct);
+}

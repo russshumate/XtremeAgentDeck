@@ -313,6 +313,12 @@
                 AutomationProperties.AutomationId="FoldAllButton">
           <FontIcon Glyph="&#xE73F;" FontSize="16" />
         </Button>
+        <Button Command="{Binding OpenSettings}"
+                ToolTipService.ToolTip="Settings"
+                AutomationProperties.Name="Settings"
+                AutomationProperties.AutomationId="SettingsButton">
+          <FontIcon Glyph="&#xE713;" FontSize="16" />
+        </Button>
         <Button Command="{Binding ToggleTheme}"
                 ToolTipService.ToolTip="Switch between light and dark"
                 AutomationProperties.Name="Switch between light and dark"

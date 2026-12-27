@@ -163,6 +163,10 @@ To focus the board on one part of your work, describe it in `scopes.json` in the
 }
 ```
 
+### Settings and connections
+
+**Settings** (the gear in the header) holds every setting, in sections. **Connections** lists the services the app reads from, starting with Jira: enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.
+
 ### Feed sources
 
 Everything that feeds your work comes through a feed source (`IFeedSource` in `XtremeAgentDeck.Core/Feed`). A source has a name, says how often to ask it, and answers with the items in the board's scope. The feed hub polls each source on its own schedule and merges their items, newest first; a source that fails keeps its last items and says what went wrong. Sessions work the same way: `CompositeSessionSource` puts the sessions of several agent tools on one board.

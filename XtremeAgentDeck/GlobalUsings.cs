@@ -13,4 +13,7 @@ global using ApplicationExecutionState = Windows.ApplicationModel.Activation.App
 global using XtremeAgentDeck.Core.Sessions.ClaudeCode;
 global using XtremeAgentDeck.Core.Sessions;
 global using XtremeAgentDeck.Core.Feed;
+global using XtremeAgentDeck.Core.Connections;
+global using XtremeAgentDeck.Core.Settings;
+global using XtremeAgentDeck.Services;
 [assembly: Uno.Extensions.Reactive.Config.BindableGenerationTool(3)]
