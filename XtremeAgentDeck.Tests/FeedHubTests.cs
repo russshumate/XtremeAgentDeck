@@ -151,6 +151,35 @@ public class FeedHubTests
         fetch.Items.Should().OnlyContain(i => i.Url.StartsWith("https://") && i.Body.Length > 0);
     }
 
+    [Test]
+    public void The_panel_shows_the_scopes_items_with_their_ages()
+    {
+        var snapshot = new FeedSnapshot([Item("t:1", "SHOP-1", 4), Item("t:2", "BILL-2", 90)], []);
+
+        var items = snapshot.ItemsIn(new FeedQuery(new BoardScope("Shop", [], ["SHOP-"])), Now);
+
+        items.Should().ContainSingle().Which.AgeText.Should().Be("4m");
+        snapshot.ItemsIn(FeedQuery.All, Now).Select(i => i.AgeText).Should().Equal("4m", "1h");
+    }
+
+    [Test]
+    public void The_panel_says_how_each_source_is_doing_and_what_to_do_when_empty()
+    {
+        var notConnected = new FeedSnapshot([], [new FeedSourceState("jira", "Jira", false, null, null)]);
+        var upToDate = new FeedSnapshot([], [new FeedSourceState("jira", "Jira", true, Now, null)]);
+
+        notConnected.StatusText.Should().Be("Jira: not connected. Connect it in Settings.");
+        notConnected.EmptyText.Should().Contain("Connect Jira in Settings");
+        upToDate.EmptyText.Should().Be("Nothing new in this scope.");
+        FeedSnapshot.Empty.StatusText.Should().Be("No feed sources yet.");
+    }
+
+    [TestCase("https://example.atlassian.net/browse/SHOP-1", true)]
+    [TestCase("javascript:alert(1)", false)]
+    [TestCase("", false)]
+    public void Only_web_addresses_become_links(string url, bool isLink) =>
+        (Item("t:1", "SHOP-1", 1) with { Url = url }).HasUrl.Should().Be(isLink);
+
     internal static FeedItem Item(string id, string key, int minutesAgo) =>
         new(id, "test", key, $"Title of {key}", "Someone", Now.AddMinutes(-minutesAgo), "Changed");
 

@@ -14,7 +14,8 @@ public partial record BoardModel(
     ISessionStarter Starter,
     IDispatcher Dispatcher,
     ScopeSelection Scopes,
-    INavigator Navigator)
+    INavigator Navigator,
+    FeedHub Hub)
 {
     /// <summary>The objects on screen, kept from one update to the next.</summary>
     private readonly BoardView _board = new();
@@ -45,6 +46,52 @@ public partial record BoardModel(
         Feed.Combine(AllSessions, Scope).Select(x => x.Item2.IsAll
             ? x.Item1
             : (IImmutableList<SessionCard>)x.Item1.Where(x.Item2.Includes).ToImmutableList());
+
+    // ── The feed ────────────────────────────────────────────────────────────────
+
+    /// <summary>Every source's items, renewed each time a source brings something new.</summary>
+    private IFeed<FeedSnapshot> FeedSnapshots { get; } = Feed.AsyncEnumerable(ct => Hub.WatchAsync(ct));
+
+    /// <summary>The feed in the board's scope. The sources are asked for that scope too.</summary>
+    private IFeed<FeedSnapshot> ScopedFeed => Feed.Combine(FeedSnapshots, Scope).Select(x =>
+    {
+        var query = new FeedQuery(x.Item2);
+        Hub.SetQuery(query);
+        return x.Item1 with { Items = x.Item1.ItemsIn(query, Time.GetUtcNow()) };
+    });
+
+    /// <summary>The items in the feed, newest first.</summary>
+    public IListFeed<FeedItem> FeedItems => ScopedFeed.Select(f => (IImmutableList<FeedItem>)f.Items).AsListFeed();
+
+    /// <summary>True when the feed has nothing to show.</summary>
+    public IFeed<bool> FeedIsEmpty => ScopedFeed.Select(f => f.Items.IsEmpty);
+
+    /// <summary>What the empty feed says.</summary>
+    public IFeed<string> FeedEmptyText => ScopedFeed.Select(f => f.EmptyText);
+
+    /// <summary>How each source is doing.</summary>
+    public IFeed<string> FeedStatus => ScopedFeed.Select(f => f.StatusText);
+
+    /// <summary>The feed's heading, with how many items it holds.</summary>
+    public IFeed<string> FeedTitle => ScopedFeed.Select(f => f.Items.IsEmpty ? "Feed" : $"Feed ({f.Items.Count})");
+
+    /// <summary>True while the feed shows beside the board (wide screens).</summary>
+    public IState<bool> FeedOpen => State<bool>.Value(this, () => true);
+
+    /// <summary>On a phone: true while the feed tab shows instead of the board.</summary>
+    public IState<bool> PhoneFeedTab => State<bool>.Value(this, () => false);
+
+    /// <summary>On a phone: true while the board tab shows.</summary>
+    public IFeed<bool> PhoneBoardTab => PhoneFeedTab.Select(feed => !feed);
+
+    /// <summary>Shows the feed beside the board, or hides it.</summary>
+    public async ValueTask ToggleFeed(CancellationToken ct) => await FeedOpen.UpdateAsync(open => !open, ct);
+
+    /// <summary>On a phone: shows the board tab.</summary>
+    public async ValueTask ShowBoardTab(CancellationToken ct) => await PhoneFeedTab.UpdateAsync(_ => false, ct);
+
+    /// <summary>On a phone: shows the feed tab.</summary>
+    public async ValueTask ShowFeedTab(CancellationToken ct) => await PhoneFeedTab.UpdateAsync(_ => true, ct);
 
     /// <summary>What the search box holds. Every word must appear somewhere on a card.</summary>
     public IState<string> Search => State<string>.Value(this, () => "");

@@ -33,7 +33,13 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     public string Byline => string.Join("  ·  ", new[] { Source, Reason, Who, AgeText }.Where(s => s.Length > 0));
 
     /// <summary>True when the item links back to its source.</summary>
-    public bool HasUrl => Url.Length > 0;
+    public bool HasUrl => Link is not null;
+
+    /// <summary>The link back to its source, when it has a web address.</summary>
+    public Uri? Link => Uri.TryCreate(Url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ? uri : null;
+
+    /// <summary>The item with its age worked out for a moment.</summary>
+    public FeedItem At(DateTimeOffset now) => this with { AgeText = BoardBuilder.FormatAge(now - When) };
 }
 
 /// <summary>What the board asks its sources for: the items in one scope of your work.</summary>
@@ -101,6 +107,20 @@ public sealed record FeedSourceState(string Id, string Name, bool IsConnected, D
 public sealed record FeedSnapshot(ImmutableList<FeedItem> Items, ImmutableList<FeedSourceState> Sources)
 {
     public static FeedSnapshot Empty { get; } = new([], []);
+
+    /// <summary>The items in a scope, newest first, with their ages worked out.</summary>
+    public ImmutableList<FeedItem> ItemsIn(FeedQuery query, DateTimeOffset now) =>
+        [.. Items.Where(query.Includes).Select(i => i.At(now))];
+
+    /// <summary>One line on how the sources are doing, or what to do when there are none.</summary>
+    public string StatusText => Sources.IsEmpty
+        ? "No feed sources yet."
+        : string.Join("\n", Sources.Select(s => s.Text));
+
+    /// <summary>What the feed says when it is empty.</summary>
+    public string EmptyText => Sources.Any(s => s.IsConnected)
+        ? "Nothing new in this scope."
+        : "Nothing feeds the board yet. Connect Jira in Settings to see your tickets here.";
 }
 
 /// <summary>
