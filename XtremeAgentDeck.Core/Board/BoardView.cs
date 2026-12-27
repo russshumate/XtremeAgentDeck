@@ -173,6 +173,9 @@ public sealed class CardView(SessionCard card) : ObservableObject
     public bool IsTurnEnded => Card.IsTurnEnded;
     public string WaitGlyph => Card.WaitGlyph;
     public string WaitText => Card.WaitText;
+    public Uri? SourceLink => Card.SourceLink;
+    public bool HasSource => Card.HasSource;
+    public string SourceText => Card.SourceText;
 
     /// <summary>Takes the session's latest state. Returns true when anything on the card changed.</summary>
     public bool Update(SessionCard card)

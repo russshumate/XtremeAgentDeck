@@ -83,6 +83,13 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
 
     public string Agent => Card.Agent;
 
+    /// <summary>The link back to the ticket or email the session was started from.</summary>
+    public Uri? SourceLink => Card.SourceLink;
+
+    public bool HasSource => Card.HasSource;
+
+    public string SourceText => Card.HasSource ? $"Open {Card.SourceText}" : "";
+
     public SessionStatus Status => Card.Status;
 
     public string StatusText => Card.HasWait ? $"{BoardBuilder.TitleOf(Card.Status)}: {Card.WaitText.ToLowerInvariant()}" : BoardBuilder.TitleOf(Card.Status);

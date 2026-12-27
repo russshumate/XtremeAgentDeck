@@ -221,12 +221,16 @@ public sealed class ClaudeCodeLauncher(string command = "claude") : IAgentLaunch
         // goes through cmd, which mustn't see a stray quote.
         var program = FindOnPath(command) ?? command;
         var viaCmd = program.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || program.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
-        return new ProcessStartInfo(program, WindowsQuote(viaCmd ? prompt.Replace('"', '\'') : prompt))
+        return new ProcessStartInfo(program, WindowsQuote(viaCmd ? ForCmd(prompt) : prompt))
         {
             UseShellExecute = true,
             WorkingDirectory = folder,
         };
     }
+
+    /// <summary>A prompt cmd can carry: no double quotes, and one line (cmd ends the command at a line break).</summary>
+    public static string ForCmd(string prompt) =>
+        string.Join("  ", prompt.Replace('"', '\'').Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
 
     /// <summary>Finds a program on the PATH, preferring an .exe; null when it isn't there.</summary>
     public static string? FindOnPath(string command)

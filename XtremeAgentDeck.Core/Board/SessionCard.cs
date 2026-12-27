@@ -28,6 +28,15 @@ public sealed record SessionCard(
     /// <summary>The first thing you asked the session, when known.</summary>
     public string FirstPrompt { get; init; } = "";
 
+    /// <summary>The link back to the ticket or email the session was started from, if it was.</summary>
+    public Uri? SourceLink => WorkLink.SourceIn(FirstPrompt);
+
+    /// <summary>True when the session was started from a ticket or email.</summary>
+    public bool HasSource => SourceLink is not null;
+
+    /// <summary>A short name for the source, such as its ticket key.</summary>
+    public string SourceText => WorkLink.NameOf(SourceLink);
+
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 

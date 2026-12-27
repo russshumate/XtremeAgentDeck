@@ -35,6 +35,18 @@
                    Style="{StaticResource BodyTextBlockStyle}"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    TextWrapping="WrapWholeWords" />
+        <!-- The ticket or email the session was started from. -->
+        <HyperlinkButton Padding="0,2"
+                         NavigateUri="{Binding SourceLink}"
+                         Visibility="{Binding HasSource, Converter={StaticResource BoolToVisibility}}"
+                         ToolTipService.ToolTip="{Binding SourceLink}"
+                         AutomationProperties.Name="Open the source"
+                         AutomationProperties.AutomationId="DetailsSourceLink">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <FontIcon Glyph="&#xE71B;" FontSize="12" />
+            <TextBlock Text="{Binding SourceText}" />
+          </StackPanel>
+        </HyperlinkButton>
       </StackPanel>
 
       <!-- The facts: branch, folder, agent, times. -->

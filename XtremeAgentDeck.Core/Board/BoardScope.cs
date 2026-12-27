@@ -76,6 +76,9 @@ public sealed class BoardScope(string Name, ImmutableList<string> Repositories, 
     public bool IncludesTicket(string key) =>
         IsAll || (Keys is { } keys && keys.Match(key.Trim()) is { Success: true, Index: 0 } m && m.Length == key.Trim().Length);
 
+    /// <summary>A repository as a full path: <c>~</c> is the home folder.</summary>
+    public static string Expand(string folder) => Normalize(folder) is { Length: > 0 } path ? path : folder;
+
     /// <summary>A full path with one kind of separator and no trailing separator; <c>~</c> is the home folder.</summary>
     internal static string Normalize(string folder)
     {

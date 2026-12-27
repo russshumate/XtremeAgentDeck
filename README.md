@@ -167,6 +167,8 @@ To focus the board on one part of your work, describe it in `scopes.json` in the
 
 The feed sits beside the board on wide screens (the **Feed** button hides it) and is a tab of its own on phones. It lists everything that feeds your work in the board's scope, newest first: each item shows its source, why it is there (assigned to you, or changed), who and when, its status, and a link back. With Jira connected it shows the open tickets assigned to you and the tickets you watch that changed in the last week, read about once a minute; in a scope with ticket keys, only those projects. The footer says how each source is doing.
 
+**Start work** on an item opens New session already filled in: the item's text as the task, a branch named after its key (`agent/shop-41-show-delivery-dates`), and the scope's repository. The task ends with a `Source:` link, so the session's card links back to the ticket.
+
 ### Settings and connections
 
 **Settings** (the gear in the header) holds every setting, in sections. **Connections** lists the services the app reads from, starting with Jira: enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.

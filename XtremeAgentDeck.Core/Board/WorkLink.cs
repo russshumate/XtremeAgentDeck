@@ -1,0 +1,57 @@
+using System.Text.RegularExpressions;
+using XtremeAgentDeck.Core.Sessions;
+
+namespace XtremeAgentDeck.Core.Board;
+
+/// <summary>
+/// Ties a session to the ticket or email it was started from. The link travels in the session's first
+/// prompt, on a line of its own ("Source: https://…"), so the card finds it again from what the agent tool
+/// already writes, with nothing extra to store.
+/// </summary>
+public static partial class WorkLink
+{
+    private const string SourcePrefix = "Source: ";
+
+    /// <summary>The task for a session started from an item: what to work on, the item's text, and the link back.</summary>
+    public static string TaskFor(string key, string title, string body, string url)
+    {
+        var heading = key.Length > 0 ? $"Work on {key}: {title}" : $"Work on: {title}";
+        var parts = new List<string> { heading };
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            parts.Add(body.Trim());
+        }
+
+        if (url.Length > 0)
+        {
+            parts.Add(SourcePrefix + url);
+        }
+
+        return string.Join("\n\n", parts);
+    }
+
+    /// <summary>The branch for a session started from an item: its key, then its first words ("agent/shop-41-show-delivery-dates").</summary>
+    public static string BranchFor(string key, string title) =>
+        Worktrees.BranchFor(key.Length > 0 ? $"{key} {title}" : title);
+
+    /// <summary>
+    /// The link back to the item a session was started from, if its first prompt has one. Found anywhere in
+    /// the prompt, so it survives a prompt that was put on one line.
+    /// </summary>
+    public static Uri? SourceIn(string? prompt)
+    {
+        if (string.IsNullOrEmpty(prompt) || SourceLine().Match(prompt) is not { Success: true } match)
+        {
+            return null;
+        }
+
+        return Uri.TryCreate(match.Groups[1].Value, UriKind.Absolute, out var uri) ? uri : null;
+    }
+
+    [GeneratedRegex(@"(?:^|\s)Source: (https?://\S+)")]
+    private static partial Regex SourceLine();
+
+    /// <summary>A short name for a link: its last path segment, such as a ticket key.</summary>
+    public static string NameOf(Uri? link) =>
+        link is null ? "" : link.Segments.LastOrDefault()?.Trim('/') is { Length: > 0 } last ? Uri.UnescapeDataString(last) : link.Host;
+}

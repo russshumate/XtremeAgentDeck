@@ -239,6 +239,34 @@ public partial record BoardModel(
         await NewSessionOpen.UpdateAsync(_ => true, ct);
     }
 
+    /// <summary>
+    /// Turns a feed item into work: the New session form, filled in with the item's text as the task
+    /// (with a link back to it), a branch named after its key, and the scope's repository when it has one.
+    /// </summary>
+    public async ValueTask StartWorkOn(FeedItem item, CancellationToken ct)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        var scope = await Scope;
+        if (scope?.Repositories.FirstOrDefault() is { Length: > 0 } repository)
+        {
+            await NewRepository.UpdateAsync(_ => BoardScope.Expand(repository), ct);
+        }
+        else if (string.IsNullOrWhiteSpace(await NewRepository) && (await Repositories)?.FirstOrDefault() is { } recent)
+        {
+            await NewRepository.UpdateAsync(_ => recent, ct);
+        }
+
+        await NewTask.UpdateAsync(_ => WorkLink.TaskFor(item.Key, item.Title, item.Body, item.Url), ct);
+        await NewBranch.UpdateAsync(_ => WorkLink.BranchFor(item.Key, item.Title), ct);
+        await CloseDetails(ct);
+        await NewSessionMessage.UpdateAsync(_ => "", ct);
+        await NewSessionOpen.UpdateAsync(_ => true, ct);
+    }
+
     /// <summary>Closes the form for a new session.</summary>
     public async ValueTask CloseNewSession(CancellationToken ct) =>
         await NewSessionOpen.UpdateAsync(_ => false, ct);
