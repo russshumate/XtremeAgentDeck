@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Made-up answers recorded in the shape Jira Cloud sends: tests never call a live site. -->
+    <None Include="Recorded\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\XtremeAgentDeck.Core\XtremeAgentDeck.Core.csproj" />
   </ItemGroup>
 </Project>

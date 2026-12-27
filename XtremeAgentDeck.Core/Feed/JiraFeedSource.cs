@@ -1,0 +1,228 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using XtremeAgentDeck.Core.Connections;
+
+namespace XtremeAgentDeck.Core.Feed;
+
+/// <summary>
+/// Jira Cloud as a feed: the open tickets assigned to you, and the tickets you watch that changed lately.
+/// Read-only. In a scope with ticket keys only those projects are read; otherwise the projects the
+/// connection watches, or every project.
+/// </summary>
+public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource
+{
+    /// <summary>How many tickets one fetch reads at most.</summary>
+    public const int MaxTickets = 50;
+
+    public string Id => "jira";
+
+    public string Name => "Jira";
+
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>How far back a watched ticket's change still shows.</summary>
+    public int ChangedWithinDays { get; init; } = 7;
+
+    public async ValueTask<FeedFetch> FetchAsync(FeedQuery query, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn)
+        {
+            return FeedFetch.NotConnected;
+        }
+
+        try
+        {
+            var jql = Jql(ProjectsFor(query, signIn.Connection), ChangedWithinDays);
+            var items = await client.SearchAsync(signIn.Connection, signIn.Token, jql, MaxTickets, ct);
+            return new FeedFetch([.. items.Select(issue => ToItem(issue, signIn.Connection))]);
+        }
+        catch (JiraException e)
+        {
+            return FeedFetch.Failed(e.Message);
+        }
+    }
+
+    /// <summary>The projects to read: the scope's ticket keys when it has some, otherwise the connection's.</summary>
+    public static ImmutableList<string> ProjectsFor(FeedQuery query, JiraConnection connection) =>
+        query.Scope.KeyPrefixes.IsEmpty
+            ? connection.Projects
+            : JiraConnection.ParseProjects(string.Join(',', query.Scope.KeyPrefixes));
+
+    /// <summary>
+    /// The search: open tickets assigned to you, and tickets you watch that changed in the last days.
+    /// Project keys are checked before they get here, so nothing typed can change the query.
+    /// </summary>
+    public static string Jql(IReadOnlyCollection<string> projects, int changedWithinDays)
+    {
+        var mine = $"((assignee = currentUser() AND statusCategory != Done) OR (watcher = currentUser() AND updated >= -{changedWithinDays}d))";
+        var safe = projects.Where(p => ProjectKey().IsMatch(p)).ToList();
+        var inProjects = safe.Count > 0 ? $"project in ({string.Join(", ", safe)}) AND " : "";
+        return $"{inProjects}{mine} ORDER BY updated DESC";
+    }
+
+    /// <summary>One ticket as a feed item.</summary>
+    public static FeedItem ToItem(JiraIssue issue, JiraConnection connection)
+    {
+        var assignedToYou = connection.AccountId.Length > 0 && issue.AssigneeId == connection.AccountId;
+        return new FeedItem(
+            $"jira:{issue.Key}",
+            "Jira",
+            issue.Key,
+            issue.Summary,
+            issue.Assignee.Length > 0 ? issue.Assignee : issue.Reporter.Length > 0 ? issue.Reporter : "Unassigned",
+            issue.Updated,
+            assignedToYou ? "Assigned to you" : "Changed")
+        {
+            Url = $"{connection.Site}/browse/{issue.Key}",
+            Status = issue.Status,
+            Body = issue.Description,
+        };
+    }
+
+    [GeneratedRegex("^[A-Z][A-Z0-9_]+$")]
+    private static partial Regex ProjectKey();
+}
+
+/// <summary>A ticket as the feed needs it.</summary>
+public sealed record JiraIssue(string Key, string Summary, string Status, string AssigneeId, string Assignee, string Reporter, DateTimeOffset Updated, string Description);
+
+/// <summary>Jira's search, and reading its answer.</summary>
+public static partial class JiraSearch
+{
+    /// <summary>The fields a search asks for.</summary>
+    public static readonly string[] Fields = ["summary", "status", "assignee", "reporter", "updated", "description"];
+
+    /// <summary>Searches with JQL (the enhanced search, POST /rest/api/3/search/jql) and reads the tickets.</summary>
+    public static async Task<IReadOnlyList<JiraIssue>> SearchAsync(
+        this JiraClient client, JiraConnection connection, string token, string jql, int max, CancellationToken ct)
+    {
+        using var request = JiraClient.Request(HttpMethod.Post, connection, token, "/rest/api/3/search/jql");
+        request.Content = JsonContent.Create(new { jql, fields = Fields, maxResults = max });
+        using var json = await client.SendAsync(request, connection, ct);
+        return ReadIssues(json.RootElement);
+    }
+
+    /// <summary>The tickets in a search answer. Anything missing reads as blank.</summary>
+    public static IReadOnlyList<JiraIssue> ReadIssues(JsonElement root)
+    {
+        if (!root.TryGetProperty("issues", out var issues) || issues.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var list = new List<JiraIssue>();
+        foreach (var issue in issues.EnumerateArray())
+        {
+            var key = JiraClient.Text(issue, "key");
+            if (key.Length == 0 || !issue.TryGetProperty("fields", out var fields))
+            {
+                continue;
+            }
+
+            fields.TryGetProperty("assignee", out var assignee);
+            fields.TryGetProperty("reporter", out var reporter);
+            fields.TryGetProperty("status", out var status);
+            list.Add(new JiraIssue(
+                key,
+                JiraClient.Text(fields, "summary"),
+                JiraClient.Text(status, "name"),
+                JiraClient.Text(assignee, "accountId"),
+                JiraClient.Text(assignee, "displayName"),
+                JiraClient.Text(reporter, "displayName"),
+                ParseTime(JiraClient.Text(fields, "updated")),
+                fields.TryGetProperty("description", out var description) ? AdfText(description) : ""));
+        }
+
+        return list;
+    }
+
+    /// <summary>Jira's times, such as "2026-05-01T09:30:00.000+0000".</summary>
+    public static DateTimeOffset ParseTime(string text)
+    {
+        var withColon = OffsetWithoutColon().Replace(text, "$1:$2");
+        return DateTimeOffset.TryParse(withColon, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+            ? at
+            : DateTimeOffset.MinValue;
+    }
+
+    /// <summary>
+    /// The plain text of an Atlassian Document Format value (Jira's rich text): the words, with a line
+    /// break after each paragraph, heading and list item. A plain string is returned as it is.
+    /// </summary>
+    public static string AdfText(JsonElement node, int max = 4000)
+    {
+        if (node.ValueKind == JsonValueKind.String)
+        {
+            return Cap(node.GetString() ?? "", max);
+        }
+
+        var text = new StringBuilder();
+        Walk(node, text);
+        return Cap(MultipleBlankLines().Replace(text.ToString(), "\n\n").Trim(), max);
+    }
+
+    private static void Walk(JsonElement node, StringBuilder text)
+    {
+        if (node.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        var type = JiraClient.Text(node, "type");
+        switch (type)
+        {
+            case "text":
+                text.Append(JiraClient.Text(node, "text"));
+                return;
+            case "hardBreak":
+                text.Append('\n');
+                return;
+            case "mention":
+            case "emoji":
+                if (node.TryGetProperty("attrs", out var attrs))
+                {
+                    text.Append(JiraClient.Text(attrs, "text"));
+                }
+
+                return;
+            case "listItem":
+                text.Append("- ");
+                break;
+        }
+
+        if (node.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var child in content.EnumerateArray())
+            {
+                Walk(child, text);
+            }
+        }
+
+        if (type is "paragraph" or "heading" or "codeBlock" or "blockquote")
+        {
+            text.Append("\n\n");
+        }
+        else if (type == "listItem")
+        {
+            // A list item holds a paragraph, which already ended the line.
+            while (text.Length > 0 && text[^1] == '\n')
+            {
+                text.Length--;
+            }
+
+            text.Append('\n');
+        }
+    }
+
+    private static string Cap(string text, int max) => text.Length <= max ? text : text[..max].TrimEnd() + "…";
+
+    [GeneratedRegex(@"([+-]\d{2})(\d{2})$")]
+    private static partial Regex OffsetWithoutColon();
+
+    [GeneratedRegex(@"\n{3,}")]
+    private static partial Regex MultipleBlankLines();
+}

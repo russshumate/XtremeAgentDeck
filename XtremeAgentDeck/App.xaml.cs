@@ -91,6 +91,11 @@ public partial class App : Application
                     {
                         services.AddSingleton<IFeedSource>(sp => new SampleFeedSource(sp.GetRequiredService<TimeProvider>()));
                     }
+                    else
+                    {
+                        services.AddSingleton<IFeedSource>(sp => new JiraFeedSource(
+                            sp.GetRequiredService<ConnectionService>(), sp.GetRequiredService<JiraClient>()));
+                    }
 
                     services.AddSingleton<ScopeSelection>();
 
@@ -102,7 +107,13 @@ public partial class App : Application
                     services.AddSingleton(_ => new JiraClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
                     services.AddSingleton<ConnectionService>();
 
-                    services.AddSingleton(sp => new FeedHub(sp.GetServices<IFeedSource>(), sp.GetRequiredService<TimeProvider>()));
+                    services.AddSingleton(sp =>
+                    {
+                        var hub = new FeedHub(sp.GetServices<IFeedSource>(), sp.GetRequiredService<TimeProvider>());
+                        // A connection that changed is read again at once.
+                        sp.GetRequiredService<ConnectionService>().Changed += (_, _) => hub.RefreshSoon();
+                        return hub;
+                    });
                 })
                 .UseNavigation(ReactiveViewModelMappings.ViewModelMappings, RegisterRoutes)
             );

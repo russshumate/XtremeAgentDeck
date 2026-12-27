@@ -1,0 +1,62 @@
+{
+  "issues": [
+    {
+      "id": "10041",
+      "key": "SHOP-41",
+      "self": "https://example.atlassian.net/rest/api/3/issue/10041",
+      "fields": {
+        "summary": "Show delivery dates at checkout",
+        "status": { "name": "To Do", "statusCategory": { "key": "new", "name": "To Do" } },
+        "assignee": { "accountId": "acc-ana", "displayName": "Ana Ruiz", "active": true },
+        "reporter": { "accountId": "acc-sam", "displayName": "Sam Lee", "active": true },
+        "updated": "2026-05-01T11:48:00.000+0000",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                { "type": "text", "text": "Customers want to see when an order will arrive " },
+                { "type": "text", "text": "before they pay.", "marks": [ { "type": "strong" } ] }
+              ]
+            },
+            {
+              "type": "bulletList",
+              "content": [
+                { "type": "listItem", "content": [ { "type": "paragraph", "content": [ { "type": "text", "text": "Show the date on the checkout page" } ] } ] },
+                { "type": "listItem", "content": [ { "type": "paragraph", "content": [ { "type": "text", "text": "Ask " }, { "type": "mention", "attrs": { "id": "acc-kim", "text": "@Kim Tan" } }, { "type": "text", "text": " for the carrier rules" } ] } ] }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "10038",
+      "key": "SHOP-38",
+      "self": "https://example.atlassian.net/rest/api/3/issue/10038",
+      "fields": {
+        "summary": "Paginate the orders endpoint",
+        "status": { "name": "In Review", "statusCategory": { "key": "indeterminate", "name": "In Progress" } },
+        "assignee": { "accountId": "acc-sam", "displayName": "Sam Lee", "active": true },
+        "reporter": { "accountId": "acc-ana", "displayName": "Ana Ruiz", "active": true },
+        "updated": "2026-05-01T11:05:00.000-0500",
+        "description": null
+      }
+    },
+    {
+      "id": "10044",
+      "key": "SHOP-44",
+      "self": "https://example.atlassian.net/rest/api/3/issue/10044",
+      "fields": {
+        "summary": "Saved carts expire too soon",
+        "status": { "name": "To Do", "statusCategory": { "key": "new", "name": "To Do" } },
+        "assignee": null,
+        "reporter": { "accountId": "acc-kim", "displayName": "Kim Tan", "active": true },
+        "updated": "2026-04-30T16:00:00.000+0000"
+      }
+    }
+  ],
+  "isLast": true
+}
