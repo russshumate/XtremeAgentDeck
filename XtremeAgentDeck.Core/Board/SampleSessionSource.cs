@@ -1,44 +1,55 @@
 namespace XtremeAgentDeck.Core.Board;
 
 /// <summary>
-/// Made-up sessions for the first board screen, until real session discovery arrives.
-/// The projects, branches and tasks are fictional.
+/// Made-up sessions for screenshots and demos: agents building this app, the deck building itself.
+/// The ticket keys, people, pull requests and links are fictional.
 /// </summary>
 public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
 {
+    /// <summary>The made-up ticket site the sample tickets link to.</summary>
+    public const string TicketSite = "https://tickets.example.com/browse/";
+
     public SampleSessionSource() : this(TimeProvider.System) { }
 
     public ValueTask<IReadOnlyList<SessionCard>> GetSessionsAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
         DateTimeOffset Ago(int minutes) => now.AddMinutes(-minutes);
+        const string Deck = "agent-deck";
+        const string Relay = "agent-deck-relay";
+        const string Site = "agent-deck-site";
 
         IReadOnlyList<SessionCard> sessions =
         [
-            new("s1", "Add rate limiting to the public API", "storefront-api", "feat/rate-limits", "Claude Code",
-                SessionStatus.NeedsYou, "Permission: Bash · run the database migration", Ago(42)) { Wait = WaitKind.Permission },
-            new("s2", "Fix flaky checkout test", "storefront-web", "fix/checkout-flake", "Claude Code",
-                SessionStatus.NeedsYou, "Asks: keep the retry or remove the test?", Ago(18)) { Wait = WaitKind.Question },
-            new("s3", "Release notes for 2.4", "docs-site", "docs/release-2.4", "Claude Code",
-                SessionStatus.NeedsYou, "The release notes are drafted in docs/releases/2.4.md.", Ago(5)) { Wait = WaitKind.TurnEnded },
+            new("s1", "Feed panel beside the board", Deck, "agent/deck-12-feed-panel", "Claude Code",
+                SessionStatus.NeedsYou, "Permission: Bash · dotnet test", Ago(42)) { Wait = WaitKind.Permission },
+            new("s2", "Keep tokens in the system's secure store", Deck, "agent/deck-14-secure-store", "Claude Code",
+                SessionStatus.NeedsYou, "Asks: read the Keychain through the security tool, or a native binding?", Ago(18)) { Wait = WaitKind.Question },
+            new("s3", "Screenshots for the README", Site, "docs/readme-screenshots", "Claude Code",
+                SessionStatus.NeedsYou, "The screenshots are in docs/images, ready for a look.", Ago(5)) { Wait = WaitKind.TurnEnded },
 
-            new("s4", "Migrate image uploads to streaming", "storefront-api", "feat/stream-uploads", "Claude Code",
-                SessionStatus.Working, "Running the test suite (212 of 480)", Ago(1)),
-            new("s5", "Dark mode for the settings page", "storefront-web", "feat/settings-dark", "Claude Code",
+            new("s4", "Arrow keys move between cards", Deck, "agent/deck-17-keyboard", "Claude Code",
+                SessionStatus.Working, "Running the tests (142 of 195)", Ago(1)),
+            new("s5", "Settings page with Connections", Deck, "agent/deck-21-settings", "Claude Code",
                 SessionStatus.Working, "Editing SettingsPage.xaml", Ago(3)),
-            new("s6", "Upgrade the logging library", "billing-worker", "chore/logging-upgrade", "Claude Code",
+            new("s6", "Pair a phone with the host", Relay, "agent/deck-23-pairing", "Claude Code",
                 SessionStatus.Working, "Queued: waiting for a free slot", Ago(9)),
 
-            new("s7", "Paginate the orders endpoint", "storefront-api", "feat/orders-paging", "Claude Code",
-                SessionStatus.ReadyToReview, "Pull request #318 opened, checks passed", Ago(55)),
-            new("s8", "Tidy up the onboarding copy", "docs-site", "docs/onboarding-copy", "Claude Code",
-                SessionStatus.ReadyToReview, "Pull request #77 opened, checks running", Ago(130)),
+            new("s7", "Turn a ticket into agent work", Deck, "agent/deck-26-ticket-to-work", "Claude Code",
+                SessionStatus.ReadyToReview, "Pull request #26 opened, checks passed", Ago(55))
+            {
+                FirstPrompt = WorkLink.TaskFor("DECK-26", "Turn a ticket into agent work",
+                    "Pick a ticket in the feed and press Start work: the agent gets a branch of its own, the ticket as its task, and its card links back.",
+                    TicketSite + "DECK-26"),
+            },
+            new("s8", "Encrypt messages end to end", Relay, "agent/deck-31-e2e", "Claude Code",
+                SessionStatus.ReadyToReview, "Pull request #31 opened, checks running", Ago(130)),
 
-            new("s9", "Retry failed webhook deliveries", "billing-worker", "feat/webhook-retry", "Claude Code",
-                SessionStatus.Done, "Merged and deployed", Ago(60 * 5)),
-            new("s10", "Remove the legacy search page", "storefront-web", "chore/remove-legacy-search", "Claude Code",
-                SessionStatus.Done, "Merged, ticket closed", Ago(60 * 26)),
-            new("s11", "Export reports as CSV", "billing-worker", "feat/csv-export", "Claude Code",
+            new("s9", "Keep unchanged cards on screen when the board updates", Deck, "agent/deck-33-card-reuse", "Claude Code",
+                SessionStatus.Done, "Branch merged into main", Ago(60 * 5)),
+            new("s10", "Publish the roadmap page", Site, "docs/roadmap", "Claude Code",
+                SessionStatus.Done, "Merged, page published", Ago(60 * 26)),
+            new("s11", "Focus the board on one scope", Deck, "agent/deck-35-scopes", "Claude Code",
                 SessionStatus.Done, "Branch merged into main", Ago(60 * 3)),
         ];
 
@@ -53,7 +64,7 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
         var end = card.LastActivity;
         DateTimeOffset Before(int minutes) => end.AddMinutes(-minutes);
 
-        var prompt = $"{card.Title}. Work in {card.Branch} and keep the tests green.";
+        var prompt = card.FirstPrompt.Length > 0 ? card.FirstPrompt : $"{card.Title}. Work in {card.Branch} and keep the tests green.";
         var plan = $"I'll start by reading how {card.Project} is laid out, then make the change in small steps.";
         var timeline = new List<TimelineEntry>
         {

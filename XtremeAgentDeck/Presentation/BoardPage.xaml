@@ -347,6 +347,8 @@
           <VisualState.Setters>
             <Setter Target="SidePanel.(Grid.Column)" Value="0" />
             <Setter Target="SidePanel.(Grid.ColumnSpan)" Value="3" />
+            <Setter Target="SidePanel.(Grid.Row)" Value="0" />
+            <Setter Target="SidePanel.(Grid.RowSpan)" Value="3" />
             <Setter Target="SidePanel.Width" Value="NaN" />
             <Setter Target="SidePanel.BorderThickness" Value="0" />
             <Setter Target="DetailsBackIcon.Glyph" Value="&#xE72B;" />
@@ -357,10 +359,12 @@
     </VisualStateManager.VisualStateGroups>
 
     <!-- Header: title and counts, search, and the board's buttons. -->
-    <Grid x:Name="Header" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" Padding="24,16,24,12">
+    <Grid x:Name="Header" Grid.ColumnSpan="3" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" Padding="24,16,24,12">
       <StackPanel Spacing="2" VerticalAlignment="Center">
         <TextBlock Text="XtremeAgentDeck"
                    Style="{StaticResource SubtitleTextBlockStyle}"
+                   TextWrapping="NoWrap"
+                   TextTrimming="CharacterEllipsis"
                    AutomationProperties.HeadingLevel="Level1" />
         <TextBlock Text="{Binding Summary}"
                    Style="{StaticResource CaptionTextBlockStyle}"
@@ -512,7 +516,7 @@
                       ContentTemplate="{StaticResource FeedPanelTemplate}"
                       Width="340"
                       Margin="24,0,0,0"
-                      Visibility="{Binding FeedOpen, Converter={StaticResource BoolToVisibility}}"
+                      Visibility="{Binding FeedColumnShown, Converter={StaticResource BoolToVisibility}}"
                       AutomationProperties.AutomationId="FeedPanel"
                       HorizontalContentAlignment="Stretch"
                       VerticalContentAlignment="Stretch"
@@ -558,8 +562,9 @@
 
     <!-- The side panel: an open card's details, or a new session. Beside the board, or a page of its own. -->
     <Grid x:Name="SidePanel"
+          Grid.Row="1"
           Grid.Column="2"
-          Grid.RowSpan="3"
+          Grid.RowSpan="2"
           Width="440"
           Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
           BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
