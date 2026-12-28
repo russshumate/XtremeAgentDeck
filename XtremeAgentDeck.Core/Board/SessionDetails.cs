@@ -110,6 +110,9 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
 
     public bool HasMessages => !Messages.IsEmpty;
 
+    /// <summary>True while the agent is at work: it can be steered or stopped.</summary>
+    public bool IsRunning => Card.Status == SessionStatus.Working;
+
     /// <summary>A note under the timeline when it doesn't go back to the start.</summary>
     public string PartialText => IsPartial ? "Older steps are not shown: this is a long session." : "";
 

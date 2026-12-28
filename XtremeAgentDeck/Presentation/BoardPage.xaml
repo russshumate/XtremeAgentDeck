@@ -648,6 +648,24 @@
               <TextBlock Text="Reply" />
             </StackPanel>
           </Button>
+          <Button Command="{Binding SteerSession}"
+                  Visibility="{Binding Details.IsRunning, Converter={StaticResource BoolToVisibility}}"
+                  ToolTipService.ToolTip="Redirect the agent: it gets your text at its next step"
+                  AutomationProperties.AutomationId="SteerButton">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <FontIcon Glyph="&#xE7AD;" FontSize="14" />
+              <TextBlock Text="Steer" />
+            </StackPanel>
+          </Button>
+          <Button Command="{Binding InterruptSession}"
+                  Visibility="{Binding Details.IsRunning, Converter={StaticResource BoolToVisibility}}"
+                  ToolTipService.ToolTip="Stop this session's agent on the desktop"
+                  AutomationProperties.AutomationId="InterruptButton">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <FontIcon Glyph="&#xE71A;" FontSize="14" />
+              <TextBlock Text="Stop" />
+            </StackPanel>
+          </Button>
         </StackPanel>
         <TextBlock Text="{Binding ActionMessage}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ActionMessage" />

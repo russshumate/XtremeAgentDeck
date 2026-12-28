@@ -374,6 +374,34 @@ public partial record BoardModel(
         }
     }
 
+    /// <summary>Redirects the open session: the agent gets the typed text at its next step.</summary>
+    public async ValueTask SteerSession(CancellationToken ct)
+    {
+        var id = await OpenCardId ?? "";
+        if (id.Length == 0)
+        {
+            return;
+        }
+
+        var result = await Runtime.Link.SendAsync(new SteerCommand(id, await ReplyText ?? ""), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await ReplyText.UpdateAsync(_ => "", ct);
+        }
+    }
+
+    /// <summary>Stops the open session's agent.</summary>
+    public async ValueTask InterruptSession(CancellationToken ct)
+    {
+        var id = await OpenCardId ?? "";
+        if (id.Length > 0)
+        {
+            var result = await Runtime.Link.SendAsync(new InterruptCommand(id), ct);
+            await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        }
+    }
+
     /// <summary>The host's status: Away mode, and whether answers reach the agents.</summary>
     private IFeed<HostStatus> HostState => Feed.AsyncEnumerable(WatchHostStatus);
 
