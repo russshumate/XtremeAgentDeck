@@ -11,7 +11,6 @@ public partial record BoardModel(
     IThemeService Theme,
     TimeProvider Time,
     IArchiveStore ArchiveStore,
-    IPauseStore PauseStore,
     ISessionStarter Starter,
     IDispatcher Dispatcher,
     ScopeSelection Scopes,
@@ -47,45 +46,33 @@ public partial record BoardModel(
 
     /// <summary>
     /// The sessions in the scope. Everything else on the screen derives from it. Work tied to a ticket the
-    /// feed shows as open is kept out of Ready to archive, and the sessions you paused sit in Paused.
+    /// feed shows as open is kept out of Ready to archive. The sessions you paused come from the host already in Paused.
     /// </summary>
     private IFeed<IImmutableList<SessionCard>> Sessions =>
-        Feed.Combine(AllSessions, Scope, FeedSnapshots, Paused).Select(x => (IImmutableList<SessionCard>)SessionPauses.Apply(
-            TicketLinks.Settle(x.Item2.IsAll ? x.Item1 : x.Item1.Where(x.Item2.Includes), x.Item3.Items),
-            x.Item4 ?? SessionPauses.Empty));
+        Feed.Combine(AllSessions, Scope, FeedSnapshots).Select(x => (IImmutableList<SessionCard>)
+            TicketLinks.Settle(x.Item2.IsAll ? x.Item1 : x.Item1.Where(x.Item2.Includes), x.Item3.Items));
 
     // ── Pausing ─────────────────────────────────────────────────────────────────
-
-    /// <summary>The sessions you put on hold, remembered between runs.</summary>
-    public IState<IImmutableDictionary<string, PauseEntry>> Paused =>
-        State.Async(this, async ct => await PauseStore.LoadAsync(ct));
 
     /// <summary>What the open session waits for, typed before pausing it.</summary>
     public IState<string> PauseNote => State<string>.Value(this, () => "");
 
-    /// <summary>Puts a session on hold, with the note typed for it.</summary>
+    /// <summary>Puts a session on hold, with the note typed for it. The host keeps it, so every device shows it paused.</summary>
     public async ValueTask PauseCard(string id, CancellationToken ct)
     {
-        var note = await PauseNote ?? "";
-        await Paused.UpdateAsync(p => SessionPauses.Pause(p ?? SessionPauses.Empty, id, note, Time.GetUtcNow()), ct);
-        await PauseNote.UpdateAsync(_ => "", ct);
-        await SavePauses(ct);
+        var result = await Runtime.Link.SendAsync(new PauseCommand(id, await PauseNote ?? ""), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await PauseNote.UpdateAsync(_ => "", ct);
+        }
     }
 
-    /// <summary>Takes a session off hold: it goes back to the column its state says.</summary>
+    /// <summary>Takes a session off hold, on the host: it goes back to the column its state says on every device.</summary>
     public async ValueTask ResumeCard(string id, CancellationToken ct)
     {
-        await Paused.UpdateAsync(p => SessionPauses.Resume(p ?? SessionPauses.Empty, id), ct);
-        await SavePauses(ct);
-    }
-
-    private async ValueTask SavePauses(CancellationToken ct)
-    {
-        if (await Paused is { } pauses)
-        {
-            var cards = await AllSessions ?? ImmutableList<SessionCard>.Empty;
-            await PauseStore.SaveAsync(SessionPauses.Prune(pauses, cards, Time.GetUtcNow()), ct);
-        }
+        var result = await Runtime.Link.SendAsync(new ResumeCommand(id), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
     }
 
     // ── The feed ────────────────────────────────────────────────────────────────

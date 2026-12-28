@@ -106,6 +106,10 @@ public sealed class HostEngine
     private ImmutableList<string> _order = [];
     private long _version;
 
+    // The agent tools' own view of the board, before pauses: what the kill switch and new pauses are judged by.
+    private IReadOnlyList<SessionCard> _raw = [];
+    private IImmutableDictionary<string, PauseEntry> _pauses = SessionPauses.Empty;
+
     // For catching a companion up: the version each card last changed at, and the cards removed lately.
     private readonly Dictionary<string, long> _changedAt = new(StringComparer.Ordinal);
     private readonly List<(string Id, long Version)> _removed = [];
@@ -113,6 +117,43 @@ public sealed class HostEngine
 
     /// <summary>How many removed cards the host remembers, to send a reconnecting companion only what it missed.</summary>
     public int RemovedKept { get; init; } = 2000;
+
+    /// <summary>
+    /// Where the host keeps the sessions you paused. The host owns the list, so a session paused from any device
+    /// is paused on every device. None keeps the list in memory only.
+    /// </summary>
+    public IPauseStore? PauseStore { get; init; }
+
+    /// <summary>The sessions on hold now.</summary>
+    public IImmutableDictionary<string, PauseEntry> Pauses
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _pauses;
+            }
+        }
+    }
+
+    /// <summary>Reads the paused sessions from the store, and applies them to the board.</summary>
+    public async ValueTask LoadPausesAsync(CancellationToken ct)
+    {
+        if (PauseStore is null)
+        {
+            return;
+        }
+
+        var pauses = await PauseStore.LoadAsync(ct);
+        IReadOnlyList<SessionCard> raw;
+        lock (_gate)
+        {
+            _pauses = pauses;
+            raw = _raw;
+        }
+
+        Publish(raw);
+    }
 
     public HostEngine(ISessionSource source, ISessionStarter starter, IAgentControl? agents = null, IAuditLog? audit = null, TimeProvider? time = null)
     {
@@ -159,7 +200,7 @@ public sealed class HostEngine
     /// switch stops.
     /// </summary>
     public IReadOnlyList<SessionCard> Running() =>
-        [.. Cards.Where(c => c.ProcessId > 0 || c.Status == SessionStatus.Working || c.Wait is WaitKind.Permission or WaitKind.Question)];
+        [.. RawCards().Where(c => c.ProcessId > 0 || c.Status == SessionStatus.Working || c.Wait is WaitKind.Permission or WaitKind.Question)];
 
     /// <summary>How the host stands now.</summary>
     public HostStatus Status() => new(_agents.IsAway, _agents.CanAnswer);
@@ -199,7 +240,15 @@ public sealed class HostEngine
         }
     }
 
-    /// <summary>The sessions the host has now, in the order the agent tools gave them.</summary>
+    private IReadOnlyList<SessionCard> RawCards()
+    {
+        lock (_gate)
+        {
+            return _raw;
+        }
+    }
+
+    /// <summary>The sessions the host has now, in the order the agent tools gave them, with your pauses applied.</summary>
     public ImmutableList<SessionCard> Cards
     {
         get
@@ -228,6 +277,7 @@ public sealed class HostEngine
     {
         try
         {
+            await LoadPausesAsync(ct);
             await foreach (var cards in _source.WatchAsync(ct))
             {
                 Publish(cards);
@@ -238,13 +288,18 @@ public sealed class HostEngine
         }
     }
 
-    /// <summary>Takes in a new state of the board. Returns the change, or null when nothing changed.</summary>
+    /// <summary>
+    /// Takes in a new state of the board, as the agent tools see it; the host adds your pauses. Returns the change,
+    /// or null when nothing changed.
+    /// </summary>
     public BoardDelta? Publish(IReadOnlyList<SessionCard> cards)
     {
         BoardDelta delta;
         Subscriber[] subscribers;
         lock (_gate)
         {
+            _raw = cards;
+            cards = _pauses.Count == 0 ? cards : SessionPauses.Apply(cards, _pauses);
             var next = ImmutableDictionary.CreateBuilder<string, CardData>(StringComparer.Ordinal);
             var order = ImmutableList.CreateBuilder<string>();
             var changed = ImmutableList.CreateBuilder<CardData>();
@@ -442,6 +497,7 @@ public sealed class HostEngine
             SteerCommand s => s.Text,
             StartCommand s => $"{s.Task} in {s.Repository}",
             DecideCommand d => d.Message ?? "",
+            PauseCommand p => p.Note ?? "",
             _ => "",
         };
         await LogAsync(device, command.Summary, logged, detail, result.Succeeded);
@@ -475,8 +531,37 @@ public sealed class HostEngine
             AwayCommand away => await _agents.SetAwayAsync(away.On, ct),
             DecideCommand decide => await _agents.DecideAsync(decide.ApprovalId, decide.Allow, decide.Message, ct),
             StopAllCommand => await _agents.StopAllAsync(Running(), ct),
+            PauseCommand pause => await SetPauseAsync(pause.Session, pause.Note, true, ct),
+            ResumeCommand resume => await SetPauseAsync(resume.Session, null, false, ct),
             _ => CommandResult.Failed("The host doesn't know that command."),
         };
+    }
+
+    /// <summary>Puts a session on hold or takes it off, keeps the list, and shows the change on every device.</summary>
+    private async ValueTask<CommandResult> SetPauseAsync(string id, string? note, bool pause, CancellationToken ct)
+    {
+        IImmutableDictionary<string, PauseEntry> pauses;
+        IReadOnlyList<SessionCard> raw;
+        lock (_gate)
+        {
+            if (!pause && !_pauses.ContainsKey(id))
+            {
+                return CommandResult.Ok("That session isn't paused.");
+            }
+
+            var next = pause ? SessionPauses.Pause(_pauses, id, note, Time.GetUtcNow()) : SessionPauses.Resume(_pauses, id);
+            _pauses = SessionPauses.Prune(next, _raw, Time.GetUtcNow());
+            pauses = _pauses;
+            raw = _raw;
+        }
+
+        Publish(raw);
+        if (PauseStore is not null)
+        {
+            await PauseStore.SaveAsync(pauses, ct);
+        }
+
+        return CommandResult.Ok(pause ? "Paused. It stays in Paused until you resume it or send it new work." : "Resumed.");
     }
 
     private async ValueTask<CommandResult> Start(StartCommand start, CancellationToken ct)

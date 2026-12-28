@@ -112,17 +112,17 @@ public partial class App : Application
                             control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new SystemProcessControl());
                         }
 
-                        return HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource);
+                        // The host keeps the paused sessions, so a pause made on any device shows on every device.
+                        var pauses = agents is SampleSessionSource
+                            ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
+                            : JsonFilePauseStore.ForCurrentUser();
+                        return HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource, pauses);
                     });
                     services.AddSingleton<RemoteAccess>();
                     services.AddSingleton<DeckNotifications>();
                     services.AddSingleton<CompanionConnection>();
                     services.AddSingleton<ISessionSource>(sp => sp.GetRequiredService<HostRuntime>().Board);
                     services.AddSingleton<ISessionStarter>(sp => sp.GetRequiredService<HostRuntime>().Starter);
-                    // Pauses are kept by whoever shows the board: on a companion they are that device's own.
-                    services.AddSingleton<IPauseStore>(_ => IsSampleMode()
-                        ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
-                        : JsonFilePauseStore.ForCurrentUser());
                     services.AddSingleton<IScopeStore>(_ => IsSampleMode()
                         ? new NoScopeStore()
                         : new JsonFileScopeStore(ScopesFilePath()));

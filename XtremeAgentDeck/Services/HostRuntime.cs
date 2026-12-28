@@ -48,10 +48,10 @@ public sealed class HostRuntime
     public CancellationToken Stopping => _stop.Token;
 
     /// <summary>The host: an engine over this desktop's agents, and the local link for its own companion.</summary>
-    public static HostRuntime ForHost(ISessionSource agents, ISessionStarter starter, IAgentControl? control, bool isSample)
+    public static HostRuntime ForHost(ISessionSource agents, ISessionStarter starter, IAgentControl? control, bool isSample, IPauseStore? pauses = null)
     {
         IAuditLog audit = isSample ? new InMemoryAuditLog() : new JsonLinesAuditLog(AppData.PathOf("audit.jsonl"));
-        var engine = new HostEngine(agents, starter, control, audit);
+        var engine = new HostEngine(agents, starter, control, audit) { PauseStore = pauses };
         var runtime = new HostRuntime(new LocalHostLink(engine), engine, isSample);
         _ = Task.Run(() => engine.RunAsync(runtime.Stopping));
         return runtime;

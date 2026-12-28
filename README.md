@@ -208,7 +208,7 @@ The app on your desktop is the **host**. To see its board on a laptop, a phone o
 
 From then on the companion connects on its own and shows the host's board. Everything between them is end-to-end encrypted, secrets in session text are hidden before they leave the desktop (`[hidden: API key]`), and every remote action is logged on the desktop. **Remove** a device in Settings > Devices to cut it off at once.
 
-From a companion (or the desktop) you can **reply** to a session, **steer** or **stop** one, start a new one, approve or deny steps in the **Inbox**, and stop every agent at once with **Stop all**. To reach Claude Code sessions, install the deck's hooks once (Settings > Answering from companions); turn on **Away** before you leave, and a session that stops waits for your answer from wherever you are. Notifications tell you when a session needs you, a step waits for your yes, or work finished, with quiet hours in Settings. Pausing a session is kept by the device you paused it on.
+From a companion (or the desktop) you can **reply** to a session, **steer** or **stop** one, start a new one, approve or deny steps in the **Inbox**, and stop every agent at once with **Stop all**. To reach Claude Code sessions, install the deck's hooks once (Settings > Answering from companions); turn on **Away** before you leave, and a session that stops waits for your answer from wherever you are. Notifications tell you when a session needs you, a step waits for your yes, or work finished, with quiet hours in Settings. A session paused from any device is paused on every device: the desktop keeps the list.
 
 To try it on one machine, run a second copy as a companion with its own data folder:
 

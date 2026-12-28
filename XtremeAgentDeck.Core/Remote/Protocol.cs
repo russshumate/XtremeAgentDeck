@@ -24,11 +24,13 @@ public sealed record CardData(
     WaitKind Wait = WaitKind.None,
     bool IsArchived = false,
     int ProcessId = 0,
-    DateTimeOffset? LastPromptAt = null)
+    DateTimeOffset? LastPromptAt = null,
+    DateTimeOffset? PausedAt = null,
+    string PauseNote = "")
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
-        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt);
+        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.PausedAt, card.PauseNote);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -38,6 +40,8 @@ public sealed record CardData(
         IsArchived = IsArchived,
         ProcessId = ProcessId,
         LastPromptAt = LastPromptAt,
+        PausedAt = PausedAt,
+        PauseNote = PauseNote,
     };
 }
 
@@ -141,6 +145,8 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(DecideCommand), "decide")]
 [JsonDerivedType(typeof(StopAllCommand), "stop-all")]
 [JsonDerivedType(typeof(AwayCommand), "away")]
+[JsonDerivedType(typeof(PauseCommand), "pause")]
+[JsonDerivedType(typeof(ResumeCommand), "resume")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -195,6 +201,20 @@ public sealed record StopAllCommand : HostCommand
 public sealed record AwayCommand(bool On) : HostCommand
 {
     public override string Summary => On ? "Turned Away mode on" : "Turned Away mode off";
+}
+
+/// <summary>Puts a session on hold, with an optional note on what it waits for. The host keeps the list for every device.</summary>
+public sealed record PauseCommand(string Session, string? Note = null) : HostCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => "Paused";
+}
+
+/// <summary>Takes a session off hold: it goes back to the column its state says.</summary>
+public sealed record ResumeCommand(string Session) : HostCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => "Resumed";
 }
 
 /// <summary>How a command went, in one line for the person who sent it.</summary>
