@@ -26,13 +26,13 @@ public static class FeedColumn
     public static TimeSpan Recent { get; } = TimeSpan.FromDays(7);
 
     /// <summary>
-    /// The items still waiting to be started: open, and with no session on the board working on them. Items
-    /// with no key (an email, a message) can't be matched to a session, so they stay.
+    /// The items still waiting to be started: open, and with no session on the board working on them, by the
+    /// item's key (in the session's branch or link) or by the item's link in the session's first prompt.
     /// </summary>
     public static ImmutableList<FeedItem> Waiting(IEnumerable<FeedItem> items, IEnumerable<SessionCard> sessions)
     {
         var cards = sessions.ToList();
-        return [.. items.Where(item => !item.IsDone && (item.Key.Length == 0 || !cards.Any(card => TicketLinks.WorksOn(card, item.Key))))];
+        return [.. items.Where(item => !item.IsDone && !cards.Any(card => TicketLinks.WorksOn(card, item)))];
     }
 
     /// <summary>True when the item shows under the filter.</summary>

@@ -22,6 +22,7 @@ public sealed record ConnectionRow(bool IsConnected, string Title, string Status
 public partial record SettingsModel(
     ConnectionService Connections,
     OutlookConnection Outlook,
+    GitHubConnection GitHub,
     ISettingsStore Settings,
     ScopeSelection Scopes,
     FeedHub Hub,
@@ -267,6 +268,67 @@ public partial record SettingsModel(
             + (synced is { } at ? $"  ·  last synced {at.ToLocalTime():HH:mm}" : "");
         var projects = connection.Projects.IsEmpty ? "Every project" : string.Join(", ", connection.Projects);
         return new ConnectionRow(true, "Jira", status, connection.Site, connection.Email, projects);
+    }
+
+    // ── GitHub ──────────────────────────────────────────────────────────────────
+
+    /// <summary>The GitHub row as it stands.</summary>
+    public IState<ConnectionRow> GitHubRow => State.Async(this, LoadGitHubRow);
+
+    /// <summary>
+    /// The token typed in the form. It only passes through here on its way to the secure store, is cleared once
+    /// connected, and is never shown again.
+    /// </summary>
+    public IState<string> GitHubToken => State<string>.Value(this, () => "");
+
+    /// <summary>The repositories to watch, as typed: "owner/name, owner/other".</summary>
+    public IState<string> GitHubRepositories => State<string>.Value(this, () => "");
+
+    public IState<string> GitHubMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Checks the token with GitHub, then keeps it in the secure store.</summary>
+    public async ValueTask ConnectGitHub(CancellationToken ct)
+    {
+        await GitHubMessage.UpdateAsync(_ => "Connecting…", ct);
+        var result = await GitHub.ConnectAsync(await GitHubToken, await GitHubRepositories, ct);
+        if (result.Succeeded)
+        {
+            await GitHubToken.UpdateAsync(_ => "", ct);
+        }
+
+        await GitHubMessage.UpdateAsync(_ => result.Message, ct);
+        await RefreshGitHub(ct);
+    }
+
+    /// <summary>Saves the repositories to watch.</summary>
+    public async ValueTask SaveGitHubRepositories(CancellationToken ct)
+    {
+        await GitHub.SaveRepositoriesAsync(await GitHubRepositories, ct);
+        await GitHubMessage.UpdateAsync(_ => "Saved the repositories to watch.", ct);
+        await RefreshGitHub(ct);
+    }
+
+    /// <summary>Forgets the account and removes the token from the secure store.</summary>
+    public async ValueTask DisconnectGitHub(CancellationToken ct)
+    {
+        await GitHub.DisconnectAsync(ct);
+        await GitHubMessage.UpdateAsync(_ => "Disconnected. The token was removed from the secure store.", ct);
+        await RefreshGitHub(ct);
+    }
+
+    private async ValueTask RefreshGitHub(CancellationToken ct)
+    {
+        var row = await LoadGitHubRow(ct);
+        await GitHubRow.UpdateAsync(_ => row, ct);
+    }
+
+    private async ValueTask<ConnectionRow> LoadGitHubRow(CancellationToken ct)
+    {
+        var saved = await GitHub.LoadAsync(ct);
+        await GitHubRepositories.UpdateAsync(_ => string.Join(", ", saved.Repositories), ct);
+        return saved.IsConnected
+            ? new ConnectionRow(true, "GitHub", $"Connected as {saved.Login}", "", "", string.Join(", ", saved.Repositories))
+            : new ConnectionRow(false, "GitHub", "Not connected", "", "", "");
     }
 
     // ── Teammates' agents ──────────────────────────────────────────────────────

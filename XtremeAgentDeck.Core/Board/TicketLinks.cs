@@ -25,6 +25,11 @@ public static class TicketLinks
         return BranchNames(card.Branch, key);
     }
 
+    /// <summary>True when the session works on the item: by its key, or by the item's link in the session's first prompt.</summary>
+    public static bool WorksOn(SessionCard card, FeedItem item) =>
+        WorksOn(card, item.Key)
+        || (item.Url.Length > 0 && card.SourceLink is { } link && string.Equals(link.ToString(), item.Url, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>True when a branch is named after the ticket: its last part is the key, or starts with the key and a dash.</summary>
     public static bool BranchNames(string? branch, string key)
     {

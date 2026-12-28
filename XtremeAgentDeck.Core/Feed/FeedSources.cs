@@ -26,6 +26,12 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     /// <summary>True when the item is finished in its source (a closed ticket); work tied to an open one isn't ready to archive.</summary>
     public bool IsDone { get; init; }
 
+    /// <summary>The key as it is shown, when it differs from the one branches are named after ("shop#12" for "shop-12").</summary>
+    public string KeyText { get; init; } = "";
+
+    /// <summary>The code repository it belongs to, as "owner/name", for items that live with the code (GitHub issues).</summary>
+    public string Repository { get; init; } = "";
+
     /// <summary>True when it is yours to act on: a ticket assigned to you, mail addressed to you.</summary>
     public bool IsMine { get; init; }
 
@@ -33,7 +39,7 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     public string AgeText { get; init; } = "";
 
     /// <summary>The key and title together, as the item's heading.</summary>
-    public string Heading => Key.Length > 0 ? $"{Key}  {Title}" : Title;
+    public string Heading => (KeyText.Length > 0 ? KeyText : Key) is { Length: > 0 } key ? $"{key}  {Title}" : Title;
 
     /// <summary>The line under the heading: source, reason, who and when.</summary>
     public string Byline => string.Join("  ·  ", new[] { Source, Reason, Who, AgeText }.Where(s => s.Length > 0));
@@ -70,7 +76,11 @@ public sealed record FeedQuery(BoardScope Scope)
         Scope.IsAll
         || (item.Key.Length > 0 && Scope.IncludesTicket(item.Key))
         || Scope.MentionsKey(item.Title)
-        || (item.Key.Length == 0 && Scope.Name.Length > 2 && item.Title.Contains(Scope.Name, StringComparison.OrdinalIgnoreCase));
+        || (item.Key.Length == 0 && Scope.Name.Length > 2 && item.Title.Contains(Scope.Name, StringComparison.OrdinalIgnoreCase))
+        || (item.Repository.Length > 0 && Scope.Repositories.Any(r => RepositoryName(r).Equals(item.Repository.Split('/')[^1], StringComparison.OrdinalIgnoreCase)));
+
+    // A scope's repository folder ("~/code/shop") goes by its last part ("shop").
+    private static string RepositoryName(string folder) => folder.TrimEnd('/', '\\').Split('/', '\\')[^1];
 }
 
 /// <summary>What one fetch from a source brought back.</summary>

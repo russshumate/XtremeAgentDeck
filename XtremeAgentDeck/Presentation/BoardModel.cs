@@ -683,7 +683,7 @@ public partial record BoardModel(
         var all = await AllSessions ?? ImmutableList<SessionCard>.Empty;
         var archive = await Archived ?? SessionArchive.Empty;
         var sessions = SessionArchive.Mark(all, archive)
-            .Where(c => !c.IsArchived && TicketLinks.WorksOn(c, item.Key))
+            .Where(c => !c.IsArchived && TicketLinks.WorksOn(c, item))
             .OrderByDescending(c => c.LastActivity)
             .ToImmutableList();
         await TicketSessions.UpdateAsync(_ => (IImmutableList<SessionCard>)sessions, ct);
@@ -717,7 +717,7 @@ public partial record BoardModel(
             await NewRepository.UpdateAsync(_ => recent, ct);
         }
 
-        await NewTask.UpdateAsync(_ => WorkLink.TaskFor(item.Key, item.Title, item.Body, item.Url), ct);
+        await NewTask.UpdateAsync(_ => WorkLink.TaskFor(item.KeyText.Length > 0 ? item.KeyText : item.Key, item.Title, item.Body, item.Url), ct);
         await NewBranch.UpdateAsync(_ => WorkLink.BranchFor(item.Key, item.Title), ct);
         await CloseDetails(ct);
         await ForgetTicket(ct);

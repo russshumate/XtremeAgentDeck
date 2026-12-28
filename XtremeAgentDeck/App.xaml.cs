@@ -149,6 +149,7 @@ public partial class App : Application
                         services.AddSingleton<IFeedSource>(sp => new SampleFeedSource(sp.GetRequiredService<TimeProvider>()));
                         services.AddSingleton<IFeedSource>(sp => new SampleMailSource(sp.GetRequiredService<TimeProvider>()));
                         services.AddSingleton<IFeedSource>(sp => new SampleTeamSource(sp.GetRequiredService<TimeProvider>()));
+                        services.AddSingleton<IFeedSource>(sp => new SampleGitHubSource(sp.GetRequiredService<TimeProvider>()));
                     }
                     else
                     {
@@ -157,6 +158,8 @@ public partial class App : Application
                         services.AddSingleton<IFeedSource>(sp => new OutlookFeedSource(
                             sp.GetRequiredService<OutlookConnection>(), sp.GetRequiredService<GraphMailClient>(), sp.GetRequiredService<TimeProvider>()));
                         services.AddSingleton<IFeedSource>(sp => new TeamFeedSource(sp.GetRequiredService<ISettingsStore>()));
+                        services.AddSingleton<IFeedSource>(sp => new GitHubFeedSource(
+                            sp.GetRequiredService<GitHubConnection>(), sp.GetRequiredService<GitHubClient>(), sp.GetRequiredService<TimeProvider>()));
                     }
 
                     services.AddSingleton<ScopeSelection>();
@@ -172,6 +175,10 @@ public partial class App : Application
                         : SecretStores.ForThisMachine());
                     services.AddSingleton(_ => new JiraClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
                     services.AddSingleton<ConnectionService>();
+                    // GitHub: a token in the secure store, and the repositories to watch.
+                    services.AddSingleton(_ => new GitHubClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
+                    services.AddSingleton(sp => new GitHubConnection(
+                        sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<ISecretStore>(), sp.GetRequiredService<GitHubClient>()));
                     // Outlook: Microsoft's sign-in (device code) and Graph. The sign-in is kept in the secure store.
                     services.AddSingleton(_ => new MicrosoftSignIn(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
                     services.AddSingleton(_ => new GraphMailClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
@@ -185,6 +192,7 @@ public partial class App : Application
                         // A connection that changed is read again at once.
                         sp.GetRequiredService<ConnectionService>().Changed += (_, _) => hub.RefreshSoon();
                         sp.GetRequiredService<OutlookConnection>().Changed += (_, _) => hub.RefreshSoon();
+                        sp.GetRequiredService<GitHubConnection>().Changed += (_, _) => hub.RefreshSoon();
                         return hub;
                     });
                 })
