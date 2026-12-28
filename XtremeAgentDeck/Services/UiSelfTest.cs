@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using XtremeAgentDeck.Core.Testing;
 
 namespace XtremeAgentDeck.Services;
@@ -67,10 +68,18 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
-        await Check("The feed shows the sample items", () =>
+        await Check("The Feed column lists the open tickets that have no session, with filters", async () =>
         {
-            Same(One<ItemsControl>("FeedItems").Items.Count, 4, "feed items");
-            return Task.CompletedTask;
+            // Two of the seven sample tickets have sessions on the board (DECK-23 by its branch, DECK-26 by its link).
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 5, "the five tickets waiting to be started");
+            Same(Text("FeedCount"), "5", "in the Feed's count");
+            Same(One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().Any(i => i.Key is "DECK-23" or "DECK-26"), false, "tickets with a session in the Feed");
+            Invoke("FeedFilterMine");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 2, "the two tickets assigned to you");
+            Invoke("FeedFilterChanged");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 3, "the three that changed this week");
+            Invoke("FeedFilterAll");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 5, "every waiting ticket again");
         });
 
         await Check("The approvals inbox lists the waiting steps, most urgent first", async () =>
@@ -153,20 +162,25 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
     private string Text(string automationId) => One<TextBlock>(automationId).Text ?? "";
 
-    private void Invoke(string automationId) => Press(One<Button>(automationId));
+    private void Invoke(string automationId) => Press(One<ButtonBase>(automationId));
 
     private void InvokeCard(string title) =>
         Press(VisibleCards().FirstOrDefault(b => AutomationProperties.GetName(b) == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
 
-    private static void Press(Button button)
+    private static void Press(ButtonBase button)
     {
+        if (button is RadioButton radio)
+        {
+            radio.IsChecked = true;
+        }
+
         if (button.Command is { } command)
         {
             command.Execute(button.CommandParameter);
         }
-        else
+        else if (button is Button plain)
         {
-            new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button).Invoke();
+            new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(plain).Invoke();
         }
     }
 

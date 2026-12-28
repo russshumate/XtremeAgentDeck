@@ -26,6 +26,9 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     /// <summary>True when the item is finished in its source (a closed ticket); work tied to an open one isn't ready to archive.</summary>
     public bool IsDone { get; init; }
 
+    /// <summary>True when it is yours to act on: a ticket assigned to you, mail addressed to you.</summary>
+    public bool IsMine { get; init; }
+
     /// <summary>How long ago it changed, as short text ("4m", "2h").</summary>
     public string AgeText { get; init; } = "";
 
@@ -43,6 +46,14 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
 
     /// <summary>The item with its age worked out for a moment.</summary>
     public FeedItem At(DateTimeOffset now) => this with { AgeText = BoardBuilder.FormatAge(now - When) };
+}
+
+/// <summary>The words the feed uses for why an item is there.</summary>
+public static class FeedReasons
+{
+    public const string AssignedToYou = "Assigned to you";
+    public const string Changed = "Changed";
+    public const string Open = "Open";
 }
 
 /// <summary>What the board asks its sources for: the items in one scope of your work.</summary>

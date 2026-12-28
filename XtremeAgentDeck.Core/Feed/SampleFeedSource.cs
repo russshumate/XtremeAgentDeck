@@ -20,6 +20,7 @@ public sealed class SampleFeedSource(TimeProvider time) : IFeedSource
                 Url = Board.SampleSessionSource.TicketSite + key,
                 Status = status,
                 Body = body,
+                IsMine = reason == FeedReasons.AssignedToYou,
             };
 
         return ValueTask.FromResult(new FeedFetch(
@@ -32,6 +33,12 @@ public sealed class SampleFeedSource(TimeProvider time) : IFeedSource
                 "Show a code on the host, type it on the phone, and keep the two paired through the relay."),
             Ticket("DECK-40", "Approvals inbox on the phone", "Ana Ruiz", 60 * 20, "Assigned to you", "To Do",
                 "Every permission prompt from every session in one list, answered with one tap."),
+            Ticket("DECK-41", "Shelf for long-running sessions", "Kim Tan", 60 * 30, "Changed", "To Do",
+                "Keep a session that runs for weeks off the board without archiving it, and show when it needs you."),
+            Ticket("DECK-44", "Search and filter the feed", "Unassigned", 60 * 24 * 9, "Open", "To Do",
+                "Filter the feed by source and by unread, with the same search box as the board."),
+            Ticket("DECK-45", "Report an issue from inside the app", "Sam Lee", 60 * 24 * 12, "Open", "To Do",
+                "One step from the app files a ticket with what happened, the version and the screen."),
         ]));
     }
 }

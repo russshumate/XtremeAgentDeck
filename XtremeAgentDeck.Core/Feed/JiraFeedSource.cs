@@ -9,14 +9,21 @@ using XtremeAgentDeck.Core.Connections;
 namespace XtremeAgentDeck.Core.Feed;
 
 /// <summary>
-/// Jira Cloud as a feed: the open tickets assigned to you, and the tickets you watch that changed lately.
-/// In a scope with ticket keys only those projects are read; otherwise the projects the connection watches,
-/// or every project. Its one write: when you start work on a ticket, it moves the ticket to In Progress.
+/// Jira Cloud as a feed. In a scope with ticket keys (or a connection that names its projects) it reads every
+/// open ticket in those projects, whoever has it, and the tickets you watch that changed lately; with no
+/// project to go by, only the open tickets assigned to you and the watched ones that changed. Its one write:
+/// when you start work on a ticket, it moves the ticket to In Progress.
 /// </summary>
 public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker
 {
-    /// <summary>How many tickets one fetch reads at most, over as many pages as that takes.</summary>
-    public const int MaxTickets = 500;
+    /// <summary>
+    /// How many tickets one fetch reads at most, over as many pages as that takes. Not a cap on the feed: a
+    /// guard against a search that never ends. Every open ticket of a project fits well under it.
+    /// </summary>
+    public const int MaxTickets = 10_000;
+
+    /// <summary>The clock, to tell which tickets changed lately.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 
     public string Id => "jira";
 
@@ -38,7 +45,8 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
         {
             var jql = Jql(ProjectsFor(query, signIn.Connection), ChangedWithinDays);
             var items = await client.SearchAsync(signIn.Connection, signIn.Token, jql, MaxTickets, ct);
-            return new FeedFetch([.. items.Select(issue => ToItem(issue, signIn.Connection))]);
+            var now = Time.GetUtcNow();
+            return new FeedFetch([.. items.Select(issue => ToItem(issue, signIn.Connection, now, ChangedWithinDays))]);
         }
         catch (JiraException e)
         {
@@ -83,21 +91,27 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
             : JiraConnection.ParseProjects(string.Join(',', query.Scope.KeyPrefixes));
 
     /// <summary>
-    /// The search: open tickets assigned to you, and tickets you watch that changed in the last days.
-    /// Project keys are checked before they get here, so nothing typed can change the query.
+    /// The search. In projects: every open ticket, and the tickets you watch that changed in the last days.
+    /// With no project: the open tickets assigned to you, and the watched ones that changed, so a site with
+    /// many projects isn't read whole. Project keys are checked before they get here, so nothing typed can
+    /// change the query.
     /// </summary>
     public static string Jql(IReadOnlyCollection<string> projects, int changedWithinDays)
     {
-        var mine = $"((assignee = currentUser() AND statusCategory != Done) OR (watcher = currentUser() AND updated >= -{changedWithinDays}d))";
+        var watched = $"(watcher = currentUser() AND updated >= -{changedWithinDays}d)";
         var safe = projects.Where(p => ProjectKey().IsMatch(p)).ToList();
-        var inProjects = safe.Count > 0 ? $"project in ({string.Join(", ", safe)}) AND " : "";
-        return $"{inProjects}{mine} ORDER BY updated DESC";
+        return safe.Count > 0
+            ? $"project in ({string.Join(", ", safe)}) AND (statusCategory != Done OR {watched}) ORDER BY updated DESC"
+            : $"((assignee = currentUser() AND statusCategory != Done) OR {watched}) ORDER BY updated DESC";
     }
 
-    /// <summary>One ticket as a feed item.</summary>
-    public static FeedItem ToItem(JiraIssue issue, JiraConnection connection)
+    /// <summary>
+    /// One ticket as a feed item. Why it is there: assigned to you; changed in the last days; or simply open.
+    /// </summary>
+    public static FeedItem ToItem(JiraIssue issue, JiraConnection connection, DateTimeOffset now, int changedWithinDays = 7)
     {
         var assignedToYou = connection.AccountId.Length > 0 && issue.AssigneeId == connection.AccountId;
+        var changed = now - issue.Updated <= TimeSpan.FromDays(changedWithinDays);
         return new FeedItem(
             $"jira:{issue.Key}",
             "Jira",
@@ -105,8 +119,9 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
             issue.Summary,
             issue.Assignee.Length > 0 ? issue.Assignee : issue.Reporter.Length > 0 ? issue.Reporter : "Unassigned",
             issue.Updated,
-            assignedToYou ? "Assigned to you" : "Changed")
+            assignedToYou ? FeedReasons.AssignedToYou : changed ? FeedReasons.Changed : FeedReasons.Open)
         {
+            IsMine = assignedToYou,
             Url = $"{connection.Site}/browse/{issue.Key}",
             Status = issue.Status,
             IsDone = issue.IsDone,

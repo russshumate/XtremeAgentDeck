@@ -101,20 +101,73 @@ public partial record BoardModel(
         return x.Item1 with { Items = x.Item1.ItemsIn(query, Time.GetUtcNow()) };
     });
 
-    /// <summary>The items in the feed, newest first.</summary>
-    public IListFeed<FeedItem> FeedItems => ScopedFeed.Select(f => (IImmutableList<FeedItem>)f.Items).AsListFeed();
+    /// <summary>
+    /// The open work waiting to be started, in the board's scope: a ticket with a session on the board leaves
+    /// the Feed column, and the session's card takes its place. An archived session gives its ticket back.
+    /// </summary>
+    private IFeed<IImmutableList<FeedItem>> FeedWaiting =>
+        Feed.Combine(ScopedFeed, AllSessions, Archived).Select(x => (IImmutableList<FeedItem>)FeedColumn.Waiting(
+            x.Item1.Items,
+            SessionArchive.Mark(x.Item2, x.Item3 ?? SessionArchive.Empty).Where(c => !c.IsArchived)));
+
+    /// <summary>Which part of the Feed column shows: All, AssignedToYou or ChangedRecently.</summary>
+    public IState<string> FeedFilterName => State<string>.Value(this, () => nameof(FeedFilter.All));
+
+    /// <summary>Shows a part of the Feed column: All, AssignedToYou or ChangedRecently.</summary>
+    public async ValueTask SetFeedFilter(string filter, CancellationToken ct) =>
+        await FeedFilterName.UpdateAsync(_ => FeedColumn.Parse(filter).ToString(), ct);
+
+    private IFeed<(IImmutableList<FeedItem> Items, FeedFilter Filter)> FilteredFeed =>
+        Feed.Combine(FeedWaiting, FeedFilterName).Select(x =>
+        {
+            var filter = FeedColumn.Parse(x.Item2);
+            var now = Time.GetUtcNow();
+            return ((IImmutableList<FeedItem>)x.Item1.Where(i => FeedColumn.Passes(i, filter, now)).ToImmutableList(), filter);
+        });
+
+    /// <summary>The items in the Feed column, newest first.</summary>
+    public IListFeed<FeedItem> FeedItems => FilteredFeed.Select(f => f.Items).AsListFeed();
 
     /// <summary>True when the feed has nothing to show.</summary>
-    public IFeed<bool> FeedIsEmpty => ScopedFeed.Select(f => f.Items.IsEmpty);
+    public IFeed<bool> FeedIsEmpty => FilteredFeed.Select(f => f.Items.Count == 0);
 
     /// <summary>What the empty feed says.</summary>
-    public IFeed<string> FeedEmptyText => ScopedFeed.Select(f => Runtime.IsCompanion ? "The feed shows on your desktop, where its connections and tokens are." : f.EmptyText);
+    public IFeed<string> FeedEmptyText => Feed.Combine(ScopedFeed, FilteredFeed).Select(x =>
+        Runtime.IsCompanion ? "The feed shows on your desktop, where its connections and tokens are."
+        : !x.Item1.Sources.Any(s => s.IsConnected) ? x.Item1.EmptyText
+        : x.Item2.Filter switch
+        {
+            FeedFilter.AssignedToYou => "Nothing assigned to you is waiting to be started.",
+            FeedFilter.ChangedRecently => "Nothing waiting changed this week.",
+            _ => "Nothing is waiting to be started in this scope.",
+        });
 
     /// <summary>How each source is doing.</summary>
     public IFeed<string> FeedStatus => ScopedFeed.Select(f => Runtime.IsCompanion ? "" : f.StatusText);
 
-    /// <summary>The feed's heading, with how many items it holds.</summary>
-    public IFeed<string> FeedTitle => ScopedFeed.Select(f => f.Items.IsEmpty ? "Feed" : $"Feed ({f.Items.Count})");
+    /// <summary>How many items the Feed column shows.</summary>
+    public IFeed<int> FeedCount => FilteredFeed.Select(f => f.Items.Count);
+
+    /// <summary>The feed's heading, with how many items it holds (the phone's Feed tab).</summary>
+    public IFeed<string> FeedTitle => FilteredFeed.Select(f => f.Items.Count == 0 ? "Feed" : $"Feed ({f.Items.Count})");
+
+    /// <summary>The filters' labels, each with how many items it would show.</summary>
+    public IFeed<string> FeedAllText => FeedWaiting.Select(i => FeedColumn.Label(FeedFilter.All, i.Count));
+
+    public IFeed<string> FeedMineText => FeedWaiting.Select(i => FeedColumn.Label(FeedFilter.AssignedToYou, i.Count(x => x.IsMine)));
+
+    public IFeed<string> FeedChangedText => FeedWaiting.Select(i =>
+    {
+        var now = Time.GetUtcNow();
+        return FeedColumn.Label(FeedFilter.ChangedRecently, i.Count(x => FeedColumn.Passes(x, FeedFilter.ChangedRecently, now)));
+    });
+
+    /// <summary>True for the filter that shows, to mark its button.</summary>
+    public IFeed<bool> FeedFilterIsAll => FeedFilterName.Select(f => FeedColumn.Parse(f) == FeedFilter.All);
+
+    public IFeed<bool> FeedFilterIsMine => FeedFilterName.Select(f => FeedColumn.Parse(f) == FeedFilter.AssignedToYou);
+
+    public IFeed<bool> FeedFilterIsChanged => FeedFilterName.Select(f => FeedColumn.Parse(f) == FeedFilter.ChangedRecently);
 
     /// <summary>True while the feed shows beside the board (wide screens).</summary>
     public IState<bool> FeedOpen => State<bool>.Value(this, () => true);

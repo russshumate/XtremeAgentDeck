@@ -292,16 +292,64 @@
       </Border>
     </DataTemplate>
 
-    <!-- The feed: everything that feeds your work, newest first, then how each source is doing. -->
+    <!-- A filter of the Feed column. -->
+    <Style x:Key="FeedFilterButton" TargetType="RadioButton">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="6,0,0,0" />
+      <Setter Property="GroupName" Value="FeedFilter" />
+    </Style>
+
+    <!-- The Feed column, the board's first: the open work waiting to be started, from every source, newest first;
+         then how each source is doing. A ticket that has a session leaves it, and the session's card takes its place. -->
     <DataTemplate x:Key="FeedPanelTemplate">
-      <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
-        <TextBlock Text="{Binding FeedTitle}"
-                   Style="{StaticResource BodyStrongTextBlockStyle}"
-                   Margin="4,10,0,0"
-                   AutomationProperties.HeadingLevel="Level2"
-                   AutomationProperties.AutomationId="FeedTitle" />
-        <ScrollViewer Grid.Row="1">
-          <StackPanel Spacing="8" Padding="0,0,0,8">
+      <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+        <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="12,10">
+            <FontIcon Glyph="&#xE8A1;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            <TextBlock Grid.Column="1" Text="Feed"
+                       Style="{StaticResource BodyStrongTextBlockStyle}"
+                       AutomationProperties.HeadingLevel="Level2"
+                       AutomationProperties.AutomationId="FeedTitle" />
+            <Border Grid.Column="2" Padding="8,1" MinWidth="24" CornerRadius="10"
+                    Background="{ThemeResource ControlFillColorSecondaryBrush}">
+              <TextBlock Text="{Binding FeedCount}" HorizontalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
+                         AutomationProperties.AutomationId="FeedCount" />
+            </Border>
+          </Grid>
+        </Border>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Padding="6,0" AutomationProperties.AutomationId="FeedFilters">
+          <RadioButton Style="{StaticResource FeedFilterButton}"
+                       IsChecked="{Binding FeedFilterIsAll}"
+                       Command="{Binding SetFeedFilter}" CommandParameter="All"
+                       ToolTipService.ToolTip="All the open work waiting to be started"
+                       AutomationProperties.AutomationId="FeedFilterAll">
+            <TextBlock Text="{Binding FeedAllText}" Style="{StaticResource CaptionTextBlockStyle}" />
+          </RadioButton>
+          <RadioButton Style="{StaticResource FeedFilterButton}"
+                       IsChecked="{Binding FeedFilterIsMine}"
+                       Command="{Binding SetFeedFilter}" CommandParameter="AssignedToYou"
+                       ToolTipService.ToolTip="Only what is assigned to you"
+                       AutomationProperties.AutomationId="FeedFilterMine">
+            <TextBlock Text="{Binding FeedMineText}" Style="{StaticResource CaptionTextBlockStyle}" />
+          </RadioButton>
+          <RadioButton Style="{StaticResource FeedFilterButton}"
+                       IsChecked="{Binding FeedFilterIsChanged}"
+                       Command="{Binding SetFeedFilter}" CommandParameter="ChangedRecently"
+                       ToolTipService.ToolTip="Only what changed in the last week"
+                       AutomationProperties.AutomationId="FeedFilterChanged">
+            <TextBlock Text="{Binding FeedChangedText}" Style="{StaticResource CaptionTextBlockStyle}" />
+          </RadioButton>
+        </StackPanel>
+        <Border Grid.Row="2"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+        <ScrollViewer>
+          <StackPanel Spacing="8" Padding="8">
             <ItemsControl ItemsSource="{Binding FeedItems}"
                           ItemTemplate="{StaticResource FeedItemTemplate}"
                           ItemsPanel="{StaticResource CardStackPanel}"
@@ -319,7 +367,8 @@
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
-        <TextBlock Grid.Row="2"
+        </Border>
+        <TextBlock Grid.Row="3"
                    Text="{Binding FeedStatus}"
                    Style="{StaticResource CaptionTextBlockStyle}"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -609,14 +658,14 @@
                     IsTabStop="False" />
     </ScrollViewer>
 
-    <!-- Wide: the feed in a column beside the board. -->
+    <!-- Wide: the Feed, the board's first column. -->
     <!-- The window size hides the host; the Feed button hides the panel inside it. -->
     <Border x:Name="WideFeedHost"
             Grid.Row="1"
             Grid.RowSpan="2">
       <ContentControl Content="{Binding}"
                       ContentTemplate="{StaticResource FeedPanelTemplate}"
-                      Width="340"
+                      Width="320"
                       Margin="24,0,0,0"
                       Visibility="{Binding FeedColumnShown, Converter={StaticResource BoolToVisibility}}"
                       AutomationProperties.AutomationId="FeedPanel"
