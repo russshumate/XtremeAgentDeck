@@ -25,8 +25,23 @@ public partial record SettingsModel(
     ScopeSelection Scopes,
     FeedHub Hub,
     IThemeService Theme,
-    INavigator Navigator)
+    INavigator Navigator,
+    HostRuntime Runtime)
 {
+    // ── Devices ─────────────────────────────────────────────────────────────────
+
+    /// <summary>True on the host: it pairs devices and keeps the connections' tokens.</summary>
+    public bool IsHost => Runtime.IsHost;
+
+    /// <summary>True on a companion: it is paired with a host and keeps no tokens of its own.</summary>
+    public bool IsCompanion => Runtime.IsCompanion;
+
+    /// <summary>Opens the host's Devices screen: pairing, and the paired devices.</summary>
+    public async ValueTask OpenDevices(CancellationToken ct) => await Navigator.NavigateRouteAsync(this, "Devices", cancellation: ct);
+
+    /// <summary>Opens a companion's Connect screen: its host, and pairing again.</summary>
+    public async ValueTask OpenConnect(CancellationToken ct) => await Navigator.NavigateRouteAsync(this, "Connect", cancellation: ct);
+
     // ── Connections ─────────────────────────────────────────────────────────────
 
     /// <summary>The Jira row as it stands; renewed after connecting, testing or disconnecting.</summary>

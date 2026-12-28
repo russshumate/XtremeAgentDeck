@@ -58,8 +58,38 @@
     <ScrollViewer Grid.Row="1">
       <StackPanel x:Name="Sections" Spacing="24" Padding="24,0,24,32" MaxWidth="760" HorizontalAlignment="Left">
 
-        <!-- Connections: one row per service the app reads from. -->
-        <StackPanel Spacing="8" AutomationProperties.AutomationId="ConnectionsSection">
+        <!-- Devices: the host pairs companions; a companion shows its host. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="DevicesSection">
+          <TextBlock Text="Devices" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <Border Style="{StaticResource SectionCard}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel>
+                <TextBlock Text="Companions" Style="{StaticResource BodyTextBlockStyle}" Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="Pair your laptop, phone or a browser to see this board and act on it from there."
+                           Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="WrapWholeWords" />
+                <TextBlock Text="Host" Style="{StaticResource BodyTextBlockStyle}" Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="The desktop this device shows. Its sessions, feed and tokens stay there."
+                           Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="WrapWholeWords" />
+              </StackPanel>
+              <Button Grid.Column="1" Command="{Binding OpenDevices}" Content="Devices"
+                      Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="OpenDevicesButton" />
+              <Button Grid.Column="1" Command="{Binding OpenConnect}" Content="Host"
+                      Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="OpenConnectButton" />
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <!-- Connections: one row per service the app reads from. Only the host keeps tokens. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="ConnectionsSection"
+                    Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
           <TextBlock Text="Connections" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="The services that feed your work. Tokens are kept in this computer's secure store and are never shown again."
                      Style="{StaticResource CaptionTextBlockStyle}"

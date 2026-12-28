@@ -1,0 +1,33 @@
+namespace XtremeAgentDeck.Presentation;
+
+/// <summary>
+/// The host's Devices screen: whether paired devices may connect and from where, the pairing code, and every paired
+/// device with when it was last seen.
+/// </summary>
+public partial record DevicesModel(RemoteAccess Remote, INavigator Navigator)
+{
+    /// <summary>Everything on the screen, renewed on every change.</summary>
+    public IFeed<RemoteView> View => Feed.AsyncEnumerable(Remote.WatchAsync);
+
+    /// <summary>Lets paired devices on this computer connect.</summary>
+    public async ValueTask UseThisComputer(CancellationToken ct) => await Remote.SetAsync(true, localNetwork: false, ct);
+
+    /// <summary>Lets paired devices on the local network connect too.</summary>
+    public async ValueTask UseLocalNetwork(CancellationToken ct) => await Remote.SetAsync(true, localNetwork: true, ct);
+
+    /// <summary>Closes the door: no device can connect.</summary>
+    public async ValueTask TurnOff(CancellationToken ct) => await Remote.SetAsync(false, localNetwork: false, ct);
+
+    /// <summary>Shows a new pairing code.</summary>
+    public async ValueTask StartPairing(CancellationToken ct) => await Remote.OpenPairingAsync(ct);
+
+    /// <summary>Takes the pairing code off the screen.</summary>
+    public ValueTask StopPairing()
+    {
+        Remote.ClosePairing();
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Back to where you came from.</summary>
+    public async ValueTask GoBack(CancellationToken ct) => await Navigator.NavigateBackAsync(this, cancellation: ct);
+}

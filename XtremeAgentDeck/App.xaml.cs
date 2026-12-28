@@ -20,6 +20,12 @@ public partial class App : Application
     [SuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "Uno.Extensions APIs are used in a way that is safe for trimming in this template context.")]
     protected async override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // A second copy of the app on this machine (a companion beside its host) keeps its own data folder.
+        if (ArgumentAfter("--data-dir") is { } dataDir)
+        {
+            AppData.UseFolder(dataDir);
+        }
+
         var builder = this.CreateBuilder(args)
             // Add navigation support for toolkit controls such as TabBar and NavigationView
             .UseToolkitNavigation()
@@ -78,15 +84,23 @@ public partial class App : Application
                         : JsonFileArchiveStore.ForCurrentUser());
 
                     // The host: an engine over this desktop's agents. The board on this desktop is a companion
-                    // like any other, reading the engine through the local link.
+                    // like any other, reading the engine through the local link. A companion elsewhere reads its
+                    // host over the network, once paired.
                     services.AddSingleton(sp =>
                     {
+                        if (IsCompanionMode())
+                        {
+                            return HostRuntime.ForCompanion();
+                        }
+
                         var agents = ChooseSessionSource(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ISettingsStore>());
                         var starter = new SessionStarter(
                             new ClaudeCodeLauncher(),
                             isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
                         return HostRuntime.ForHost(agents, starter, control: null, isSample: agents is SampleSessionSource);
                     });
+                    services.AddSingleton<RemoteAccess>();
+                    services.AddSingleton<CompanionConnection>();
                     services.AddSingleton<ISessionSource>(sp => sp.GetRequiredService<HostRuntime>().Board);
                     services.AddSingleton<ISessionStarter>(sp => sp.GetRequiredService<HostRuntime>().Starter);
                     services.AddSingleton<IScopeStore>(_ => IsSampleMode()
@@ -94,7 +108,11 @@ public partial class App : Application
                         : new JsonFileScopeStore(ScopesFilePath()));
 
                     // Feed sources: every one plugs in as an IFeedSource; the hub polls each on its own schedule.
-                    if (IsSampleMode())
+                    if (IsCompanionMode())
+                    {
+                        // The feed lives on the host, with its tokens; a companion has no sources of its own yet.
+                    }
+                    else if (IsSampleMode())
                     {
                         services.AddSingleton<IFeedSource>(sp => new SampleFeedSource(sp.GetRequiredService<TimeProvider>()));
                     }
@@ -107,7 +125,7 @@ public partial class App : Application
                     services.AddSingleton<ScopeSelection>();
 
                     // Settings: one file, a section per feature. Tokens go to the operating system's secure store.
-                    services.AddSingleton<ISettingsStore>(_ => IsSampleMode()
+                    services.AddSingleton<ISettingsStore>(_ => IsSampleMode() && !IsCompanionMode()
                         ? new InMemorySettingsStore()
                         : new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath));
                     services.AddSingleton<ISecretStore>(_ => IsSampleMode() ? new InMemorySecretStore() : SecretStores.ForThisMachine());
@@ -131,10 +149,17 @@ public partial class App : Application
 #endif
                 MainWindow.SetWindowIcon();
 
+        var invite = IsCompanionMode() ? ArgumentAfter("--pair") : null;
+        var paired = !IsCompanionMode() || invite is not null || IsPairedCompanion();
         Host = await MainWindow.InitializeNavigationAsync(
             () => Task.FromResult(builder.Build()),
-            initialRoute: "Board"
+            initialRoute: paired ? "Board" : "Connect"
         );
+
+        // Open the host's door if it was left open, or connect the companion to its host.
+        var remote = Host.Services.GetRequiredService<RemoteAccess>();
+        var companion = Host.Services.GetRequiredService<CompanionConnection>();
+        _ = remote.IsAvailable ? remote.InitializeAsync(CancellationToken.None) : StartCompanionAsync(companion, invite);
     }
 
     /// <summary>
@@ -158,6 +183,41 @@ public partial class App : Application
         }
 
         return new SampleSessionSource(time);
+    }
+
+    /// <summary>Connects the companion to its host; with --pair &lt;link&gt; (an invite opened from the host's screen), pairs first.</summary>
+    private static async Task StartCompanionAsync(CompanionConnection companion, string? invite)
+    {
+        await companion.InitializeAsync(CancellationToken.None);
+        if (invite is not null)
+        {
+            await companion.PairAsync(invite, "", "", CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// True when this copy is a companion of a host elsewhere: always in a browser or on a phone, and on a desktop when
+    /// started with --companion.
+    /// </summary>
+    internal static bool IsCompanionMode() =>
+        Environment.GetCommandLineArgs().Contains("--companion", StringComparer.OrdinalIgnoreCase)
+        || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+
+    /// <summary>True when the companion has a host saved, so the board can open first.</summary>
+    private static bool IsPairedCompanion()
+    {
+        var store = OperatingSystem.IsBrowser() || OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()
+            ? null
+            : new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath);
+        return store?.LoadAsync(CompanionSettings.Section, new CompanionSettings(), CancellationToken.None).AsTask().GetAwaiter().GetResult().Host is not null;
+    }
+
+    /// <summary>The value after an argument, such as the folder after --data-dir.</summary>
+    private static string? ArgumentAfter(string name)
+    {
+        var args = Environment.GetCommandLineArgs();
+        var at = Array.FindIndex(args, a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+        return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
     }
 
     /// <summary>True when the made-up sample data was asked for, or there is no desktop to read real sessions from.</summary>
@@ -188,12 +248,16 @@ public partial class App : Application
     {
         views.Register(
             new ViewMap<BoardPage, BoardModel>(),
-            new ViewMap<SettingsPage, SettingsModel>()
+            new ViewMap<SettingsPage, SettingsModel>(),
+            new ViewMap<DevicesPage, DevicesModel>(),
+            new ViewMap<ConnectPage, ConnectModel>()
         );
 
         routes.Register(
             new RouteMap("Board", View: views.FindByViewModel<BoardModel>(), IsDefault: true),
-            new RouteMap("Settings", View: views.FindByViewModel<SettingsModel>())
+            new RouteMap("Settings", View: views.FindByViewModel<SettingsModel>()),
+            new RouteMap("Devices", View: views.FindByViewModel<DevicesModel>()),
+            new RouteMap("Connect", View: views.FindByViewModel<ConnectModel>())
         );
     }
 }

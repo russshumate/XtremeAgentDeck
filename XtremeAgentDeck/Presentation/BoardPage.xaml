@@ -279,7 +279,7 @@
                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                          TextWrapping="WrapWholeWords"
                          AutomationProperties.AutomationId="FeedEmpty" />
-              <Button Command="{Binding OpenSettings}" Content="Open Settings" AutomationProperties.AutomationId="FeedSettingsButton" />
+              <Button Command="{Binding OpenSettings}" Content="Open Settings" Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="FeedSettingsButton" />
             </StackPanel>
           </StackPanel>
         </ScrollViewer>
@@ -371,6 +371,13 @@
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    TextTrimming="CharacterEllipsis"
                    AutomationProperties.AutomationId="BoardSummary" />
+        <TextBlock Text="{Binding LinkText}"
+                   Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}"
+                   Style="{StaticResource CaptionTextBlockStyle}"
+                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                   TextTrimming="CharacterEllipsis"
+                   AutomationProperties.LiveSetting="Polite"
+                   AutomationProperties.AutomationId="LinkStatus" />
       </StackPanel>
       <TextBox x:Name="SearchBox"
                Grid.Column="1"

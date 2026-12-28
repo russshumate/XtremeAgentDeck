@@ -13,6 +13,7 @@ public sealed class HostRuntime
     private HostRuntime(IHostLink link, HostEngine? engine, bool isSample)
     {
         Link = link;
+        Deferred = link as DeferredHostLink;
         Engine = engine;
         IsSample = isSample;
         Board = new LinkedSessionSource(link);
@@ -27,6 +28,12 @@ public sealed class HostRuntime
 
     /// <summary>True when the sessions are the made-up samples.</summary>
     public bool IsSample { get; }
+
+    /// <summary>True when this app is a companion of a host elsewhere.</summary>
+    public bool IsCompanion => !IsHost;
+
+    /// <summary>On a companion, the link that is set once the device is paired.</summary>
+    public DeferredHostLink? Deferred { get; }
 
     /// <summary>The link the board reads the host through.</summary>
     public IHostLink Link { get; }
@@ -48,6 +55,9 @@ public sealed class HostRuntime
         _ = Task.Run(() => engine.RunAsync(runtime.Stopping));
         return runtime;
     }
+
+    /// <summary>A companion: its board reads a host elsewhere, once the device is paired with one.</summary>
+    public static HostRuntime ForCompanion() => new(new DeferredHostLink(), engine: null, isSample: false);
 
     /// <summary>Stops the engine and every link.</summary>
     public void Stop() => _stop.Cancel();

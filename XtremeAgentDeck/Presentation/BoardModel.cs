@@ -16,7 +16,8 @@ public partial record BoardModel(
     ScopeSelection Scopes,
     INavigator Navigator,
     FeedHub Hub,
-    HostRuntime Runtime)
+    HostRuntime Runtime,
+    CompanionConnection Companion)
 {
     /// <summary>The objects on screen, kept from one update to the next.</summary>
     private readonly BoardView _board = new();
@@ -68,10 +69,10 @@ public partial record BoardModel(
     public IFeed<bool> FeedIsEmpty => ScopedFeed.Select(f => f.Items.IsEmpty);
 
     /// <summary>What the empty feed says.</summary>
-    public IFeed<string> FeedEmptyText => ScopedFeed.Select(f => f.EmptyText);
+    public IFeed<string> FeedEmptyText => ScopedFeed.Select(f => Runtime.IsCompanion ? "The feed shows on your desktop, where its connections and tokens are." : f.EmptyText);
 
     /// <summary>How each source is doing.</summary>
-    public IFeed<string> FeedStatus => ScopedFeed.Select(f => f.StatusText);
+    public IFeed<string> FeedStatus => ScopedFeed.Select(f => Runtime.IsCompanion ? "" : f.StatusText);
 
     /// <summary>The feed's heading, with how many items it holds.</summary>
     public IFeed<string> FeedTitle => ScopedFeed.Select(f => f.Items.IsEmpty ? "Feed" : $"Feed ({f.Items.Count})");
@@ -345,6 +346,36 @@ public partial record BoardModel(
     /// <summary>Empties the search box.</summary>
     public async ValueTask ClearSearch(CancellationToken ct) =>
         await Search.UpdateAsync(_ => "", ct);
+
+    // ── The link to the host ────────────────────────────────────────────────────
+
+    /// <summary>True when this board is a companion's, reading a host elsewhere.</summary>
+    public bool IsCompanion => Runtime.IsCompanion;
+
+    /// <summary>True when this board is the host's own.</summary>
+    public bool IsHost => Runtime.IsHost;
+
+    /// <summary>On a companion: which host it reads, and whether it is connected right now.</summary>
+    public IFeed<string> LinkText => Feed.AsyncEnumerable(WatchLink);
+
+    private async IAsyncEnumerable<string> WatchLink([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, EventArgs e) => changes.Writer.TryWrite(true);
+        Companion.Changed += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Runtime.IsCompanion ? Companion.Status.Text : "";
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Companion.Changed -= OnChanged;
+        }
+    }
 
     /// <summary>Opens Settings.</summary>
     public async ValueTask OpenSettings(CancellationToken ct) =>

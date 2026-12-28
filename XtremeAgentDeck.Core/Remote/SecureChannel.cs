@@ -110,6 +110,7 @@ public sealed class SecureChannel : IAsyncDisposable
     private const byte Version = 1;
     private const byte KnownDevice = 0;
     private const byte Pairing = 1;
+    private const byte Refused = 0xFF;
     private const int KeySize = 32;
     private static readonly byte[] Protocol = Encoding.ASCII.GetBytes("agent-deck link v1");
 
@@ -150,7 +151,14 @@ public sealed class SecureChannel : IAsyncDisposable
         var mode = code is null ? KnownDevice : Pairing;
         await frames.SendAsync(Concat([Version, mode], fresh.PublicKey, device.PublicKey), ct);
 
-        var reply = await frames.ReceiveAsync(ct) ?? throw new HandshakeException("The host closed the connection: this device isn't paired with it, or the code is wrong or used up.");
+        var reply = await frames.ReceiveAsync(ct) ?? throw new IOException("The host closed the connection before answering.");
+        if (reply.Length == 1 && reply[0] == Refused)
+        {
+            throw new HandshakeException(code is null
+                ? "The host doesn't know this device: it was never paired, or it was removed."
+                : "The host isn't pairing right now: the code has expired or was used.");
+        }
+
         if (reply.Length < 1 + KeySize * 2 + 16 || reply[0] != Version)
         {
             throw new HandshakeException("The host's answer isn't one this app understands.");
@@ -198,6 +206,8 @@ public sealed class SecureChannel : IAsyncDisposable
         var code = admit(new HandshakeHello(companionKey, mode == Pairing));
         if (code is null || (mode == Pairing) != (code.Length > 0))
         {
+            // Say so, so the companion stops trying, rather than take it for a dropped connection.
+            await frames.SendAsync(new[] { Refused }, ct);
             return null;
         }
 

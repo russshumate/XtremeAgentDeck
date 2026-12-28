@@ -61,6 +61,7 @@ public sealed record DetailsData(
 [JsonDerivedType(typeof(CommandReply), "done")]
 [JsonDerivedType(typeof(ApprovalsUpdate), "approvals")]
 [JsonDerivedType(typeof(HostNotice), "notice")]
+[JsonDerivedType(typeof(Welcome), "welcome")]
 public abstract record HostMessage;
 
 /// <summary>A board update: either the whole board or the changes since a version the companion has.</summary>
@@ -85,6 +86,11 @@ public sealed record CommandReply(int RequestId, CommandResult Result) : HostMes
 /// <summary>Every decision waiting for you, most urgent first. Sent whole: the list is short.</summary>
 public sealed record ApprovalsUpdate(ImmutableList<Approval> Approvals) : HostMessage;
 
+/// <summary>The host's answer to <see cref="Introduce"/>: the connection is open.</summary>
+/// <param name="HostName">The host's name, to show on the companion.</param>
+/// <param name="DeviceId">The id the host knows this device by.</param>
+public sealed record Welcome(string HostName, string DeviceId) : HostMessage;
+
 /// <summary>Something the companion should show once: the device was revoked, the host is stopping.</summary>
 public sealed record HostNotice(string Kind, string Text) : HostMessage
 {
@@ -99,7 +105,11 @@ public sealed record HostNotice(string Kind, string Text) : HostMessage
 [JsonDerivedType(typeof(Subscribe), "watch")]
 [JsonDerivedType(typeof(DetailsRequest), "details?")]
 [JsonDerivedType(typeof(CommandRequest), "do")]
+[JsonDerivedType(typeof(Introduce), "hello")]
 public abstract record CompanionMessage;
+
+/// <summary>The first message on every connection: what the device calls itself. While pairing, the name it is paired under.</summary>
+public sealed record Introduce(string Name, string Platform) : CompanionMessage;
 
 /// <summary>Start sending the board: the changes since <paramref name="SinceVersion"/> if the host still has them, else the whole board.</summary>
 public sealed record Subscribe(long SinceVersion) : CompanionMessage;

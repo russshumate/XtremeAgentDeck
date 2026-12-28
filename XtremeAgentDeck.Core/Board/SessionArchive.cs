@@ -58,10 +58,7 @@ public sealed class JsonFileArchiveStore(string path) : IArchiveStore
     /// The store in the app's data folder for this user. The made-up sample sessions get a file
     /// of their own, so archiving them in a demo never mixes with the real archive.
     /// </summary>
-    public static JsonFileArchiveStore ForCurrentUser(string fileName = "archive.json") => new(System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create),
-        "XtremeAgentDeck",
-        fileName));
+    public static JsonFileArchiveStore ForCurrentUser(string fileName = "archive.json") => new(XtremeAgentDeck.Core.Settings.AppData.PathOf(fileName));
 
     public string Path { get; } = path;
 
