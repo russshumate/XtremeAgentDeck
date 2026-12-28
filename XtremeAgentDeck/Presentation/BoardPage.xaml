@@ -335,6 +335,14 @@
                 <TextBlock Text="Start work" Style="{StaticResource CaptionTextBlockStyle}" />
               </StackPanel>
             </Button>
+            <Button Padding="8,2"
+                    Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenActions}"
+                    CommandParameter="{Binding}"
+                    ToolTipService.ToolTip="Reply, assign, move, close, dismiss or snooze it, here"
+                    AutomationProperties.Name="Act on this"
+                    AutomationProperties.AutomationId="FeedActButton">
+              <FontIcon Glyph="&#xE712;" FontSize="12" />
+            </Button>
             <HyperlinkButton Padding="6,2"
                              NavigateUri="{Binding Link}"
                              Visibility="{Binding HasUrl, Converter={StaticResource BoolToVisibility}}"
@@ -1031,6 +1039,117 @@
       </ScrollViewer>
       <TextBlock Grid.Row="2" Text="{Binding InboxMessage}" Margin="16,8,20,16" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                  AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="InboxMessage" />
+    </Grid>
+
+    <!-- Act on a feed item where it appears. Every action goes back to the item's source; dismissing and snoozing stay here. -->
+    <Grid x:Name="ActPanel"
+          RowDefinitions="Auto,*"
+          Visibility="{Binding ActOpen, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="ActPanel">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+        <Button Command="{Binding CloseActions}"
+                ToolTipService.ToolTip="Close"
+                AutomationProperties.Name="Close"
+                AutomationProperties.AutomationId="CloseActionsButton">
+          <FontIcon Glyph="&#xE8BB;" FontSize="14" />
+        </Button>
+        <TextBlock Grid.Column="1" Text="{Binding ActingOn.Source}" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
+                   AutomationProperties.HeadingLevel="Level2" />
+      </Grid>
+      <ScrollViewer Grid.Row="1">
+        <StackPanel Spacing="14" Padding="20,4,20,24">
+          <StackPanel Spacing="4">
+            <TextBlock Text="{Binding ActingOn.Heading}" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="WrapWholeWords"
+                       AutomationProperties.AutomationId="ActHeading" />
+            <TextBlock Text="{Binding ActingOn.Byline}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{Binding ActingOn.Status}" Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.AutomationId="ActStatus" />
+          </StackPanel>
+          <TextBlock Text="{Binding ActingOn.Body}" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" MaxLines="8" TextTrimming="CharacterEllipsis"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+          <StackPanel Spacing="8" Visibility="{Binding ActActions.CanComment, Converter={StaticResource BoolToVisibility}}">
+            <TextBox Header="{Binding ActActions.CommentLabel}"
+                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80"
+                     Text="{Binding ActText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     AutomationProperties.Name="Comment or reply"
+                     AutomationProperties.AutomationId="ActTextBox" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Command="{Binding ActComment}" Style="{StaticResource AccentButtonStyle}"
+                      AutomationProperties.Name="Send"
+                      AutomationProperties.AutomationId="ActCommentButton">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <FontIcon Glyph="&#xE724;" FontSize="14" />
+                  <TextBlock Text="{Binding ActActions.CommentLabel}" />
+                </StackPanel>
+              </Button>
+              <Button Command="{Binding ActLabel}"
+                      Visibility="{Binding ActActions.CanLabel, Converter={StaticResource BoolToVisibility}}"
+                      ToolTipService.ToolTip="Add the text above as a label"
+                      AutomationProperties.AutomationId="ActLabelButton"
+                      Content="Add as a label" />
+            </StackPanel>
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Command="{Binding ActAssign}"
+                    Visibility="{Binding ActActions.CanAssign, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.AutomationId="ActAssignButton">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE77B;" FontSize="14" />
+                <TextBlock Text="Assign to me" />
+              </StackPanel>
+            </Button>
+            <Button Command="{Binding ActClose}"
+                    Visibility="{Binding ActActions.CanClose, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.AutomationId="ActCloseButton">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE73E;" FontSize="14" />
+                <TextBlock Text="Close" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+
+          <StackPanel Spacing="6" Visibility="{Binding ActActions.HasStatuses, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text="Move to" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <ItemsControl ItemsSource="{Binding ActActions.Statuses}" IsTabStop="False" AutomationProperties.AutomationId="ActStatuses">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="6" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Content="{Binding}"
+                          Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.ActSetStatus}"
+                          CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding}"
+                          AutomationProperties.AutomationId="ActStatusButton" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="Here only" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Command="{Binding DismissItem}" Content="Dismiss"
+                      ToolTipService.ToolTip="Take it out of the feed until it changes"
+                      AutomationProperties.AutomationId="DismissButton" />
+              <Button Command="{Binding SnoozeHour}" Content="Snooze 1 hour"
+                      AutomationProperties.AutomationId="SnoozeHourButton" />
+              <Button Command="{Binding SnoozeTomorrow}" Content="Until tomorrow"
+                      ToolTipService.ToolTip="Snooze it until 8:00 tomorrow"
+                      AutomationProperties.AutomationId="SnoozeTomorrowButton" />
+            </StackPanel>
+          </StackPanel>
+
+          <TextBlock Text="{Binding ActMessage}"
+                     Style="{StaticResource BodyTextBlockStyle}"
+                     TextWrapping="Wrap"
+                     AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="ActMessage" />
+        </StackPanel>
+      </ScrollViewer>
     </Grid>
 
     <!-- Report a problem with the app: it is filed as a ticket in the app's own project, and shows in the feed. -->

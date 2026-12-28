@@ -104,6 +104,9 @@ public sealed class OutlookFeedSource(OutlookConnection connection, GraphMailCli
 /// <summary>Made-up mail for screenshots and demos. The people and addresses are fictional.</summary>
 public sealed class SampleMailSource(TimeProvider time) : IFeedSource
 {
+    // The made-up items are dated from when the source was made, so they keep their times, like real ones.
+    private readonly DateTimeOffset _made = time.GetUtcNow();
+
     /// <summary>The made-up mail site the sample messages link to.</summary>
     public const string MailSite = "https://mail.example.com/message/";
 
@@ -115,7 +118,7 @@ public sealed class SampleMailSource(TimeProvider time) : IFeedSource
 
     public ValueTask<FeedFetch> FetchAsync(FeedQuery query, CancellationToken ct)
     {
-        var now = time.GetUtcNow();
+        var now = _made;
         FeedItem Mail(string id, string subject, string from, int minutesAgo, string reason, string status, string body) =>
             new($"outlook:{id}", Name, "", subject, from, now.AddMinutes(-minutesAgo), reason)
             {

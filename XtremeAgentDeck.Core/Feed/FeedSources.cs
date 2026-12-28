@@ -298,6 +298,47 @@ public sealed class FeedHub
         return result;
     }
 
+    /// <summary>What can be done to the item in its source; nothing when the source can't act.</summary>
+    public async ValueTask<FeedItemActions> ActionsForAsync(FeedItem item, CancellationToken ct)
+    {
+        if (SourceOf(item) is not IFeedActions actions)
+        {
+            return FeedItemActions.None;
+        }
+
+        try
+        {
+            return await actions.ActionsForAsync(item, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return FeedItemActions.None;
+        }
+    }
+
+    /// <summary>Does something to the item in its source, then asks the sources again soon so the feed shows it.</summary>
+    public async ValueTask<FeedActionResult> ActAsync(FeedItem item, FeedActionRequest request, CancellationToken ct)
+    {
+        if (SourceOf(item) is not IFeedActions actions)
+        {
+            return new FeedActionResult(false, $"{item.Source} items can't be changed from here.");
+        }
+
+        FeedActionResult result;
+        try
+        {
+            result = await actions.ActAsync(item, request, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            result = new FeedActionResult(false, e.Message);
+        }
+
+        Log?.Add($"{_time.GetUtcNow().ToLocalTime():HH:mm:ss} Feed {item.Source}: {request.Kind} on {(item.Key.Length > 0 ? item.Key : item.Id)}: {(result.Succeeded ? "done" : result.Message)}");
+        RefreshSoon();
+        return result;
+    }
+
     /// <summary>
     /// Files a problem reported from the app with the first source that can, then asks the sources again soon, so
     /// the new ticket shows in the feed.

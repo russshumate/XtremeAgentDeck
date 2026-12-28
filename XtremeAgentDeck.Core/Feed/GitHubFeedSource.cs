@@ -9,8 +9,68 @@ namespace XtremeAgentDeck.Core.Feed;
 /// assigned to you, the ones that mention you, the pull requests you are asked to review, and lately changed
 /// issues you are part of. An issue's repository ties it to the scope with that repository.
 /// </summary>
-public sealed partial class GitHubFeedSource(GitHubConnection connection, GitHubClient client, TimeProvider? time = null) : IFeedSource
+public sealed partial class GitHubFeedSource(GitHubConnection connection, GitHubClient client, TimeProvider? time = null) : IFeedSource, IFeedActions
 {
+    /// <summary>The repository and number of an item from this source ("github:owner/name#12").</summary>
+    public static (string Repository, int Number)? IssueOf(FeedItem item)
+    {
+        var id = item.Id.StartsWith("github:", StringComparison.Ordinal) ? item.Id["github:".Length..] : "";
+        var hash = id.LastIndexOf('#');
+        return hash > 0 && int.TryParse(id[(hash + 1)..], out var number) && GitHubSettings.RepositoryName().IsMatch(id[..hash])
+            ? (id[..hash], number)
+            : null;
+    }
+
+    /// <summary>An issue can take a comment, be assigned to you, get a label, or be closed.</summary>
+    public async ValueTask<FeedItemActions> ActionsForAsync(FeedItem item, CancellationToken ct) =>
+        IssueOf(item) is null || await connection.GetSignInAsync(ct) is null
+            ? FeedItemActions.None
+            : new FeedItemActions("Comment", CanAssign: !item.IsMine || item.Reason != AssignedToYou, CanClose: !item.IsDone, CanLabel: true, []);
+
+    public async ValueTask<FeedActionResult> ActAsync(FeedItem item, FeedActionRequest request, CancellationToken ct)
+    {
+        if (await connection.GetSignInAsync(ct) is not { } signIn)
+        {
+            return new FeedActionResult(false, "GitHub isn't connected.");
+        }
+
+        if (IssueOf(item) is not { } issue)
+        {
+            return new FeedActionResult(false, "That isn't a GitHub issue.");
+        }
+
+        var name = item.KeyText.Length > 0 ? item.KeyText : $"#{issue.Number}";
+        try
+        {
+            switch (request.Kind)
+            {
+                case FeedActionKind.Comment when !string.IsNullOrWhiteSpace(request.Text):
+                    await client.CommentAsync(signIn.Token, issue.Repository, issue.Number, request.Text.Trim(), ct);
+                    return new FeedActionResult(true, $"Commented on {name}.");
+                case FeedActionKind.AssignToMe:
+                    await client.AddAssigneesAsync(signIn.Token, issue.Repository, issue.Number, [signIn.Settings.Login], ct);
+                    return new FeedActionResult(true, $"{name} is assigned to you.");
+                case FeedActionKind.AddLabel when !string.IsNullOrWhiteSpace(request.Text):
+                    await client.AddLabelsAsync(signIn.Token, issue.Repository, issue.Number, [request.Text.Trim()], ct);
+                    return new FeedActionResult(true, $"Labelled {name} \u201C{request.Text.Trim()}\u201D.");
+                case FeedActionKind.Close:
+                    await client.UpdateAsync(signIn.Token, issue.Repository, issue.Number, "closed", null, null, ct);
+                    return new FeedActionResult(true, $"Closed {name}.");
+                default:
+                    return new FeedActionResult(false, request.Kind switch
+                    {
+                        FeedActionKind.Comment => "Write the comment first.",
+                        FeedActionKind.AddLabel => "Name the label first.",
+                        _ => "GitHub issues can't do that from here.",
+                    });
+            }
+        }
+        catch (GitHubException e)
+        {
+            return new FeedActionResult(false, $"Couldn't change {name}: {e.Message}");
+        }
+    }
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     public const string AssignedToYou = FeedReasons.AssignedToYou;
@@ -102,8 +162,17 @@ public sealed partial class GitHubFeedSource(GitHubConnection connection, GitHub
 }
 
 /// <summary>Made-up GitHub issues for screenshots and demos, in a made-up repository.</summary>
-public sealed class SampleGitHubSource(TimeProvider time) : IFeedSource
+public sealed class SampleGitHubSource(TimeProvider time) : IFeedSource, IFeedActions
 {
+    // The made-up items are dated from when the source was made, so they keep their times, like real ones.
+    private readonly DateTimeOffset _made = time.GetUtcNow();
+
+    private readonly SampleActions _actions = new(time, new FeedItemActions("Comment", true, true, true, []));
+
+    public ValueTask<FeedItemActions> ActionsForAsync(FeedItem item, CancellationToken ct) => ValueTask.FromResult(_actions.For(item));
+
+    public ValueTask<FeedActionResult> ActAsync(FeedItem item, FeedActionRequest request, CancellationToken ct) => ValueTask.FromResult(_actions.Act(item, request));
+
     public const string Repository = "example/agent-deck";
 
     /// <summary>The made-up GitHub site the sample issues link to.</summary>
@@ -117,17 +186,17 @@ public sealed class SampleGitHubSource(TimeProvider time) : IFeedSource
 
     public ValueTask<FeedFetch> FetchAsync(FeedQuery query, CancellationToken ct)
     {
-        var now = time.GetUtcNow();
+        var now = _made;
         GitHubIssue Issue(int number, string title, string author, int minutesAgo, string body, params string[] labels) =>
             new(Repository, number, title, body, "open", author, [], [.. labels], now.AddMinutes(-minutesAgo),
                 $"{Site}{Repository}/issues/{number}", false);
 
-        return ValueTask.FromResult(new FeedFetch(
+        return ValueTask.FromResult(new FeedFetch([.. _actions.Apply(
         [
             GitHubFeedSource.ToItem(Issue(57, "Dark theme: card borders are too faint", "mira-dev", 90,
                 "In the dark theme the card borders almost disappear on some screens.", "bug"), GitHubFeedSource.AssignedToYou),
             GitHubFeedSource.ToItem(Issue(61, "Docs: how to run a second copy as a companion", "jo-writes", 60 * 26,
                 "The README says how, but a short page with screenshots would help new users.", "documentation"), FeedReasons.Changed),
-        ]));
+        ])]));
     }
 }

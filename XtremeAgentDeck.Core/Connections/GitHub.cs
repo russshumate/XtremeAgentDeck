@@ -73,6 +73,18 @@ public sealed class GitHubClient(HttpClient http)
         using var _ = await SendAsync(HttpMethod.Post, $"/repos/{repository}/issues/{number}/comments", token, new { body }, ct);
     }
 
+    /// <summary>Adds assignees to an issue, keeping the ones it has.</summary>
+    public async Task AddAssigneesAsync(string token, string repository, int number, IReadOnlyList<string> assignees, CancellationToken ct)
+    {
+        using var _ = await SendAsync(HttpMethod.Post, $"/repos/{repository}/issues/{number}/assignees", token, new { assignees }, ct);
+    }
+
+    /// <summary>Adds labels to an issue, keeping the ones it has.</summary>
+    public async Task AddLabelsAsync(string token, string repository, int number, IReadOnlyList<string> labels, CancellationToken ct)
+    {
+        using var _ = await SendAsync(HttpMethod.Post, $"/repos/{repository}/issues/{number}/labels", token, new { labels }, ct);
+    }
+
     /// <summary>Changes an issue: its state ("closed"), assignees or labels; null leaves a part as it is.</summary>
     public async Task UpdateAsync(string token, string repository, int number, string? state, IReadOnlyList<string>? assignees, IReadOnlyList<string>? labels, CancellationToken ct)
     {

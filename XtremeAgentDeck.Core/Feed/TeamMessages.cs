@@ -71,8 +71,55 @@ public sealed record TeamConversation
 /// Teammates' agents as a feed: the open conversations you are in, tagged with who sent them, each saying whose
 /// turn it is. A teammate's reply puts it back on you.
 /// </summary>
-public sealed class TeamFeedSource(ISettingsStore settings) : IFeedSource
+public sealed class TeamFeedSource(ISettingsStore settings, TimeProvider? time = null) : IFeedSource, IFeedActions
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    /// <summary>A conversation can take a reply, or be closed when nothing is left to say.</summary>
+    public ValueTask<FeedItemActions> ActionsForAsync(FeedItem item, CancellationToken ct) =>
+        ValueTask.FromResult(item.Id.StartsWith("team:", StringComparison.Ordinal)
+            ? new FeedItemActions("Reply", false, CanClose: true, false, [])
+            : FeedItemActions.None);
+
+    /// <summary>Writes the reply (or the close) into the conversation's file, where the teammate's agent reads it.</summary>
+    public async ValueTask<FeedActionResult> ActAsync(FeedItem item, FeedActionRequest request, CancellationToken ct)
+    {
+        var team = await settings.LoadAsync(TeamSettings.Section, new TeamSettings(), ct);
+        var id = item.Id.StartsWith("team:", StringComparison.Ordinal) ? item.Id["team:".Length..] : "";
+        var file = Path.Combine(team.Folder, id + ".json");
+        if (!team.IsSet || id.Length == 0 || id.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || Read(file) is not { } conversation)
+        {
+            return new FeedActionResult(false, "That conversation isn't in the shared folder any more.");
+        }
+
+        switch (request.Kind)
+        {
+            case FeedActionKind.Comment when !string.IsNullOrWhiteSpace(request.Text):
+                conversation = conversation with { Messages = conversation.Messages.Add(new TeamMessage(team.Me, _time.GetUtcNow(), request.Text.Trim())) };
+                break;
+            case FeedActionKind.Close:
+                conversation = conversation with { Closed = true };
+                break;
+            default:
+                return new FeedActionResult(false, request.Kind == FeedActionKind.Comment ? "Write the reply first." : "Conversations can't do that.");
+        }
+
+        try
+        {
+            var temp = file + ".tmp";
+            await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(conversation with { Id = "" }, TeamConversation.Json), ct);
+            File.Move(temp, file, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new FeedActionResult(false, $"Couldn't write to the shared folder: {e.Message}");
+        }
+
+        return new FeedActionResult(true, request.Kind == FeedActionKind.Close
+            ? $"Closed \u201C{conversation.Subject}\u201D."
+            : $"Replied to {item.Who}. It's their turn now.");
+    }
+
     /// <summary>The link a conversation goes by, on its item and in a session started from it.</summary>
     public const string LinkPrefix = "agentdeck://team/";
 
@@ -192,8 +239,17 @@ public static class TeamReplies
 }
 
 /// <summary>Made-up conversations with teammates' agents, for screenshots and demos. The people are fictional.</summary>
-public sealed class SampleTeamSource(TimeProvider time) : IFeedSource
+public sealed class SampleTeamSource(TimeProvider time) : IFeedSource, IFeedActions
 {
+    // The made-up items are dated from when the source was made, so they keep their times, like real ones.
+    private readonly DateTimeOffset _made = time.GetUtcNow();
+
+    private readonly SampleActions _actions = new(time, new FeedItemActions("Reply", false, true, false, []));
+
+    public ValueTask<FeedItemActions> ActionsForAsync(FeedItem item, CancellationToken ct) => ValueTask.FromResult(_actions.For(item));
+
+    public ValueTask<FeedActionResult> ActAsync(FeedItem item, FeedActionRequest request, CancellationToken ct) => ValueTask.FromResult(_actions.Act(item, request));
+
     public const string Me = "You";
 
     public string Id => "team";
@@ -204,7 +260,7 @@ public sealed class SampleTeamSource(TimeProvider time) : IFeedSource
 
     public ValueTask<FeedFetch> FetchAsync(FeedQuery query, CancellationToken ct)
     {
-        var now = time.GetUtcNow();
+        var now = _made;
         TeamConversation Conversation(string id, string kind, string subject, string from, string to, params (string From, int MinutesAgo, string Text)[] messages) =>
             new()
             {
@@ -228,6 +284,6 @@ public sealed class SampleTeamSource(TimeProvider time) : IFeedSource
                 ("Lee Park", 60 * 2, "Attached it to the thread: it reconnects twice in a second.")),
         ];
 
-        return ValueTask.FromResult(new FeedFetch([.. all.Select(c => TeamFeedSource.ToItem(c, Me)).OfType<FeedItem>()]));
+        return ValueTask.FromResult(new FeedFetch([.. _actions.Apply(all.Select(c => TeamFeedSource.ToItem(c, Me)).OfType<FeedItem>()).Where(i => !i.IsDone)]));
     }
 }

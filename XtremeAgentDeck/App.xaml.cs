@@ -135,6 +135,8 @@ public partial class App : Application
                     services.AddSingleton<IPauseStore>(_ => IsSampleMode()
                         ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
                         : JsonFilePauseStore.ForCurrentUser());
+                    // Dismissed and snoozed feed items are kept by whoever shows the board, like pauses.
+                    services.AddSingleton<IFeedHiddenStore>(_ => IsSampleMode() ? new InMemoryFeedHiddenStore() : JsonFileFeedHiddenStore.ForCurrentUser());
                     services.AddSingleton<IScopeStore>(_ => IsSampleMode()
                         ? new NoScopeStore()
                         : new JsonFileScopeStore(ScopesFilePath()));

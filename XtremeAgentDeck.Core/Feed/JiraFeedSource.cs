@@ -14,8 +14,73 @@ namespace XtremeAgentDeck.Core.Feed;
 /// project to go by, only the open tickets assigned to you and the watched ones that changed. Its one write:
 /// when you start work on a ticket, it moves the ticket to In Progress.
 /// </summary>
-public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker, ITicketDirectory, IIssueFiler
+public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker, ITicketDirectory, IIssueFiler, IFeedActions
 {
+    /// <summary>A ticket can take a comment, be assigned to you, move along its workflow, or be closed.</summary>
+    public async ValueTask<FeedItemActions> ActionsForAsync(FeedItem item, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn || !TicketKey().IsMatch(item.Key))
+        {
+            return FeedItemActions.None;
+        }
+
+        try
+        {
+            var moves = await client.TransitionsAsync(signIn.Connection, signIn.Token, item.Key, ct);
+            return new FeedItemActions("Comment", CanAssign: !item.IsMine, CanClose: moves.Any(m => m.IsDone), CanLabel: false,
+                [.. moves.Select(m => m.Status).Where(s => !s.Equals(item.Status, StringComparison.OrdinalIgnoreCase)).Distinct()]);
+        }
+        catch (JiraException)
+        {
+            return new FeedItemActions("Comment", !item.IsMine, false, false, []);
+        }
+    }
+
+    public async ValueTask<FeedActionResult> ActAsync(FeedItem item, FeedActionRequest request, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn)
+        {
+            return new FeedActionResult(false, "Jira isn't connected.");
+        }
+
+        if (!TicketKey().IsMatch(item.Key))
+        {
+            return new FeedActionResult(false, $"\u201C{item.Key}\u201D isn't a Jira ticket key.");
+        }
+
+        var (connection, token) = signIn;
+        try
+        {
+            switch (request.Kind)
+            {
+                case FeedActionKind.Comment when !string.IsNullOrWhiteSpace(request.Text):
+                    await client.CommentAsync(connection, token, item.Key, request.Text.Trim(), ct);
+                    return new FeedActionResult(true, $"Commented on {item.Key}.");
+                case FeedActionKind.AssignToMe:
+                    await client.AssignAsync(connection, token, item.Key, connection.AccountId, ct);
+                    return new FeedActionResult(true, $"{item.Key} is assigned to you.");
+                case FeedActionKind.SetStatus or FeedActionKind.Close:
+                    var moves = await client.TransitionsAsync(connection, token, item.Key, ct);
+                    var move = request.Kind == FeedActionKind.Close
+                        ? moves.FirstOrDefault(m => m.IsDone)
+                        : moves.FirstOrDefault(m => m.Status.Equals(request.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (move is null)
+                    {
+                        return new FeedActionResult(false, $"{item.Key} can't move to {(request.Kind == FeedActionKind.Close ? "a finished status" : request.Text)} from where it is.");
+                    }
+
+                    await client.TransitionAsync(connection, token, item.Key, move.Id, ct);
+                    return new FeedActionResult(true, $"Moved {item.Key} to {move.Status}.");
+                default:
+                    return new FeedActionResult(false, request.Kind == FeedActionKind.Comment ? "Write the comment first." : "Jira tickets can't do that from here.");
+            }
+        }
+        catch (JiraException e)
+        {
+            return new FeedActionResult(false, $"Couldn't change {item.Key}: {e.Message}");
+        }
+    }
+
     /// <summary>
     /// Files a problem reported from the app as a Bug (or a Task, where the project has no Bug type) in the
     /// project chosen for reports, labelled so it can be found again.
@@ -574,6 +639,54 @@ public static class JiraTransitions
         post.Content = JsonContent.Create(new { transition = new { id } });
         await client.SendNoContentAsync(post, connection, ct);
         return $"Moved {key} to {name}.";
+    }
+
+    /// <summary>One way a ticket can move from where it is: the transition and the status it leads to.</summary>
+    public sealed record Move(string Id, string Status, bool IsDone);
+
+    /// <summary>The ways the ticket can move from where it is.</summary>
+    public static async Task<IReadOnlyList<Move>> TransitionsAsync(this JiraClient client, JiraConnection connection, string token, string key, CancellationToken ct)
+    {
+        using var list = JiraClient.Request(HttpMethod.Get, connection, token, $"/rest/api/3/issue/{key}/transitions");
+        using var json = await client.SendAsync(list, connection, ct);
+        return ReadMoves(json.RootElement);
+    }
+
+    /// <summary>The moves in a transitions answer.</summary>
+    public static IReadOnlyList<Move> ReadMoves(JsonElement root) =>
+        !root.TryGetProperty("transitions", out var transitions) || transitions.ValueKind != JsonValueKind.Array
+            ? []
+            : [.. transitions.EnumerateArray().Select(t =>
+            {
+                t.TryGetProperty("to", out var to);
+                to.TryGetProperty("statusCategory", out var category);
+                return new Move(JiraClient.Text(t, "id"), JiraClient.Text(to, "name"), JiraClient.Text(category, "key") == "done");
+            }).Where(m => m.Id.Length > 0 && m.Status.Length > 0)];
+
+    /// <summary>Takes a transition.</summary>
+    public static async Task TransitionAsync(this JiraClient client, JiraConnection connection, string token, string key, string transitionId, CancellationToken ct)
+    {
+        using var post = JiraClient.Request(HttpMethod.Post, connection, token, $"/rest/api/3/issue/{key}/transitions");
+        post.Content = JsonContent.Create(new { transition = new { id = transitionId } });
+        await client.SendNoContentAsync(post, connection, ct);
+    }
+
+    /// <summary>Adds a comment, as plain paragraphs.</summary>
+    public static async Task CommentAsync(this JiraClient client, JiraConnection connection, string token, string key, string text, CancellationToken ct)
+    {
+        using var post = JiraClient.Request(HttpMethod.Post, connection, token, $"/rest/api/3/issue/{key}/comment");
+        var paragraphs = text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(p => (object)new { type = "paragraph", content = new object[] { new { type = "text", text = p } } });
+        post.Content = JsonContent.Create(new { body = new { type = "doc", version = 1, content = paragraphs.ToArray() } });
+        using var _ = await client.SendAsync(post, connection, ct);
+    }
+
+    /// <summary>Assigns the ticket to an account.</summary>
+    public static async Task AssignAsync(this JiraClient client, JiraConnection connection, string token, string key, string accountId, CancellationToken ct)
+    {
+        using var put = JiraClient.Request(HttpMethod.Put, connection, token, $"/rest/api/3/issue/{key}/assignee");
+        put.Content = JsonContent.Create(new { accountId });
+        await client.SendNoContentAsync(put, connection, ct);
     }
 
     /// <summary>

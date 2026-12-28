@@ -110,6 +110,17 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 12, "everything waiting again");
         });
 
+        await Check("A feed item can be acted on where it appears: moved in its source, and dismissed here", async () =>
+        {
+            Press(Find("FeedActButton").OfType<Button>().First(b => b.DataContext is FeedItem { Key: "DECK-44" }));
+            await WaitFor(() => IsShown("ActPanel") && Find("ActStatusButton").Any(), "the actions for DECK-44");
+            Press(Find("ActStatusButton").OfType<Button>().First(b => b.DataContext is "In Progress"));
+            await WaitFor(() => Text("ActMessage").StartsWith("Moved DECK-44 to In Progress", StringComparison.Ordinal), "the ticket to move");
+            Invoke("DismissButton");
+            await WaitFor(() => !IsShown("ActPanel"), "the panel to close");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 11, "the dismissed ticket out of the Feed");
+        });
+
         await Check("The approvals inbox lists the waiting steps, most urgent first", async () =>
         {
             Expect(Text("InboxText"), "(2)");
