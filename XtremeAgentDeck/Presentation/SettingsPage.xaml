@@ -87,6 +87,35 @@
           </Border>
         </StackPanel>
 
+        <!-- Privacy: what is hidden from companions. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="PrivacySection"
+                    Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
+          <TextBlock Text="Privacy" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="Before anything leaves this desktop, keys, tokens, passwords, private keys and connection strings are replaced with a marker such as [hidden: API key]. Add your own words and patterns to hide too."
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="12">
+              <TextBox Header="Words to hide (one per line)"
+                       PlaceholderText="Customer names, internal host names"
+                       Text="{Binding HiddenWords, Mode=TwoWay}"
+                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72"
+                       AutomationProperties.Name="Words to hide"
+                       AutomationProperties.AutomationId="HiddenWordsBox" />
+              <TextBox Header="Patterns to hide (regular expressions, one per line)"
+                       PlaceholderText="CUST-\d{5}"
+                       Text="{Binding HiddenPatterns, Mode=TwoWay}"
+                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" FontFamily="Consolas"
+                       AutomationProperties.Name="Patterns to hide"
+                       AutomationProperties.AutomationId="HiddenPatternsBox" />
+              <Button Command="{Binding SavePrivacy}" Content="Save" AutomationProperties.AutomationId="SavePrivacyButton" />
+              <TextBlock Text="{Binding PrivacyMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="PrivacyMessage" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
         <!-- Connections: one row per service the app reads from. Only the host keeps tokens. -->
         <StackPanel Spacing="8" AutomationProperties.AutomationId="ConnectionsSection"
                     Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">

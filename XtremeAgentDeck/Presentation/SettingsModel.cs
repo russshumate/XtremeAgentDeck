@@ -26,8 +26,35 @@ public partial record SettingsModel(
     FeedHub Hub,
     IThemeService Theme,
     INavigator Navigator,
-    HostRuntime Runtime)
+    HostRuntime Runtime,
+    RemoteAccess Remote)
 {
+    // ── Privacy ─────────────────────────────────────────────────────────────────
+
+    /// <summary>Words to hide from companions, one per line: customer names, internal host names.</summary>
+    public IState<string> HiddenWords => State.Async(this, async ct => string.Join("\n", (await Remote.LoadMaskingAsync(ct)).WordList));
+
+    /// <summary>Patterns to hide from companions, one regular expression per line.</summary>
+    public IState<string> HiddenPatterns => State.Async(this, async ct => string.Join("\n", (await Remote.LoadMaskingAsync(ct)).PatternList));
+
+    /// <summary>How saving the privacy lists went.</summary>
+    public IState<string> PrivacyMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Saves the words and patterns to hide.</summary>
+    public async ValueTask SavePrivacy(CancellationToken ct)
+    {
+        static ImmutableList<string> Lines(string? text) =>
+            [.. (text ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
+        var words = Lines(await HiddenWords);
+        var patterns = Lines(await HiddenPatterns);
+        var bad = patterns.Where(p => !SecretMasker.IsValidPattern(p)).ToList();
+        await Remote.SaveMaskingAsync(new MaskingSettings(words, [.. patterns.Except(bad)]), ct);
+        await PrivacyMessage.UpdateAsync(_ => bad.Count == 0
+            ? $"Saved. {words.Count} words and {patterns.Count} patterns are hidden from companions, on top of keys, tokens and passwords."
+            : $"Saved, without {string.Join(", ", bad)}: not a valid pattern.", ct);
+    }
+
     // ── Devices ─────────────────────────────────────────────────────────────────
 
     /// <summary>True on the host: it pairs devices and keeps the connections' tokens.</summary>

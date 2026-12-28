@@ -31,7 +31,7 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
             new("s4", "Arrow keys move between cards", Deck, "agent/deck-17-keyboard", "Claude Code",
                 SessionStatus.Working, "Running the tests (142 of 195)", Ago(1)),
             new("s5", "Settings page with Connections", Deck, "agent/deck-21-settings", "Claude Code",
-                SessionStatus.Working, "Editing SettingsPage.xaml", Ago(3)),
+                SessionStatus.Working, "Trying the connection: JIRA_TOKEN=" + "ATA" + "TT" + "demo-not-a-real-token-0000", Ago(3)),
             new("s6", "Pair a phone with the host", Relay, "agent/deck-23-pairing", "Claude Code",
                 SessionStatus.Working, "Queued: waiting for a free slot", Ago(9)),
 

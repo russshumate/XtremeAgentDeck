@@ -228,7 +228,7 @@ public sealed class HostServer : IAsyncDisposable
 
                 case CommandRequest request:
                     var result = await _engine.ExecuteAsync(device, request.Command, connection.Token);
-                    await connection.SendAsync(new CommandReply(request.RequestId, result));
+                    await connection.SendAsync(_engine.For(device, new CommandReply(request.RequestId, result)));
                     break;
             }
         }

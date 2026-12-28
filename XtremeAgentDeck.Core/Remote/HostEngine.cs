@@ -108,6 +108,15 @@ public sealed class HostEngine
         }
     }
 
+    /// <summary>
+    /// Hides secrets in everything sent to a device other than this desktop: cards, details, approvals, notices and
+    /// command results. Masking happens here, on the host, so the relay and companions never receive the original.
+    /// </summary>
+    public SecretMasker Masker { get; set; } = SecretMasker.Default;
+
+    /// <summary>A message as one device may see it: masked for any device but this desktop.</summary>
+    public HostMessage For(DeviceRef device, HostMessage message) => device.IsLocal ? message : Masker.Mask(message);
+
     /// <summary>Raised after every change to the board, with the change.</summary>
     public event EventHandler<BoardDelta>? BoardChanged;
 
@@ -197,10 +206,10 @@ public sealed class HostEngine
 
         try
         {
-            yield return first;
+            yield return For(device, first);
             await foreach (var message in subscriber.Messages.ReadAllAsync(ct))
             {
-                yield return message;
+                yield return For(device, message);
             }
         }
         finally
@@ -221,7 +230,13 @@ public sealed class HostEngine
             _cards.TryGetValue(sessionId, out data);
         }
 
-        return data is null ? null : await _source.GetDetailsAsync(data.ToCard(), ct);
+        if (data is null)
+        {
+            return null;
+        }
+
+        var details = await _source.GetDetailsAsync(data.ToCard(), ct);
+        return device.IsLocal ? details : Masker.Mask(DetailsData.From(details)).ToDetails();
     }
 
     /// <summary>Does what a companion asks.</summary>

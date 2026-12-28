@@ -95,6 +95,7 @@ public sealed class RemoteAccess
                 return;
             }
 
+            await LoadMaskingAsync(ct);
             var keys = await LoadKeysAsync(ct);
             IDeviceStore store = _runtime.IsSample ? new InMemoryDeviceStore() : new JsonFileDeviceStore(AppData.PathOf("devices.json"));
             var devices = await DeviceRegistry.LoadAsync(store, _time, ct);
@@ -154,6 +155,28 @@ public sealed class RemoteAccess
         }
 
         _server?.Pairing.Open();
+    }
+
+    /// <summary>The words and patterns hidden from companions, on top of the built-in secret shapes.</summary>
+    public async Task<MaskingSettings> LoadMaskingAsync(CancellationToken ct)
+    {
+        var masking = await _settings.LoadAsync(MaskingSettings.Section, new MaskingSettings(), ct);
+        if (_runtime.Engine is { } engine)
+        {
+            engine.Masker = new SecretMasker(masking);
+        }
+
+        return masking;
+    }
+
+    /// <summary>Saves the words and patterns to hide, and uses them from the next message on.</summary>
+    public async Task SaveMaskingAsync(MaskingSettings masking, CancellationToken ct)
+    {
+        await _settings.SaveAsync(MaskingSettings.Section, masking, ct);
+        if (_runtime.Engine is { } engine)
+        {
+            engine.Masker = new SecretMasker(masking);
+        }
     }
 
     /// <summary>Removes a paired device and cuts it off at once.</summary>
