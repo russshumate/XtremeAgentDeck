@@ -151,6 +151,46 @@
           </Border>
         </StackPanel>
 
+        <!-- Never without you: actions that always stop for approval. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="GuardrailsSection">
+          <TextBlock Text="Never without you" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Style="{StaticResource Explain}"
+                     Text="These steps always stop and land in the approvals inbox, whatever the agent's own permissions say. With no answer in time, the step is not taken." />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="12">
+              <TextBlock Text="{Binding GuardrailsText}" TextWrapping="Wrap" AutomationProperties.AutomationId="GuardrailsText" />
+              <ItemsControl ItemsSource="{Binding GuardedActions}" AutomationProperties.AutomationId="GuardList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Padding="0,4">
+                      <StackPanel>
+                        <TextBlock Text="{Binding Name}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                          <Run Text="{Binding Commands.Count}" /><Run Text=" command patterns, " /><Run Text="{Binding Tools.Count}" /><Run Text=" tool patterns" />
+                        </TextBlock>
+                      </StackPanel>
+                      <Button Grid.Column="1" Content="{Binding StateText}"
+                              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.ToggleGuard}"
+                              CommandParameter="{Binding Name}"
+                              ToolTipService.ToolTip="Turn this on or off"
+                              AutomationProperties.AutomationId="ToggleGuardButton" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Grid ColumnDefinitions="*,2*,Auto" ColumnSpacing="8">
+                <TextBox Header="Action" Text="{Binding GuardName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.AutomationId="GuardNameBox" />
+                <TextBox Grid.Column="1" Header="Also stop at commands like (a regular expression)" Text="{Binding GuardPattern, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.AutomationId="GuardPatternBox" />
+                <Button Grid.Column="2" VerticalAlignment="Bottom" Command="{Binding AddGuardPattern}" Content="Add" AutomationProperties.AutomationId="AddGuardButton" />
+              </Grid>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding ToggleEverySession}" Content="{Binding EverySessionText}" AutomationProperties.AutomationId="EverySessionButton" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
         <!-- What the autopilot did lately. -->
         <StackPanel Spacing="8" AutomationProperties.AutomationId="RecentSection">
           <TextBlock Text="What it did" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />

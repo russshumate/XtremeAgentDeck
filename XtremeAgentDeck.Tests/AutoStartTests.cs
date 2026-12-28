@@ -194,7 +194,7 @@ public class AutoStartTests
     }
 
     [Test]
-    public async Task A_sample_unattended_session_starts_and_finishes_ready_to_ship()
+    public async Task A_sample_unattended_session_starts_stops_at_its_push_and_finishes_ready_to_ship()
     {
         var samples = new SampleSessionSource(TimeProvider.System);
         var starter = new SampleSessionStarter(samples, TimeProvider.System) { WorksFor = TimeSpan.FromMilliseconds(20) };
@@ -207,11 +207,16 @@ public class AutoStartTests
         card.Title.Should().Be("Show delivery dates");
         card.SourceText.Should().Be("DECK-61");
         var deadline = DateTime.UtcNow.AddSeconds(5);
-        while ((await samples.GetSessionsAsync(CancellationToken.None)).Single(c => c.Id == "started-1").Report == WorkReport.None && DateTime.UtcNow < deadline)
+        while ((await samples.GetSessionsAsync(CancellationToken.None)).Single(c => c.Id == "started-1").Wait == WaitKind.None && DateTime.UtcNow < deadline)
         {
             await Task.Delay(20);
         }
 
+        // It made its change and stops at its push, a step it never takes without you; deciding it ends with a report.
+        var waiting = (await samples.GetSessionsAsync(CancellationToken.None)).Single(c => c.Id == "started-1");
+        waiting.Wait.Should().Be(WaitKind.Permission);
+        waiting.Detail.Should().StartWith("Permission: Bash · git push");
+        starter.Finish("started-1");
         (await samples.GetSessionsAsync(CancellationToken.None)).Single(c => c.Id == "started-1").Report.Should().Be(WorkReport.ReadyToShip);
     }
 

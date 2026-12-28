@@ -37,6 +37,9 @@ public sealed record AutopilotState
 
     public int HeavyWaiting { get; init; }
 
+    /// <summary>The actions an agent never takes without you.</summary>
+    public GuardrailSettings Guardrails { get; init; } = new();
+
     /// <summary>What the agents cost today, estimated at API prices.</summary>
     public decimal SpentToday { get; init; }
 
@@ -85,6 +88,7 @@ public sealed record AutopilotEvent(DateTimeOffset At, string Kind, string Key, 
     public const string Finished = "finished";
     public const string Queued = "queued";
     public const string Paused = "paused";
+    public const string Guarded = "guarded";
 
     /// <summary>The time, for the log: "14:05".</summary>
     public string AtText => At.ToLocalTime().ToString("HH:mm");
@@ -152,6 +156,7 @@ public sealed class Autopilot : IHostAutomation
     private readonly SemaphoreSlim _acting = new(1, 1);
     private TriggerSettings _triggers = new();
     private LimitSettings _limits = new();
+    private GuardrailSettings _guardrails = new();
     private AutopilotMemory _memory = new();
 
     // Reports already logged, by session, so each is logged once.
@@ -195,6 +200,72 @@ public sealed class Autopilot : IHostAutomation
     {
         _engine.Republish();
         Announce();
+    }
+
+    /// <summary>The actions an agent never takes without you, now.</summary>
+    public GuardrailSettings Guardrails
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _guardrails;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The action a tool call is, when it is one the agent never takes without you and the session is unattended (a
+    /// trigger started it, or Away mode is on, or the guardrails cover every session); null otherwise. Each stop is
+    /// logged, for the digest.
+    /// </summary>
+    public string? GuardFor(string tool, string command, string folder, string sessionTitle = "")
+    {
+        var guardrails = Guardrails;
+        if (guardrails.Check(tool, command) is not { } action)
+        {
+            return null;
+        }
+
+        var work = WorkIn(folder);
+        if (!(guardrails.EverySession || _engine.Agents.IsAway || work is not null))
+        {
+            return null;
+        }
+
+        var line = command.ReplaceLineEndings(" ").Trim();
+        line = line.Length > 120 ? line[..117] + "…" : line.Length > 0 ? line : tool;
+        lock (_gate)
+        {
+            // Asked about again (the same step, read again): logged once.
+            if (!_guardLogged.Add($"{SameFolder(work?.Folder ?? folder)}|{line}"))
+            {
+                return action.Name;
+            }
+        }
+
+        _ = RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Guarded, work?.Key ?? "", work?.Title ?? sessionTitle,
+            $"Stopped for your approval: {action.Name.ToLowerInvariant()} ({line})."), CancellationToken.None).AsTask();
+        return action.Name;
+    }
+
+    private readonly HashSet<string> _guardLogged = new(StringComparer.Ordinal);
+
+    /// <summary>For the deck's hooks: the action a Claude Code tool call is, when it needs you.</summary>
+    public string? GuardFor(HookCall call) =>
+        GuardFor(call.ToolName ?? "", call.Command.Length > 0 ? call.Command : call.Request, call.Cwd,
+            _engine.Cards.FirstOrDefault(c => c.Id == call.SessionId)?.Title ?? "");
+
+    /// <summary>The work the autopilot started in a folder, or in one of its subfolders.</summary>
+    private StartedWork? WorkIn(string folder)
+    {
+        if (folder.Length == 0)
+        {
+            return null;
+        }
+
+        var f = SameFolder(folder);
+        return Memory.Started.LastOrDefault(w => w.Folder.Length > 0 && (f == SameFolder(w.Folder) || f.StartsWith(SameFolder(w.Folder) + "/", StringComparison.Ordinal)));
     }
 
     /// <summary>The limits now.</summary>
@@ -252,11 +323,13 @@ public sealed class Autopilot : IHostAutomation
     {
         var triggers = await _settings.LoadAsync(TriggerSettings.Section, new TriggerSettings(), ct);
         var limits = (await _settings.LoadAsync(LimitSettings.Section, new LimitSettings(), ct)).Checked();
+        var guardrails = await _settings.LoadAsync(GuardrailSettings.Section, new GuardrailSettings(), ct);
         var memory = await _memoryStore.LoadAsync(AutopilotMemory.Section, new AutopilotMemory(), ct);
         lock (_gate)
         {
             _triggers = triggers;
             _limits = limits;
+            _guardrails = guardrails;
             _memory = memory;
         }
 
@@ -514,12 +587,13 @@ public sealed class Autopilot : IHostAutomation
     /// </summary>
     public int RunningCount()
     {
+        // The engine's lock is never taken while this one is held: the engine calls in here under its own.
         var running = _engine.Running();
-        var folders = running.Select(c => SameFolder(c.Folder)).ToHashSet();
+        var onBoard = _engine.Cards.Where(c => c.Folder.Length > 0).Select(c => SameFolder(c.Folder)).ToHashSet();
         var cutoff = Time.GetUtcNow() - LaunchGrace;
         lock (_gate)
         {
-            _launching.RemoveAll(l => l.At < cutoff || folders.Contains(SameFolder(l.Id)) || _engine.Cards.Any(c => c.Folder.Length > 0 && SameFolder(c.Folder) == SameFolder(l.Id)));
+            _launching.RemoveAll(l => l.At < cutoff || onBoard.Contains(SameFolder(l.Id)));
             return running.Count + _launching.Count;
         }
     }
@@ -736,6 +810,7 @@ public sealed class Autopilot : IHostAutomation
                 Sources = SourceNames,
                 Recent = [.. _memory.Journal.TakeLast(30).Reverse()],
                 Limits = _limits,
+                Guardrails = _guardrails,
                 Running = running,
                 Queue = _memory.Queue,
                 HeavyRunning = heavy.Running.Count,
@@ -754,8 +829,28 @@ public sealed class Autopilot : IHostAutomation
         SaveTriggersCommand save => await SaveTriggersAsync(save.Triggers, ct),
         GoAheadCommand go => await GoAheadAsync(go.Session, ct),
         SaveLimitsCommand limits => await SaveLimitsAsync(limits.Limits, ct),
+        SaveGuardrailsCommand guardrails => await SaveGuardrailsAsync(guardrails.Guardrails, ct),
         _ => CommandResult.Failed("The host doesn't know that command."),
     };
+
+    private async ValueTask<CommandResult> SaveGuardrailsAsync(GuardrailSettings wanted, CancellationToken ct)
+    {
+        if (wanted.Actions.SelectMany(a => a.Commands.Concat(a.Tools)).FirstOrDefault(p => !GuardrailSettings.IsValidPattern(p)) is { } bad)
+        {
+            return CommandResult.Failed($"\u201C{bad}\u201D isn't a pattern the deck can use.");
+        }
+
+        lock (_gate)
+        {
+            _guardrails = wanted;
+        }
+
+        await _settings.SaveAsync(GuardrailSettings.Section, wanted, ct);
+        Announce();
+        return CommandResult.Ok(wanted.NamesText is { Length: > 0 } names
+            ? $"Saved: {names} always stop for your approval{(wanted.EverySession ? " in every session" : " in unattended sessions")}."
+            : "Saved: nothing stops for your approval. Unattended agents may push, deploy, send email and delete data.");
+    }
 
     private async ValueTask<CommandResult> SaveLimitsAsync(LimitSettings wanted, CancellationToken ct)
     {

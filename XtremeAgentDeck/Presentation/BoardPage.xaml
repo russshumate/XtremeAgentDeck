@@ -1131,6 +1131,13 @@
                         <TextBlock Text="Urgent" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
                       </Border>
                     </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="5"
+                                Visibility="{Binding IsGuarded, Converter={StaticResource BoolToVisibility}}"
+                                AutomationProperties.AutomationId="ApprovalGuard">
+                      <FontIcon Glyph="&#xE72E;" FontSize="11" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                      <TextBlock Text="{Binding GuardText}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                                 Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                    </StackPanel>
                     <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Headline}" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                     <TextBlock Text="{Binding Context}" Style="{StaticResource CaptionTextBlockStyle}"

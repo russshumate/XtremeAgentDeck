@@ -190,6 +190,7 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(SaveTriggersCommand), "save-triggers")]
 [JsonDerivedType(typeof(GoAheadCommand), "go-ahead")]
 [JsonDerivedType(typeof(SaveLimitsCommand), "save-limits")]
+[JsonDerivedType(typeof(SaveGuardrailsCommand), "save-guardrails")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -282,6 +283,12 @@ public sealed record SaveLimitsCommand(Automation.LimitSettings Limits) : Automa
     public override string Summary => "Saved the limits";
 }
 
+/// <summary>Saves the actions an agent never takes without you.</summary>
+public sealed record SaveGuardrailsCommand(Automation.GuardrailSettings Guardrails) : AutomationCommand
+{
+    public override string Summary => "Saved the guardrails";
+}
+
 /// <summary>How a command went, in one line for the person who sent it.</summary>
 public sealed record CommandResult(bool Succeeded, string Message)
 {
@@ -321,6 +328,15 @@ public sealed record Approval(
     DateTimeOffset AskedAt,
     Urgency Urgency)
 {
+    /// <summary>The action it is, when it is one an agent never takes without you ("Push"); blank for a plain prompt.</summary>
+    public string Guard { get; init; } = "";
+
+    /// <summary>True when it is an action an agent never takes without you.</summary>
+    public bool IsGuarded => Guard.Length > 0;
+
+    /// <summary>"Never without you: push", for the inbox.</summary>
+    public string GuardText => IsGuarded ? $"Never without you: {Guard.ToLowerInvariant()}" : "";
+
     /// <summary>"Bash: dotnet test", for the line under the session's title.</summary>
     public string Headline => Request.Length > 0 ? $"{Tool}: {Request}" : Tool;
 

@@ -104,8 +104,9 @@ public partial class App : Application
                         var agents = ChooseSessionSource(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ISettingsStore>());
                         var time = sp.GetRequiredService<TimeProvider>();
                         // The sample host starts make-believe sessions: nothing touches a repository in a demo.
-                        ISessionStarter starter = agents is SampleSessionSource sampleAgents
-                            ? new SampleSessionStarter(sampleAgents, time)
+                        var sampleStarter = agents is SampleSessionSource sampleAgents ? new SampleSessionStarter(sampleAgents, time) : null;
+                        ISessionStarter starter = sampleStarter is not null
+                            ? sampleStarter
                             : new SessionStarter(
                                 new ClaudeCodeLauncher(),
                                 isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
@@ -149,6 +150,18 @@ public partial class App : Application
                                 .FirstOrDefault(scope => scope.Repositories.Count == 1 && new FeedQuery(scope).Includes(item))?.Repositories[0],
                         };
                         runtime.Autopilot = autopilot;
+                        // Actions an agent never takes without you stop for approval in unattended sessions.
+                        switch (control)
+                        {
+                            case ClaudeCodeControl claude:
+                                claude.Broker.Guard = autopilot.GuardFor;
+                                break;
+                            case SampleAgentControl sample:
+                                sample.Guard = (card, tool, request) => autopilot.GuardFor(tool, request, card.Folder, card.Title);
+                                sample.Starter = sampleStarter;
+                                break;
+                        }
+
                         _ = StartAutopilotAsync(autopilot, hub, agents is SampleSessionSource, runtime.Stopping);
                         OpenLocalDoor(runtime.Engine!);
                         return runtime;

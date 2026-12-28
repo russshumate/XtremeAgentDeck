@@ -16,6 +16,33 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
 
     public bool IsAway => _away;
 
+    /// <summary>Says whether a step is one an agent never takes without you ("Push"), for a session; null when it isn't.</summary>
+    public Func<SessionCard, string, string, string?>? Guard { get; set; }
+
+    /// <summary>The starter whose sessions finish once their push is decided.</summary>
+    public Sessions.SampleSessionStarter? Starter
+    {
+        get => _starter;
+        set
+        {
+            if (_starter is not null)
+            {
+                _starter.Changed -= OnStarterChanged;
+            }
+
+            _starter = value;
+            if (_starter is not null)
+            {
+                _starter.Changed += OnStarterChanged;
+            }
+        }
+    }
+
+    private Sessions.SampleSessionStarter? _starter;
+
+    // A sample agent asked for something: the inbox has a new decision.
+    private void OnStarterChanged(object? sender, EventArgs e) => StatusChanged?.Invoke(this, EventArgs.Empty);
+
     public bool CanAnswer => true;
 
     public event EventHandler? StatusChanged;
@@ -34,8 +61,9 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
             .Select(c =>
             {
                 var (tool, request) = Split(c.Detail);
+                var guard = Guard?.Invoke(c, tool, request) ?? "";
                 return new Approval($"sample-{c.Id}", c.Id, c.Project, c.Title, tool, request,
-                    "The change is ready; the agent wants to run this next.", c.LastActivity, Urgency.Normal);
+                    "The change is ready; the agent wants to run this next.", c.LastActivity, guard.Length > 0 ? Urgency.High : Urgency.Normal) { Guard = guard };
             })];
 
     public ValueTask<CommandResult> DecideAsync(string approvalId, bool allow, string? message, CancellationToken ct)
@@ -46,6 +74,14 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
         }
 
         samples.Say(approval.SessionId, MessageRole.You, allow ? $"Approved: {approval.Headline}" : $"Denied: {approval.Headline}{(string.IsNullOrWhiteSpace(message) ? "" : $" ({message})")}");
+        if (Starter is { } starter && Sessions.SampleSessionStarter.IsStarted(approval.SessionId))
+        {
+            // A session a trigger started: it finishes once its push is decided.
+            starter.Finish(approval.SessionId, pushed: allow);
+            StatusChanged?.Invoke(this, EventArgs.Empty);
+            return Ok(allow ? "Approved: the agent goes ahead." : "Denied: the agent was told no.");
+        }
+
         samples.Change(approval.SessionId, card => allow
             ? card with { Status = SessionStatus.Working, Wait = WaitKind.None, Detail = $"Running {approval.Request}", LastActivity = time.GetUtcNow() }
             : card with { Wait = WaitKind.TurnEnded, Detail = $"You said no to {approval.Headline}", LastActivity = time.GetUtcNow() });

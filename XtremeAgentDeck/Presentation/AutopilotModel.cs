@@ -107,6 +107,48 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
         await Send(new SaveLimitsCommand(Latest.Limits with { MaxAgents = agents, MaxHeavyJobs = heavy, DailySpendLimit = spend }), ct);
     }
 
+    // ── Never without you ───────────────────────────────────────────────────────
+
+    /// <summary>The actions an agent never takes without you, each with its patterns.</summary>
+    public IListFeed<GuardedAction> GuardedActions => StateNow.Select(s => (IImmutableList<GuardedAction>)s.Guardrails.Actions).AsListFeed();
+
+    /// <summary>Where they apply, in a line.</summary>
+    public IFeed<string> GuardrailsText => StateNow.Select(s => s.Guardrails.NamesText is { Length: > 0 } names
+        ? $"{names} always stop for your approval {(s.Guardrails.EverySession ? "in every session" : "in unattended sessions: those a trigger started, and every session while Away mode is on")}."
+        : "Nothing stops for your approval: unattended agents may push, deploy, send email and delete data.");
+
+    /// <summary>The switch's words.</summary>
+    public IFeed<string> EverySessionText => StateNow.Select(s => s.Guardrails.EverySession ? "Only in unattended sessions" : "In every session");
+
+    /// <summary>Turns one action on or off.</summary>
+    public async ValueTask ToggleGuard(string name, CancellationToken ct) =>
+        await Send(new SaveGuardrailsCommand(Latest.Guardrails.Toggle(name)), ct);
+
+    /// <summary>Applies the guardrails to every session, or only unattended ones.</summary>
+    public async ValueTask ToggleEverySession(CancellationToken ct) =>
+        await Send(new SaveGuardrailsCommand(Latest.Guardrails with { EverySession = !Latest.Guardrails.EverySession }), ct);
+
+    /// <summary>The name of the action a new pattern belongs to.</summary>
+    public IState<string> GuardName => State<string>.Value(this, () => "Deploy");
+
+    /// <summary>A new command pattern (a regular expression).</summary>
+    public IState<string> GuardPattern => State<string>.Value(this, () => "");
+
+    /// <summary>Adds a command pattern to an action, or a new action.</summary>
+    public async ValueTask AddGuardPattern(CancellationToken ct)
+    {
+        var name = (await GuardName ?? "").Trim();
+        var pattern = (await GuardPattern ?? "").Trim();
+        if (name.Length == 0 || pattern.Length == 0)
+        {
+            await Message.UpdateAsync(_ => "Name the action, and write the command pattern to stop at.", ct);
+            return;
+        }
+
+        await Send(new SaveGuardrailsCommand(Latest.Guardrails.WithCommand(name, pattern)), ct);
+        await GuardPattern.UpdateAsync(_ => "", ct);
+    }
+
     // ── Triggers ────────────────────────────────────────────────────────────────
 
     /// <summary>Whether triggers run, in a line.</summary>

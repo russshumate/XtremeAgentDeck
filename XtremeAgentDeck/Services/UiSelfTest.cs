@@ -194,6 +194,19 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("AutopilotBackButton");
             await WaitFor(() => VisibleCards().Count == 13, "the new card on the board");
             await WaitFor(() => Find("CardTrigger").Any(e => e.DataContext is CardView { Trigger: "Started on its own from DECK-61" }), "the card to say how it started");
+            // It stops at its push, a step it never takes without you: the inbox has it first, marked.
+            Invoke("InboxButton");
+            await WaitFor(() => IsShown("InboxPanel") && One<ItemsControl>("ApprovalList").Items.Count == 3, "the push in the inbox");
+            var push = (Approval)One<ItemsControl>("ApprovalList").Items[0];
+            Same(push.Guard, "Push", "guard on the first approval");
+            Expect(Text("InboxText"), "(3)");
+            await WaitFor(() => Find("ApprovalGuard").Any(), "the guard on the approval");
+            Button ApprovePush() => Find("ApproveButton").OfType<Button>().First(b => b.CommandParameter is string id && id == push.Id);
+            await WaitFor(() => ApprovePush() is { Command: { } approve } button && approve.CanExecute(button.CommandParameter), "Approve to be ready");
+            Press(ApprovePush());
+            await WaitFor(() => One<ItemsControl>("ApprovalList").Items.Count == 2, "the push to be approved");
+            Invoke("CloseInboxButton");
+            await WaitFor(() => !IsShown("InboxPanel"), "the inbox to close");
             await WaitFor(() => Find("CardReport").Any(e => e.DataContext is CardView { ReportText: "Ready to ship" }), "its report");
         });
 
@@ -243,11 +256,13 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
 
-        await Check("Cards show what their session cost, and Autopilot shows today's spend against the limit", async () =>
+        await Check("Cards show what their session cost; Autopilot shows today's spend and what never happens without you", async () =>
         {
             await WaitFor(() => Find("CardAgent").Any(e => e is TextBlock { Text: "$0.62 · Claude Code" }), "the cost on a card");
             Invoke("AutopilotButton");
             await WaitFor(() => Text("SpendText").StartsWith("Today: $", StringComparison.Ordinal) && Text("SpendText").Contains("of $25.00", StringComparison.Ordinal), "today's spend against the limit");
+            await WaitFor(() => Text("GuardrailsText").StartsWith("Push, Deploy, Send email, Delete data always stop for your approval in unattended sessions", StringComparison.Ordinal)
+                && One<ItemsControl>("GuardList").Items.Count == 4, "the four actions that never happen without you");
             Invoke("AutopilotBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
