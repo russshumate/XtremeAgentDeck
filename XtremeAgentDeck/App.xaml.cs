@@ -115,7 +115,7 @@ public partial class App : Application
                         return HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource);
                     });
                     services.AddSingleton<RemoteAccess>();
-                    services.AddSingleton<NotificationCenter>();
+                    services.AddSingleton<DeckNotifications>();
                     services.AddSingleton<CompanionConnection>();
                     services.AddSingleton<ISessionSource>(sp => sp.GetRequiredService<HostRuntime>().Board);
                     services.AddSingleton<ISessionStarter>(sp => sp.GetRequiredService<HostRuntime>().Starter);

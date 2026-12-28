@@ -19,7 +19,7 @@ public partial record BoardModel(
     FeedHub Hub,
     HostRuntime Runtime,
     CompanionConnection Companion,
-    NotificationCenter Notices)
+    DeckNotifications Notices)
 {
     /// <summary>The objects on screen, kept from one update to the next.</summary>
     private readonly BoardView _board = new();

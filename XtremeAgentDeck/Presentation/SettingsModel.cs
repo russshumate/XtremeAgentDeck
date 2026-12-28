@@ -28,7 +28,7 @@ public partial record SettingsModel(
     INavigator Navigator,
     HostRuntime Runtime,
     RemoteAccess Remote,
-    NotificationCenter Notices)
+    DeckNotifications Notices)
 {
     // ── Notifications ───────────────────────────────────────────────────────────
 

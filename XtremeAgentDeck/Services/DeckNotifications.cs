@@ -4,13 +4,13 @@ namespace XtremeAgentDeck.Services;
 /// The notifications this device shows: it follows the host's board and approvals, and keeps what is on screen. On a
 /// companion and on the host alike, every text is masked.
 /// </summary>
-public sealed class NotificationCenter
+public sealed class DeckNotifications
 {
     private readonly HostRuntime _runtime;
     private readonly ISettingsStore _settings;
     private readonly NotificationPlanner _planner;
 
-    public NotificationCenter(HostRuntime runtime, ISettingsStore settings, TimeProvider time)
+    public DeckNotifications(HostRuntime runtime, ISettingsStore settings, TimeProvider time)
     {
         _runtime = runtime;
         _settings = settings;
