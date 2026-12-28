@@ -226,6 +226,9 @@ public sealed class HostServer : IAsyncDisposable
                             await connection.SendAsync(update);
                         }
                     }, connection.Token);
+
+                    // A pump that fails closes the connection, so the companion reconnects rather than wait forever.
+                    _ = pump.ContinueWith(_ => connection.CloseAsync(), TaskContinuationOptions.OnlyOnFaulted);
                     break;
 
                 case DetailsRequest request:

@@ -77,6 +77,14 @@ public sealed class HostEngine
     private ImmutableList<string> _order = [];
     private long _version;
 
+    // For catching a companion up: the version each card last changed at, and the cards removed lately.
+    private readonly Dictionary<string, long> _changedAt = new(StringComparer.Ordinal);
+    private readonly List<(string Id, long Version)> _removed = [];
+    private long _forgottenBefore = 1;
+
+    /// <summary>How many removed cards the host remembers, to send a reconnecting companion only what it missed.</summary>
+    public int RemovedKept { get; init; } = 2000;
+
     public HostEngine(ISessionSource source, ISessionStarter starter, IAgentControl? agents = null, IAuditLog? audit = null, TimeProvider? time = null)
     {
         _source = source;
@@ -197,12 +205,31 @@ public sealed class HostEngine
             _version++;
             _cards = next.ToImmutable();
             _order = newOrder;
+            foreach (var card in delta.Changed)
+            {
+                _changedAt[card.Id] = _version;
+            }
+
+            foreach (var id in removed)
+            {
+                _changedAt.Remove(id);
+                _removed.Add((id, _version));
+            }
+
+            if (_removed.Count > RemovedKept)
+            {
+                // Forget the oldest removals; a companion older than that gets the whole board.
+                var drop = _removed.Count - RemovedKept;
+                _forgottenBefore = _removed[drop - 1].Version + 1;
+                _removed.RemoveRange(0, drop);
+            }
+
             subscribers = [.. _subscribers];
         }
 
         foreach (var subscriber in subscribers)
         {
-            subscriber.Send(delta);
+            subscriber.BoardChanged();
         }
 
         BoardChanged?.Invoke(this, delta);
@@ -218,23 +245,69 @@ public sealed class HostEngine
         }
     }
 
-    /// <summary>The board for one companion: the whole board now, then every change, until cancelled.</summary>
+    /// <summary>
+    /// What a companion holding <paramref name="sinceVersion"/> needs to be up to date: nothing when it is; the
+    /// changes since then in one delta when the host still knows them; else the whole board.
+    /// </summary>
+    public BoardUpdate? ChangesSince(long sinceVersion)
+    {
+        lock (_gate)
+        {
+            if (sinceVersion == _version && sinceVersion > 0)
+            {
+                return null;
+            }
+
+            if (sinceVersion <= 0 || sinceVersion > _version || sinceVersion < _forgottenBefore - 1)
+            {
+                return Snapshot();
+            }
+
+            var changed = _order.Where(id => _changedAt.TryGetValue(id, out var at) && at > sinceVersion).Select(id => _cards[id]).ToImmutableList();
+            var removed = _removed.Where(r => r.Version > sinceVersion && !_cards.ContainsKey(r.Id)).Select(r => r.Id).Distinct().ToImmutableList();
+            return new BoardDelta(sinceVersion, _version, changed, removed);
+        }
+    }
+
+    /// <summary>
+    /// The board for one companion, until cancelled: first what it is missing since <paramref name="sinceVersion"/>
+    /// (the whole board when it has none), then each change. A companion that falls behind on a slow link gets the
+    /// changes it missed folded into one delta when it is ready, never a queue of stale ones.
+    /// </summary>
     public async IAsyncEnumerable<HostMessage> WatchAsync(DeviceRef device, long sinceVersion, [EnumeratorCancellation] CancellationToken ct)
     {
         var subscriber = new Subscriber(device);
-        BoardSnapshot first;
         lock (_gate)
         {
-            first = Snapshot();
             _subscribers.Add(subscriber);
         }
 
         try
         {
-            yield return For(device, first);
-            await foreach (var message in subscriber.Messages.ReadAllAsync(ct))
+            var sent = sinceVersion;
+            var first = true;
+            while (!ct.IsCancellationRequested)
             {
-                yield return For(device, message);
+                if (first || subscriber.TakeBoardChange())
+                {
+                    if ((first && sent == 0 ? Snapshot() : ChangesSince(sent)) is { } update)
+                    {
+                        sent = update.Version;
+                        yield return For(device, update);
+                    }
+
+                    first = false;
+                }
+
+                while (subscriber.TryTakeMessage(out var message))
+                {
+                    yield return For(device, message);
+                }
+
+                if (!subscriber.HasWork)
+                {
+                    await subscriber.WaitAsync(ct);
+                }
             }
         }
         finally
@@ -350,12 +423,31 @@ public sealed class HostEngine
 
     private sealed class Subscriber(DeviceRef device)
     {
-        private readonly Channel<HostMessage> _messages = Channel.CreateUnbounded<HostMessage>(new UnboundedChannelOptions { SingleReader = true });
+        private readonly System.Collections.Concurrent.ConcurrentQueue<HostMessage> _messages = new();
+        private readonly SemaphoreSlim _wake = new(0);
+        private int _boardChanged;
 
         public DeviceRef Device { get; } = device;
 
-        public ChannelReader<HostMessage> Messages => _messages.Reader;
+        public bool HasWork => Volatile.Read(ref _boardChanged) == 1 || !_messages.IsEmpty;
 
-        public void Send(HostMessage message) => _messages.Writer.TryWrite(message);
+        /// <summary>Notes that the board changed. However many changes come before the companion is ready, it is one note.</summary>
+        public void BoardChanged()
+        {
+            Interlocked.Exchange(ref _boardChanged, 1);
+            _wake.Release();
+        }
+
+        public bool TakeBoardChange() => Interlocked.Exchange(ref _boardChanged, 0) == 1;
+
+        public void Send(HostMessage message)
+        {
+            _messages.Enqueue(message);
+            _wake.Release();
+        }
+
+        public bool TryTakeMessage(out HostMessage message) => _messages.TryDequeue(out message!);
+
+        public Task WaitAsync(CancellationToken ct) => _wake.WaitAsync(ct);
     }
 }

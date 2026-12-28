@@ -91,7 +91,10 @@ public sealed class WebSocketFrameChannel(WebSocket socket, int maxFrame = WebSo
         var socket = new ClientWebSocket();
         if (!OperatingSystem.IsBrowser())
         {
-            socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
+            // Ping every 15 s and give up after 20 s without an answer, so a dead link (a laptop lid closed,
+            // a phone off the Wi-Fi) is noticed and reconnected instead of waiting on a connection that is gone.
+            socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+            socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(20);
         }
 
         try
@@ -277,7 +280,7 @@ public sealed class WebSocketListener : IAsyncDisposable
 
         var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + WebSocketGuid)));
         await WriteAsync(stream, $"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n", ct);
-        var socket = WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) });
+        var socket = WebSocket.CreateFromStream(stream, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(15), KeepAliveTimeout = TimeSpan.FromSeconds(20) });
         return (socket, start[1].Split('?')[0]);
     }
 
