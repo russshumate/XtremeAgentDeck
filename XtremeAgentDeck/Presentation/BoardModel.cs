@@ -755,6 +755,43 @@ public partial record BoardModel(
     /// <summary>Not now: the agents keep running.</summary>
     public async ValueTask CancelStopAll(CancellationToken ct) => await ConfirmingStopAll.UpdateAsync(_ => false, ct);
 
+    /// <summary>Where the host's autopilot stands, as last heard.</summary>
+    private IFeed<AutopilotState> AutopilotNow => Feed.AsyncEnumerable(WatchAutopilot);
+
+    private async IAsyncEnumerable<AutopilotState> WatchAutopilot([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, AutopilotState e) => changes.Writer.TryWrite(true);
+        Runtime.Board.AutopilotChanged += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Runtime.Board.Autopilot ?? new AutopilotState();
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Runtime.Board.AutopilotChanged -= OnChanged;
+        }
+    }
+
+    /// <summary>True while the kill switch holds triggers: the board says so, with Resume.</summary>
+    public IFeed<bool> TriggersPaused => AutopilotNow.Select(a => a.Triggers.IsPaused);
+
+    /// <summary>What holds triggers, in a line.</summary>
+    public IFeed<string> TriggersPausedText => AutopilotNow.Select(a => a.Triggers.IsPaused
+        ? $"Triggers are paused by {a.Triggers.PausedBy}{(a.Queue.IsEmpty ? "" : $", and {a.Queue.Count} waiting stay waiting")}. Nothing new starts on its own until you resume."
+        : "");
+
+    /// <summary>Resumes triggers after the kill switch.</summary>
+    public async ValueTask ResumeTriggers(CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new ResumeTriggersCommand(), ct);
+        await StopAllMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
     /// <summary>How the kill switch went.</summary>
     public IState<string> StopAllMessage => State<string>.Value(this, () => "");
 

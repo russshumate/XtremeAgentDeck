@@ -768,6 +768,21 @@
         </Grid>
       </Border>
     </Grid>
+    <!-- After the kill switch: triggers stay paused until you resume them. -->
+    <Grid Grid.Row="2" Grid.ColumnSpan="3" VerticalAlignment="Top" Margin="24,0,24,0" Canvas.ZIndex="10"
+          Visibility="{Binding TriggersPaused, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="TriggersPausedBar">
+      <Border Background="{ThemeResource SystemFillColorCautionBackgroundBrush}" CornerRadius="8" Padding="16,8">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <FontIcon Glyph="&#xE769;" FontSize="14" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="{Binding TriggersPausedText}" VerticalAlignment="Center" TextWrapping="Wrap"
+                     AutomationProperties.AutomationId="TriggersPausedText" />
+          <Button Grid.Column="2" Command="{Binding ResumeTriggers}" Content="Resume triggers"
+                  Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}"
+                  AutomationProperties.AutomationId="BoardResumeTriggersButton" />
+        </Grid>
+      </Border>
+    </Grid>
     <TextBlock Grid.Row="2" Grid.ColumnSpan="3" Text="{Binding StopAllMessage}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="24,0,24,4" Canvas.ZIndex="11"
                Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="StopAllMessage" />
 

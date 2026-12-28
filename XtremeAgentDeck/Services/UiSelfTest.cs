@@ -313,6 +313,18 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().Any(i => i.Key == "DECK-50"), "the new ticket in the Feed");
         });
 
+        await Check("The kill switch stops every agent and pauses triggers until you resume them", async () =>
+        {
+            Invoke("StopAllButton");
+            await WaitFor(() => IsShown("ConfirmStopAllButton") && One<Button>("ConfirmStopAllButton").Command is { } c && c.CanExecute(null), "the kill switch to ask");
+            Invoke("ConfirmStopAllButton");
+            await WaitFor(() => Text("StopAllMessage").EndsWith("until you resume them.", StringComparison.Ordinal), "the agents to stop and triggers to pause");
+            await WaitFor(() => IsShown("TriggersPausedBar") && Text("TriggersPausedText").StartsWith("Triggers are paused by the kill switch", StringComparison.Ordinal), "the board to say triggers are paused");
+            await WaitFor(() => One<Button>("BoardResumeTriggersButton").Command is { } r && r.CanExecute(null), "Resume to be ready");
+            Invoke("BoardResumeTriggersButton");
+            await WaitFor(() => !IsShown("TriggersPausedBar"), "triggers to resume");
+        });
+
         await Check("A narrow window stacks the board", async () =>
         {
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));

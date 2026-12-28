@@ -100,6 +100,9 @@ public interface IHostAutomation
 
     /// <summary>Starts a session you asked for, now or when an agent slot frees up.</summary>
     ValueTask<CommandResult> StartAsync(NewSessionRequest request, CancellationToken ct);
+
+    /// <summary>The kill switch was pressed: nothing new starts on its own until you resume it.</summary>
+    ValueTask<string> PauseAsync(string by, CancellationToken ct);
 }
 
 /// <summary>An agent tool the host can't drive: every command says so.</summary>
@@ -642,13 +645,22 @@ public sealed class HostEngine
             StartCommand start => await Start(start, ct),
             AwayCommand away => await _agents.SetAwayAsync(away.On, ct),
             DecideCommand decide => await _agents.DecideAsync(decide.ApprovalId, decide.Allow, decide.Message, ct),
-            StopAllCommand => await _agents.StopAllAsync(Running(), ct),
+            StopAllCommand => await StopAllAsync(ct),
             PauseCommand pause => await SetPauseAsync(pause.Session, pause.Note, true, ct),
             ResumeCommand resume => await SetPauseAsync(resume.Session, null, false, ct),
             AutomationCommand automation when Automation is { } autopilot => await autopilot.ExecuteAsync(device, automation, ct),
             AutomationCommand => CommandResult.Failed("This host doesn't run triggers."),
             _ => CommandResult.Failed("The host doesn't know that command."),
         };
+    }
+
+    /// <summary>The kill switch: every running agent stops, and triggers pause until you resume them.</summary>
+    private async ValueTask<CommandResult> StopAllAsync(CancellationToken ct)
+    {
+        // Paused first, so nothing starts in the moment the agents stop.
+        var paused = Automation is { } automation ? await automation.PauseAsync("the kill switch", ct) : "";
+        var result = await _agents.StopAllAsync(Running(), ct);
+        return paused.Length > 0 ? result with { Message = $"{result.Message} {paused}" } : result;
     }
 
     /// <summary>Puts a session on hold or takes it off, keeps the list, and shows the change on every device.</summary>

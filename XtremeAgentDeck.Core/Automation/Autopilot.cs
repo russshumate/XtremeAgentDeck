@@ -497,7 +497,8 @@ public sealed class Autopilot : IHostAutomation
 
     /// <summary>Why queued work may not start now even with a free slot; null when it may.</summary>
     private string? StartsHeld() =>
-        SpendLimitReached() ? $"the day's spend limit is reached ({SessionCard.Money(SpentToday())} of {SessionCard.Money(Limits.DailySpendLimit)})" : null;
+        Triggers.IsPaused ? $"triggers are paused by {Triggers.PausedBy}"
+        : SpendLimitReached() ? $"the day's spend limit is reached ({SessionCard.Money(SpentToday())} of {SessionCard.Money(Limits.DailySpendLimit)})" : null;
 
     /// <summary>What the agents cost today, as the meter reads it; nothing without a meter.</summary>
     public ISpendMeter? Spend { get; init; }
@@ -614,7 +615,7 @@ public sealed class Autopilot : IHostAutomation
             {
                 _pumpAgain = false;
                 // Work you started by hand starts whatever the day cost; triggered work waits for tomorrow past the limit.
-                while (RunningCount() < Limits.MaxAgents
+                while (!IsPaused && RunningCount() < Limits.MaxAgents
                     && Memory.Queue.FirstOrDefault(q => q.Mode == NewWorkAction.WaitForYou || StartsHeld() is null) is { } next)
                 {
                     lock (_gate)
@@ -829,9 +830,57 @@ public sealed class Autopilot : IHostAutomation
         SaveTriggersCommand save => await SaveTriggersAsync(save.Triggers, ct),
         GoAheadCommand go => await GoAheadAsync(go.Session, ct),
         SaveLimitsCommand limits => await SaveLimitsAsync(limits.Limits, ct),
+        ResumeTriggersCommand => await ResumeAsync(ct),
         SaveGuardrailsCommand guardrails => await SaveGuardrailsAsync(guardrails.Guardrails, ct),
         _ => CommandResult.Failed("The host doesn't know that command."),
     };
+
+    /// <summary>
+    /// Pauses triggers, and the work waiting for a slot, until you resume them: what the kill switch does. Returns a line
+    /// for the kill switch's answer.
+    /// </summary>
+    public async ValueTask<string> PauseAsync(string by, CancellationToken ct)
+    {
+        TriggerSettings saved;
+        lock (_gate)
+        {
+            _triggers = _triggers with { PausedBy = by, PausedAt = Time.GetUtcNow() };
+            saved = _triggers;
+        }
+
+        await _settings.SaveAsync(TriggerSettings.Section, saved, ct);
+        var waiting = Memory.Queue.Count;
+        await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Paused, "", "",
+            $"Paused by {by}: no trigger starts new work{(waiting > 0 ? $", and {waiting} waiting stay waiting," : "")} until you resume."), ct);
+        return waiting > 0
+            ? $"Triggers are paused, and {waiting} waiting {(waiting == 1 ? "piece of work stays" : "pieces of work stay")} waiting, until you resume them."
+            : "Triggers are paused until you resume them.";
+    }
+
+    /// <summary>Resumes triggers after the kill switch: new work is acted on again, and waiting work starts as slots free up.</summary>
+    private async ValueTask<CommandResult> ResumeAsync(CancellationToken ct)
+    {
+        TriggerSettings saved;
+        lock (_gate)
+        {
+            if (!_triggers.IsPaused)
+            {
+                return CommandResult.Ok("Triggers aren't paused.");
+            }
+
+            // What arrived while paused isn't new work: it waits for you, like anything already in the feed.
+            saved = _triggers with { PausedBy = "", PausedAt = null, OnSince = _triggers.IsOn ? Time.GetUtcNow() : null };
+            _triggers = saved;
+        }
+
+        await _settings.SaveAsync(TriggerSettings.Section, saved, ct);
+        await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Started, "", "", "You resumed triggers."), ct);
+        await PumpAsync(ct);
+        return CommandResult.Ok(saved.StateText);
+    }
+
+    /// <summary>True while the kill switch holds new work.</summary>
+    public bool IsPaused => Triggers.IsPaused;
 
     private async ValueTask<CommandResult> SaveGuardrailsAsync(GuardrailSettings wanted, CancellationToken ct)
     {

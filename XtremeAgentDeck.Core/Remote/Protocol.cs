@@ -191,6 +191,7 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(GoAheadCommand), "go-ahead")]
 [JsonDerivedType(typeof(SaveLimitsCommand), "save-limits")]
 [JsonDerivedType(typeof(SaveGuardrailsCommand), "save-guardrails")]
+[JsonDerivedType(typeof(ResumeTriggersCommand), "resume-triggers")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -287,6 +288,12 @@ public sealed record SaveLimitsCommand(Automation.LimitSettings Limits) : Automa
 public sealed record SaveGuardrailsCommand(Automation.GuardrailSettings Guardrails) : AutomationCommand
 {
     public override string Summary => "Saved the guardrails";
+}
+
+/// <summary>Resumes triggers after the kill switch paused them.</summary>
+public sealed record ResumeTriggersCommand : AutomationCommand
+{
+    public override string Summary => "Resumed triggers";
 }
 
 /// <summary>How a command went, in one line for the person who sent it.</summary>

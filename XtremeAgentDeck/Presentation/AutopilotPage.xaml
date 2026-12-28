@@ -78,6 +78,9 @@
                 <Button Grid.Column="1" Command="{Binding ToggleTriggers}" Content="{Binding TriggersButtonText}"
                         AutomationProperties.AutomationId="ToggleTriggersButton" />
               </Grid>
+              <Button Command="{Binding ResumeTriggers}" Content="Resume triggers" Style="{StaticResource AccentButtonStyle}"
+                      Visibility="{Binding TriggersPaused, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="ResumeTriggersButton" />
 
               <TextBlock Text="No rules yet: everything waits for you." Style="{StaticResource Explain}"
                          Visibility="{Binding HasNoRules, Converter={StaticResource BoolToVisibility}}"

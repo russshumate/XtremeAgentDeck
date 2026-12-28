@@ -154,6 +154,12 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     /// <summary>Whether triggers run, in a line.</summary>
     public IFeed<string> TriggersText => StateNow.Select(s => s.Triggers.StateText);
 
+    /// <summary>True while the kill switch holds triggers.</summary>
+    public IFeed<bool> TriggersPaused => StateNow.Select(s => s.Triggers.IsPaused);
+
+    /// <summary>Resumes triggers after the kill switch.</summary>
+    public async ValueTask ResumeTriggers(CancellationToken ct) => await Send(new ResumeTriggersCommand(), ct);
+
     /// <summary>The switch's words.</summary>
     public IFeed<string> TriggersButtonText => StateNow.Select(s => s.Triggers.IsOn ? "Turn triggers off" : "Turn triggers on");
 
