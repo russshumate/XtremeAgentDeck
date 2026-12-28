@@ -277,7 +277,12 @@ public class RevokeTests
         await server.RevokeAsync(phone.DeviceId, cts.Token);
         engine.Publish([Card("a"), Card("b")]);
 
-        (await watch.MoveNextAsync()).Should().BeTrue();
+        do
+        {
+            (await watch.MoveNextAsync()).Should().BeTrue();
+        }
+        while (watch.Current is HostStatus);
+
         watch.Current.Should().BeOfType<BoardDelta>();
         server.Devices.Devices.Select(d => d.Name).Should().Equal("Laptop");
     }

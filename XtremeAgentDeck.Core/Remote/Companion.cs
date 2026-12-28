@@ -79,6 +79,12 @@ public sealed class LinkedSessionSource(IHostLink link) : ISessionSource
     /// <summary>Raised when the host sends a new list of approvals.</summary>
     public event EventHandler<ImmutableList<Approval>>? ApprovalsChanged;
 
+    /// <summary>How the host stands, as last heard.</summary>
+    public HostStatus Status { get; private set; } = new(false, false);
+
+    /// <summary>Raised when the host's status changes.</summary>
+    public event EventHandler<HostStatus>? StatusChanged;
+
     /// <summary>Raised for each notice from the host.</summary>
     public event EventHandler<HostNotice>? Notice;
 
@@ -108,6 +114,11 @@ public sealed class LinkedSessionSource(IHostLink link) : ISessionSource
 
                 case HostNotice notice:
                     Notice?.Invoke(this, notice);
+                    break;
+
+                case HostStatus status:
+                    Status = status;
+                    StatusChanged?.Invoke(this, status);
                     break;
             }
         }

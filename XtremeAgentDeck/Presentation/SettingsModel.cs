@@ -29,6 +29,56 @@ public partial record SettingsModel(
     HostRuntime Runtime,
     RemoteAccess Remote)
 {
+    // ── Answering from companions: Claude Code's hooks ───────────────────────────
+
+    /// <summary>The Claude Code settings file the hooks go in.</summary>
+    public string ClaudeSettingsFile => HookInstaller.UserSettingsPath();
+
+    /// <summary>Whether the deck's hooks are in Claude Code's settings.</summary>
+    public IState<string> HooksText => State.Async(this, ct => ValueTask.FromResult(HooksStatus()));
+
+    /// <summary>Puts the deck's hooks into Claude Code's settings, so replies, steering and approvals reach its sessions.</summary>
+    public async ValueTask InstallHooks(CancellationToken ct)
+    {
+        try
+        {
+            HookInstaller.Install(ClaudeSettingsFile, HookInstaller.CommandFor(Environment.ProcessPath ?? "XtremeAgentDeck"));
+            await HooksText.UpdateAsync(_ => HooksStatus() + " New sessions use them; restart open ones to pick them up.", ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            await HooksText.UpdateAsync(_ => $"Couldn't change {ClaudeSettingsFile}: {e.Message}", ct);
+        }
+    }
+
+    /// <summary>Takes the deck's hooks out of Claude Code's settings, leaving everything else.</summary>
+    public async ValueTask RemoveHooks(CancellationToken ct)
+    {
+        try
+        {
+            HookInstaller.Uninstall(ClaudeSettingsFile);
+            await HooksText.UpdateAsync(_ => HooksStatus(), ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            await HooksText.UpdateAsync(_ => $"Couldn't change {ClaudeSettingsFile}: {e.Message}", ct);
+        }
+    }
+
+    private string HooksStatus()
+    {
+        try
+        {
+            return HookInstaller.IsInstalled(ClaudeSettingsFile)
+                ? "Installed: companions can answer, steer and approve Claude Code sessions."
+                : "Not installed: companions can see sessions, but answers and approvals stay at the desktop.";
+        }
+        catch (InvalidOperationException e)
+        {
+            return e.Message;
+        }
+    }
+
     // ── Privacy ─────────────────────────────────────────────────────────────────
 
     /// <summary>Words to hide from companions, one per line: customer names, internal host names.</summary>

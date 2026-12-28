@@ -45,6 +45,17 @@ public interface IAgentControl
     ValueTask<CommandResult> InterruptAsync(SessionCard session, CancellationToken ct);
 
     ValueTask<CommandResult> StopAllAsync(IReadOnlyList<SessionCard> running, CancellationToken ct);
+
+    /// <summary>True while sessions that stop wait for an answer from a companion.</summary>
+    bool IsAway { get; }
+
+    /// <summary>True when replies and approvals can reach the agents.</summary>
+    bool CanAnswer { get; }
+
+    ValueTask<CommandResult> SetAwayAsync(bool on, CancellationToken ct);
+
+    /// <summary>Raised when <see cref="IsAway"/> or <see cref="CanAnswer"/> changes.</summary>
+    event EventHandler? StatusChanged;
 }
 
 /// <summary>An agent tool the host can't drive: every command says so.</summary>
@@ -59,6 +70,14 @@ public sealed class NoAgentControl : IAgentControl
     public ValueTask<CommandResult> InterruptAsync(SessionCard session, CancellationToken ct) => No();
 
     public ValueTask<CommandResult> StopAllAsync(IReadOnlyList<SessionCard> running, CancellationToken ct) => No();
+
+    public bool IsAway => false;
+
+    public bool CanAnswer => false;
+
+    public ValueTask<CommandResult> SetAwayAsync(bool on, CancellationToken ct) => No();
+
+    public event EventHandler? StatusChanged { add { } remove { } }
 }
 
 /// <summary>
@@ -92,7 +111,14 @@ public sealed class HostEngine
         _agents = agents ?? new NoAgentControl();
         Audit = audit ?? new InMemoryAuditLog();
         Time = time ?? TimeProvider.System;
+        _agents.StatusChanged += (_, _) => Broadcast(Status());
     }
+
+    /// <summary>The agents' control: replies, steering, approvals, the kill switch.</summary>
+    public IAgentControl Agents => _agents;
+
+    /// <summary>How the host stands now.</summary>
+    public HostStatus Status() => new(_agents.IsAway, _agents.CanAnswer);
 
     /// <summary>The log of every command a companion sent, and of pairing and revoking devices.</summary>
     public IAuditLog Audit { get; }
@@ -296,6 +322,11 @@ public sealed class HostEngine
                         yield return For(device, update);
                     }
 
+                    if (first)
+                    {
+                        yield return Status();
+                    }
+
                     first = false;
                 }
 
@@ -395,6 +426,7 @@ public sealed class HostEngine
             SteerCommand steer => await _agents.SteerAsync(session!, steer.Text.Trim(), ct),
             InterruptCommand => await _agents.InterruptAsync(session!, ct),
             StartCommand start => await Start(start, ct),
+            AwayCommand away => await _agents.SetAwayAsync(away.On, ct),
             StopAllCommand => await _agents.StopAllAsync(Cards.Where(c => c.Status == SessionStatus.Working || c.Wait != WaitKind.None).ToList(), ct),
             _ => CommandResult.Failed("The host doesn't know that command."),
         };

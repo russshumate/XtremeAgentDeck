@@ -180,6 +180,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
         {
             Folder = folder,
             FirstPrompt = transcript.FirstPrompt ?? "",
+            ProcessId = live?.Pid ?? 0,
             Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
         };
     }

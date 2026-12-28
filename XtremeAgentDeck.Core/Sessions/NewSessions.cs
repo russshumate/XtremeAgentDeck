@@ -178,11 +178,14 @@ public sealed class SessionStarter(IAgentLauncher launcher, bool isSupported = t
 /// </summary>
 public sealed class ClaudeCodeLauncher(string command = "claude") : IAgentLauncher
 {
-    public string? Launch(string folder, string prompt)
+    public string? Launch(string folder, string prompt) => Launch(folder, prompt, resume: null);
+
+    /// <summary>Starts the agent; with <paramref name="resume"/>, it picks that session up again with the prompt as your next message.</summary>
+    public string? Launch(string folder, string prompt, string? resume)
     {
         try
         {
-            using var process = Process.Start(StartInfo(folder, prompt));
+            using var process = Process.Start(StartInfo(folder, prompt, resume));
             return process is null ? "the process didn't start" : null;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -192,12 +195,13 @@ public sealed class ClaudeCodeLauncher(string command = "claude") : IAgentLaunch
     }
 
     /// <summary>How the agent is started on this system. The prompt is passed as one argument, never through a shell's parsing.</summary>
-    public ProcessStartInfo StartInfo(string folder, string prompt)
+    public ProcessStartInfo StartInfo(string folder, string prompt, string? resume = null)
     {
+        var resumeArgs = resume is null ? [] : new[] { "--resume", resume };
         if (OperatingSystem.IsMacOS())
         {
             // Terminal runs a shell line, so quote every part of it.
-            var line = $"cd {ShellQuote(folder)} && {ShellQuote(command)} {ShellQuote(prompt)}";
+            var line = $"cd {ShellQuote(folder)} && {ShellQuote(command)} {string.Concat(resumeArgs.Select(a => ShellQuote(a) + " "))}{ShellQuote(prompt)}";
             var script = $"tell application \"Terminal\" to do script \"{line.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
             var mac = new ProcessStartInfo("osascript") { UseShellExecute = false };
             mac.ArgumentList.Add("-e");
@@ -212,6 +216,11 @@ public sealed class ClaudeCodeLauncher(string command = "claude") : IAgentLaunch
             var linux = new ProcessStartInfo("x-terminal-emulator") { UseShellExecute = false, WorkingDirectory = folder };
             linux.ArgumentList.Add("-e");
             linux.ArgumentList.Add(command);
+            foreach (var arg in resumeArgs)
+            {
+                linux.ArgumentList.Add(arg);
+            }
+
             linux.ArgumentList.Add(prompt);
             return linux;
         }
@@ -221,7 +230,8 @@ public sealed class ClaudeCodeLauncher(string command = "claude") : IAgentLaunch
         // goes through cmd, which mustn't see a stray quote.
         var program = FindOnPath(command) ?? command;
         var viaCmd = program.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || program.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
-        return new ProcessStartInfo(program, WindowsQuote(viaCmd ? ForCmd(prompt) : prompt))
+        var before = string.Concat(resumeArgs.Select(a => WindowsQuote(a) + " "));
+        return new ProcessStartInfo(program, before + WindowsQuote(viaCmd ? ForCmd(prompt) : prompt))
         {
             UseShellExecute = true,
             WorkingDirectory = folder,

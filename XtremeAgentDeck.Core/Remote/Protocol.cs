@@ -22,11 +22,12 @@ public sealed record CardData(
     string Folder = "",
     string FirstPrompt = "",
     WaitKind Wait = WaitKind.None,
-    bool IsArchived = false)
+    bool IsArchived = false,
+    int ProcessId = 0)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
-        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived);
+        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -34,6 +35,7 @@ public sealed record CardData(
         FirstPrompt = FirstPrompt,
         Wait = Wait,
         IsArchived = IsArchived,
+        ProcessId = ProcessId,
     };
 }
 
@@ -62,6 +64,7 @@ public sealed record DetailsData(
 [JsonDerivedType(typeof(ApprovalsUpdate), "approvals")]
 [JsonDerivedType(typeof(HostNotice), "notice")]
 [JsonDerivedType(typeof(Welcome), "welcome")]
+[JsonDerivedType(typeof(HostStatus), "status")]
 public abstract record HostMessage;
 
 /// <summary>A board update: either the whole board or the changes since a version the companion has.</summary>
@@ -85,6 +88,11 @@ public sealed record CommandReply(int RequestId, CommandResult Result) : HostMes
 
 /// <summary>Every decision waiting for you, most urgent first. Sent whole: the list is short.</summary>
 public sealed record ApprovalsUpdate(ImmutableList<Approval> Approvals) : HostMessage;
+
+/// <summary>How the host stands: whether it is in Away mode, and whether it can pass answers and approvals to its agents.</summary>
+/// <param name="Away">True while sessions that stop wait for an answer from a companion instead of the desktop.</param>
+/// <param name="CanAnswer">True when the host can pass replies and approvals to its agents (their hooks are in place).</param>
+public sealed record HostStatus(bool Away, bool CanAnswer) : HostMessage;
 
 /// <summary>The host's answer to <see cref="Introduce"/>: the connection is open.</summary>
 /// <param name="HostName">The host's name, to show on the companion.</param>
@@ -130,6 +138,7 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(StartCommand), "start")]
 [JsonDerivedType(typeof(DecideCommand), "decide")]
 [JsonDerivedType(typeof(StopAllCommand), "stop-all")]
+[JsonDerivedType(typeof(AwayCommand), "away")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -178,6 +187,12 @@ public sealed record DecideCommand(string ApprovalId, bool Allow, string? Messag
 public sealed record StopAllCommand : HostCommand
 {
     public override string Summary => "Stopped every agent";
+}
+
+/// <summary>Turns Away mode on or off: while on, a session that stops waits for your answer from a companion.</summary>
+public sealed record AwayCommand(bool On) : HostCommand
+{
+    public override string Summary => On ? "Turned Away mode on" : "Turned Away mode off";
 }
 
 /// <summary>How a command went, in one line for the person who sent it.</summary>

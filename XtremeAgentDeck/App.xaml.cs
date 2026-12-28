@@ -97,7 +97,22 @@ public partial class App : Application
                         var starter = new SessionStarter(
                             new ClaudeCodeLauncher(),
                             isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
-                        return HostRuntime.ForHost(agents, starter, control: null, isSample: agents is SampleSessionSource);
+                        var time = sp.GetRequiredService<TimeProvider>();
+                        IAgentControl control;
+                        if (agents is SampleSessionSource samples)
+                        {
+                            control = new SampleAgentControl(samples, time);
+                        }
+                        else
+                        {
+                            // Claude Code's hooks call the host here; the deck's hook command finds it through hooks.json.
+                            var broker = new HookBroker(time);
+                            var endpoint = new HookEndpoint(broker);
+                            endpoint.Start(HookEndpointInfo.DefaultPath);
+                            control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new SystemProcessControl());
+                        }
+
+                        return HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource);
                     });
                     services.AddSingleton<RemoteAccess>();
                     services.AddSingleton<CompanionConnection>();

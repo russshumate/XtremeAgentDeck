@@ -87,6 +87,26 @@
           </Border>
         </StackPanel>
 
+        <!-- Answering from companions: the deck's hooks in Claude Code. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="HooksSection"
+                    Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
+          <TextBlock Text="Answering from companions" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="To answer, steer and approve Claude Code sessions from another device, the deck adds a hook to Claude Code's settings. Your other settings and hooks stay as they are, and a copy of the file is kept."
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="10">
+              <TextBlock Text="{Binding ClaudeSettingsFile}" Style="{StaticResource CaptionTextBlockStyle}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding HooksText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="HooksStatus" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding InstallHooks}" Content="Install hooks" AutomationProperties.AutomationId="InstallHooksButton" />
+                <Button Command="{Binding RemoveHooks}" Content="Remove hooks" AutomationProperties.AutomationId="RemoveHooksButton" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
         <!-- Privacy: what is hidden from companions. -->
         <StackPanel Spacing="8" AutomationProperties.AutomationId="PrivacySection"
                     Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">

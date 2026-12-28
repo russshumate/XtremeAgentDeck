@@ -25,6 +25,9 @@ public sealed record SessionCard(
     /// <summary>The folder the session works in, when known.</summary>
     public string Folder { get; init; } = "";
 
+    /// <summary>The agent's process while it runs; 0 when it isn't running (or isn't known).</summary>
+    public int ProcessId { get; init; }
+
     /// <summary>The first thing you asked the session, when known.</summary>
     public string FirstPrompt { get; init; } = "";
 

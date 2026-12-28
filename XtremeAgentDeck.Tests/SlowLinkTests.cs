@@ -89,7 +89,12 @@ public class SlowLinkTests
             engine.Publish([Card("a", detail: $"step {i}")]);
         }
 
-        await watch.MoveNextAsync();
+        do
+        {
+            await watch.MoveNextAsync();
+        }
+        while (watch.Current is HostStatus);
+
         var delta = (BoardDelta)watch.Current;
         delta.FromVersion.Should().Be(1);
         delta.Version.Should().Be(21);

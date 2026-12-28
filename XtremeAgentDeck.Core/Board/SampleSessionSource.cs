@@ -1,3 +1,7 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+
 namespace XtremeAgentDeck.Core.Board;
 
 /// <summary>
@@ -9,9 +13,48 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
     /// <summary>The made-up ticket site the sample tickets link to.</summary>
     public const string TicketSite = "https://tickets.example.com/browse/";
 
+    private readonly ConcurrentDictionary<string, Func<SessionCard, SessionCard>> _changes = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ImmutableList<SessionMessage>> _said = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _changed = new(0);
+
     public SampleSessionSource() : this(TimeProvider.System) { }
 
-    public ValueTask<IReadOnlyList<SessionCard>> GetSessionsAsync(CancellationToken ct)
+    /// <summary>Changes a sample session, as if its agent had moved on (a demo's reply, approval or stop).</summary>
+    public void Change(string id, Func<SessionCard, SessionCard> change)
+    {
+        _changes.AddOrUpdate(id, change, (_, earlier) => card => change(earlier(card)));
+        _changed.Release();
+    }
+
+    /// <summary>Adds a message to a sample session's conversation.</summary>
+    public void Say(string id, MessageRole role, string text)
+    {
+        var message = new SessionMessage(time.GetUtcNow(), role, text);
+        _said.AddOrUpdate(id, [message], (_, list) => list.Add(message));
+        _changed.Release();
+    }
+
+    /// <summary>The sessions now, then again after each change.</summary>
+    public async IAsyncEnumerable<IReadOnlyList<SessionCard>> WatchAsync([EnumeratorCancellation] CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            yield return await GetSessionsAsync(ct);
+            try
+            {
+                await _changed.WaitAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                yield break;
+            }
+        }
+    }
+
+    public ValueTask<IReadOnlyList<SessionCard>> GetSessionsAsync(CancellationToken ct) =>
+        ValueTask.FromResult<IReadOnlyList<SessionCard>>([.. Made().Select(c => _changes.TryGetValue(c.Id, out var change) ? change(c) : c)]);
+
+    private IReadOnlyList<SessionCard> Made()
     {
         var now = time.GetUtcNow();
         DateTimeOffset Ago(int minutes) => now.AddMinutes(-minutes);
@@ -55,7 +98,7 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
 
         // Made-up folders, one per project, so the details panel has one to show.
         sessions = [.. sessions.Select(s => s with { Folder = Path.Combine("~", "code", s.Project) })];
-        return ValueTask.FromResult(sessions);
+        return sessions;
     }
 
     /// <summary>A made-up timeline that fits the card: a prompt, some work, and where it stands now.</summary>
@@ -90,6 +133,12 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
         {
             timeline.Add(new(end, TimelineKind.Reply, card.Detail));
             messages.Add(new(end, MessageRole.Agent, card.Detail));
+        }
+
+        foreach (var said in _said.TryGetValue(card.Id, out var list) ? list : [])
+        {
+            timeline.Add(new(said.At, said.Role == MessageRole.You ? TimelineKind.Prompt : TimelineKind.Reply, said.Text));
+            messages.Add(said);
         }
 
         timeline.Reverse();

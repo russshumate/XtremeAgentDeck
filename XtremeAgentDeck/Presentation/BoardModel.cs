@@ -347,6 +347,65 @@ public partial record BoardModel(
     public async ValueTask ClearSearch(CancellationToken ct) =>
         await Search.UpdateAsync(_ => "", ct);
 
+    // ── Acting on a session ─────────────────────────────────────────────────────
+
+    /// <summary>The reply typed for the open session.</summary>
+    public IState<string> ReplyText => State<string>.Value(this, () => "");
+
+    /// <summary>How the last action on a session went.</summary>
+    public IState<string> ActionMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Sends the reply to the open session's agent, on the desktop.</summary>
+    public async ValueTask SendReply(CancellationToken ct)
+    {
+        var id = await OpenCardId ?? "";
+        var text = await ReplyText ?? "";
+        if (id.Length == 0)
+        {
+            return;
+        }
+
+        await ActionMessage.UpdateAsync(_ => "Sending…", ct);
+        var result = await Runtime.Link.SendAsync(new ReplyCommand(id, text), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await ReplyText.UpdateAsync(_ => "", ct);
+        }
+    }
+
+    /// <summary>The host's status: Away mode, and whether answers reach the agents.</summary>
+    private IFeed<HostStatus> HostState => Feed.AsyncEnumerable(WatchHostStatus);
+
+    /// <summary>The label of the Away button.</summary>
+    public IFeed<string> AwayText => HostState.Select(s => s.Away ? "Away: on" : "Away");
+
+    /// <summary>Turns Away mode on or off, on the host.</summary>
+    public async ValueTask ToggleAway(CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new AwayCommand(!Runtime.Board.Status.Away), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
+    private async IAsyncEnumerable<HostStatus> WatchHostStatus([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, HostStatus e) => changes.Writer.TryWrite(true);
+        Runtime.Board.StatusChanged += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Runtime.Board.Status;
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Runtime.Board.StatusChanged -= OnChanged;
+        }
+    }
+
     // ── The link to the host ────────────────────────────────────────────────────
 
     /// <summary>True when this board is a companion's, reading a host elsewhere.</summary>
