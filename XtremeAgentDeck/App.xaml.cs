@@ -102,10 +102,13 @@ public partial class App : Application
                         }
 
                         var agents = ChooseSessionSource(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ISettingsStore>());
-                        var starter = new SessionStarter(
-                            new ClaudeCodeLauncher(),
-                            isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
                         var time = sp.GetRequiredService<TimeProvider>();
+                        // The sample host starts make-believe sessions: nothing touches a repository in a demo.
+                        ISessionStarter starter = agents is SampleSessionSource sampleAgents
+                            ? new SampleSessionStarter(sampleAgents, time)
+                            : new SessionStarter(
+                                new ClaudeCodeLauncher(),
+                                isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
                         IAgentControl control;
                         if (agents is SampleSessionSource samples)
                         {
@@ -126,13 +129,22 @@ public partial class App : Application
                             : JsonFilePauseStore.ForCurrentUser();
                         var runtime = HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource, pauses);
                         // The autopilot works next to the engine: trigger rules, limits and guardrails, kept on the host.
-                        var autopilot = new Autopilot(runtime.Engine!, sp.GetRequiredService<ISettingsStore>(), time)
+                        var hub = sp.GetRequiredService<FeedHub>();
+                        var scopes = sp.GetRequiredService<IScopeStore>();
+                        var autopilot = new Autopilot(
+                            runtime.Engine!,
+                            sp.GetRequiredService<ISettingsStore>(),
+                            time,
+                            agents is SampleSessionSource ? new InMemorySettingsStore() : new JsonFileSettingsStore(AppData.PathOf("autopilot.json")))
                         {
                             RepositoryExists = agents is SampleSessionSource ? _ => true : Directory.Exists,
-                            SourceNames = [.. sp.GetRequiredService<FeedHub>().Sources.Select(s => s.Name)],
+                            SourceNames = [.. hub.Sources.Select(s => s.Name)],
+                            // A rule with no repository starts in the scope's, when the item's scope has exactly one.
+                            RepositoryFor = async (item, ct) => (await scopes.LoadAsync(ct)).Scopes
+                                .FirstOrDefault(scope => scope.Repositories.Count == 1 && new FeedQuery(scope).Includes(item))?.Repositories[0],
                         };
                         runtime.Autopilot = autopilot;
-                        _ = StartAutopilotAsync(autopilot, agents is SampleSessionSource, runtime.Stopping);
+                        _ = StartAutopilotAsync(autopilot, hub, agents is SampleSessionSource, runtime.Stopping);
                         OpenLocalDoor(runtime.Engine!);
                         return runtime;
                     });
@@ -330,7 +342,7 @@ public partial class App : Application
     /// Reads the autopilot's saved settings. The sample host starts with two example rules, off, so the screen has
     /// something to show; nothing runs until you turn triggers on.
     /// </summary>
-    private static async Task StartAutopilotAsync(Autopilot autopilot, bool isSample, CancellationToken ct)
+    private static async Task StartAutopilotAsync(Autopilot autopilot, FeedHub hub, bool isSample, CancellationToken ct)
     {
         try
         {
@@ -339,6 +351,8 @@ public partial class App : Application
             {
                 await autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveTriggersCommand(SampleRules.Triggers), ct);
             }
+
+            await autopilot.RunAsync(hub.WatchAsync(ct), ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

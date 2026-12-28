@@ -7,7 +7,7 @@ namespace XtremeAgentDeck.Presentation;
 /// The Autopilot screen: what the host does with new work on its own, and the guardrails around it. Everything here
 /// lives on the host; this screen reads it and edits it through commands, the same on the desktop and on a companion.
 /// </summary>
-public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator)
+public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, FeedHub Hub)
 {
     /// <summary>Where the host's autopilot stands, as last heard.</summary>
     private IFeed<AutopilotState> StateNow => Feed.AsyncEnumerable(WatchState);
@@ -42,6 +42,28 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator)
     {
         var result = await Runtime.Link.SendAsync(command, ct);
         await Message.UpdateAsync(_ => result.Message, ct);
+    }
+
+    // ── What the autopilot did ──────────────────────────────────────────────────
+
+    /// <summary>What the autopilot did lately, newest first.</summary>
+    public IListFeed<AutopilotEvent> Recent => StateNow.Select(s => (IImmutableList<AutopilotEvent>)s.Recent).AsListFeed();
+
+    /// <summary>True when it did nothing yet.</summary>
+    public IFeed<bool> HasNoRecent => StateNow.Select(s => s.Recent.IsEmpty);
+
+    /// <summary>True on the sample host, where a made-up ticket can arrive to show triggers at work.</summary>
+    public bool IsSample => Runtime.IsSample && Hub.Sources.OfType<SampleFeedSource>().Any();
+
+    /// <summary>Sample host only: a new ticket arrives, assigned to you, with the start rule's label.</summary>
+    public async ValueTask SimulateTicket(CancellationToken ct)
+    {
+        if (Hub.Sources.OfType<SampleFeedSource>().FirstOrDefault() is { } samples)
+        {
+            var item = samples.Arrive();
+            Hub.RefreshSoon();
+            await Message.UpdateAsync(_ => $"{item.Key} arrived in the feed, labelled {TriggerRule.DefaultStartLabel}.", ct);
+        }
     }
 
     // ── Triggers ────────────────────────────────────────────────────────────────

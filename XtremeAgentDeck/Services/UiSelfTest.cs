@@ -181,6 +181,22 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
 
+        await Check("A new ticket with the start label starts an agent on its own, which ends with a report", async () =>
+        {
+            Invoke("AutopilotButton");
+            await WaitFor(() => One<Button>("ToggleTriggersButton").Command is { } toggle && toggle.CanExecute(null), "Autopilot");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are on", StringComparison.Ordinal), "triggers to be on");
+            Invoke("SimulateTicketButton");
+            await WaitFor(() => One<ItemsControl>("RecentList").Items.Cast<AutopilotEvent>().Any(e => e.Kind == AutopilotEvent.Started), "the autopilot to start it");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off again");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => VisibleCards().Count == 13, "the new card on the board");
+            await WaitFor(() => Find("CardTrigger").Any(e => e.DataContext is CardView { Trigger: "Started on its own from DECK-61" }), "the card to say how it started");
+            await WaitFor(() => Find("CardReport").Any(e => e.DataContext is CardView { ReportText: "Ready to ship" }), "its report");
+        });
+
         await Check("Settings opens and goes back", async () =>
         {
             Invoke("SettingsButton");

@@ -127,6 +127,32 @@
           </Border>
         </StackPanel>
 
+        <!-- What the autopilot did lately. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="RecentSection">
+          <TextBlock Text="What it did" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Nothing yet." Style="{StaticResource Explain}"
+                         Visibility="{Binding HasNoRecent, Converter={StaticResource BoolToVisibility}}" />
+              <ItemsControl ItemsSource="{Binding Recent}" AutomationProperties.AutomationId="RecentList">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="48,*" Padding="0,2">
+                      <TextBlock Text="{Binding AtText}" Style="{StaticResource CaptionTextBlockStyle}"
+                                 Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                      <TextBlock Grid.Column="1" Text="{Binding Line}" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Command="{Binding SimulateTicket}" Content="Sample: a new ticket arrives"
+                      Visibility="{Binding IsSample, Converter={StaticResource BoolToVisibility}}"
+                      ToolTipService.ToolTip="Sample host only: a made-up ticket assigned to you arrives, labelled agent-ok"
+                      AutomationProperties.AutomationId="SimulateTicketButton" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
       </StackPanel>
     </ScrollViewer>
   </Grid>

@@ -15,6 +15,27 @@ public sealed class SampleFeedSource(TimeProvider time) : IFeedSource, ITicketDi
     public ValueTask<FeedActionResult> ActAsync(FeedItem item, FeedActionRequest request, CancellationToken ct) => ValueTask.FromResult(_actions.Act(item, request));
 
     private readonly System.Collections.Concurrent.ConcurrentQueue<FeedItem> _reported = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<FeedItem> _arrived = new();
+
+    /// <summary>
+    /// A new sample ticket arrives, assigned to you, as if someone had just filed it: for showing triggers in a demo.
+    /// It carries the start rule's label, so the sample rules pick it up when triggers are on.
+    /// </summary>
+    public FeedItem Arrive()
+    {
+        var n = _arrived.Count + 1;
+        var key = $"DECK-{60 + n}";
+        var item = new FeedItem($"sample:{key}", Name, key, n == 1 ? "Show the daily spend in the header" : $"Sample ticket {n} that arrived just now", "Ana Ruiz", time.GetUtcNow(), FeedReasons.AssignedToYou)
+        {
+            Url = Board.SampleSessionSource.TicketSite + key,
+            Status = "To Do",
+            Body = "Show today's spend next to the limit, so you see it before it stops anything.",
+            IsMine = true,
+            Labels = [Automation.TriggerRule.DefaultStartLabel],
+        };
+        _arrived.Enqueue(item);
+        return item;
+    }
 
     /// <summary>Files a made-up ticket for the report: it shows in the sample feed, ready to start work on.</summary>
     public ValueTask<IssueFiled> FileAsync(IssueReport report, CancellationToken ct)
@@ -87,6 +108,7 @@ public sealed class SampleFeedSource(TimeProvider time) : IFeedSource, ITicketDi
         return ValueTask.FromResult(new FeedFetch([.. _actions.Apply(
         [
             .. _reported,
+            .. _arrived,
             Ticket("DECK-38", "Outlook inbox as a feed source", "Ana Ruiz", 12, "Assigned to you", "To Do",
                 "Show the emails that need you in the feed, next to the tickets, and let an email start a session like a ticket does.", "agent-ok"),
             Ticket("DECK-26", "Turn a ticket into agent work", "Sam Lee", 55, "Changed", "In Review",

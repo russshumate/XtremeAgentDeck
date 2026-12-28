@@ -29,11 +29,15 @@ public sealed record CardData(
     string ReadProblem = "",
     string Origin = "",
     DateTimeOffset? PausedAt = null,
-    string PauseNote = "")
+    string PauseNote = "",
+    WorkReport Report = WorkReport.None,
+    string ReportNote = "",
+    string Trigger = "")
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
-        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote);
+        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote,
+        card.Report, card.ReportNote, card.Trigger);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -48,6 +52,9 @@ public sealed record CardData(
         Origin = Origin ?? "",
         PausedAt = PausedAt,
         PauseNote = PauseNote,
+        Report = Report,
+        ReportNote = ReportNote ?? "",
+        Trigger = Trigger ?? "",
     };
 }
 

@@ -200,6 +200,8 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             detail = detail.Length > 0 ? $"{reason} · {detail}" : reason;
         }
 
+        // Only a session that stopped has finished: a report line mid-turn isn't its last word yet.
+        var report = status == SessionStatus.Working ? (Report: WorkReport.None, Note: "") : WorkReports.Parse(transcript.LastAssistantText);
         return new SessionCard(
             transcript.SessionId,
             SessionRules.TitleOf(live, transcript, folder),
@@ -217,6 +219,8 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             ToolVersion = transcript.Version ?? "",
             Origin = transcript.Entrypoint ?? "",
             Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
+            Report = report.Report,
+            ReportNote = report.Note,
         };
     }
 

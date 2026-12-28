@@ -15,6 +15,7 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
 
     private readonly ConcurrentDictionary<string, Func<SessionCard, SessionCard>> _changes = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ImmutableList<SessionMessage>> _said = new(StringComparer.Ordinal);
+    private ImmutableList<SessionCard> _added = [];
     private readonly SemaphoreSlim _changed = new(0);
 
     public SampleSessionSource() : this(TimeProvider.System) { }
@@ -23,6 +24,13 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
     public void Change(string id, Func<SessionCard, SessionCard> change)
     {
         _changes.AddOrUpdate(id, change, (_, earlier) => card => change(earlier(card)));
+        _changed.Release();
+    }
+
+    /// <summary>Adds a sample session, as if an agent had just started one (a demo's new session or trigger).</summary>
+    public void Add(SessionCard card)
+    {
+        ImmutableInterlocked.Update(ref _added, list => list.Add(card));
         _changed.Release();
     }
 
@@ -52,7 +60,7 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
     }
 
     public ValueTask<IReadOnlyList<SessionCard>> GetSessionsAsync(CancellationToken ct) =>
-        ValueTask.FromResult<IReadOnlyList<SessionCard>>([.. Made().Select(c => _changes.TryGetValue(c.Id, out var change) ? change(c) : c)]);
+        ValueTask.FromResult<IReadOnlyList<SessionCard>>([.. Made().Concat(_added).Select(c => _changes.TryGetValue(c.Id, out var change) ? change(c) : c)]);
 
     private IReadOnlyList<SessionCard> Made()
     {

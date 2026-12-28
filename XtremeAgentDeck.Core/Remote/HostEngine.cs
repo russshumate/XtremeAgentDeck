@@ -94,6 +94,9 @@ public interface IHostAutomation
 
     /// <summary>Does what a companion asks of it.</summary>
     ValueTask<CommandResult> ExecuteAsync(DeviceRef device, AutomationCommand command, CancellationToken ct);
+
+    /// <summary>The cards as the board shows them, with what the automation adds (how a session started, and more).</summary>
+    IReadOnlyList<SessionCard> Decorate(IReadOnlyList<SessionCard> cards);
 }
 
 /// <summary>An agent tool the host can't drive: every command says so.</summary>
@@ -226,6 +229,12 @@ public sealed class HostEngine
 
     /// <summary>The host working on its own, when it does: triggers, limits, guardrails.</summary>
     public IHostAutomation? Automation { get; set; }
+
+    /// <summary>Starts new sessions on this host.</summary>
+    public ISessionStarter Starter => _starter;
+
+    /// <summary>Takes the agent tools' last board in again, for a change the host made on its own (a decoration).</summary>
+    public BoardDelta? Republish() => Publish(RawCards());
 
     /// <summary>The agents' control: replies, steering, approvals, the kill switch.</summary>
     public IAgentControl Agents => _agents;
@@ -366,6 +375,7 @@ public sealed class HostEngine
         lock (_gate)
         {
             _raw = cards;
+            cards = Automation?.Decorate(cards) ?? cards;
             cards = _pauses.Count == 0 ? cards : SessionPauses.Apply(cards, _pauses);
             var next = ImmutableDictionary.CreateBuilder<string, CardData>(StringComparer.Ordinal);
             var order = ImmutableList.CreateBuilder<string>();

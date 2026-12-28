@@ -85,6 +85,24 @@ public sealed record SessionCard(
     /// <summary>The name of the card's column, such as "Ready to review".</summary>
     public string StatusTitle => BoardBuilder.TitleOf(Status);
 
+    /// <summary>How the session said it finished, when it ended with a report line ("Report: ready to ship").</summary>
+    public WorkReport Report { get; init; }
+
+    /// <summary>What the report adds: why it is blocked, what the findings are about.</summary>
+    public string ReportNote { get; init; } = "";
+
+    /// <summary>True when the card shows a report.</summary>
+    public bool HasReport => Report != WorkReport.None;
+
+    /// <summary>The report in words: "Ready to ship", "Findings to read", "Blocked: why".</summary>
+    public string ReportText => WorkReports.TextOf(Report, ReportNote);
+
+    /// <summary>How the work started when nobody started it by hand: "Started on its own from SHOP-41".</summary>
+    public string Trigger { get; init; } = "";
+
+    /// <summary>True when a trigger started the session.</summary>
+    public bool HasTrigger => Trigger.Length > 0;
+
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 

@@ -186,6 +186,10 @@ public sealed class CardView(SessionCard card) : ObservableObject
     public bool HasTickets => Card.HasTickets;
     public bool ShowsSourceOnly => Card.ShowsSourceOnly;
     public string ReadProblemText => Card.ReadProblemText;
+    public bool HasReport => Card.HasReport;
+    public string ReportText => Card.ReportText;
+    public bool HasTrigger => Card.HasTrigger;
+    public string Trigger => Card.Trigger;
 
     /// <summary>Takes the session's latest state. Returns true when anything on the card changed.</summary>
     public bool Update(SessionCard card)
