@@ -53,7 +53,7 @@ One C# and XAML codebase covers all of them. That is what Uno Platform is for, a
 
 ## How it works
 
-The screenshots use made-up sample sessions (`--sample-sessions`).
+The board at the top, the search and the feed shots show the app at work on its own development: its real sessions and tickets, scoped to this project. The rest use made-up sample sessions (`--sample-sessions`), so no message, folder or account of a real session shows.
 
 1. Every session is a card on the board, and the ones in **Needs you** say what they need: a permission to grant, a question to answer, or just your turn to reply.
 
@@ -73,6 +73,8 @@ The screenshots use made-up sample sessions (`--sample-sessions`).
 
    Work that waits on something outside the agent (an answer to an email, a design review) can be **paused** from its details, with a note on what it waits for. It stays in **Paused**, showing how long, until you resume it or send it new work, and the board remembers it after a restart.
 
+   ![A paused card with its note, and Resume in its details](docs/images/paused-card.png)
+
 5. Archived cards leave the board, and the archive button shows them again, dimmed, so you can put one back.
 
    ![The board showing an archived card, dimmed](docs/images/how-5-archived-shown.png)
@@ -80,6 +82,22 @@ The screenshots use made-up sample sessions (`--sample-sessions`).
 6. To start new work, open **New session**, pick a repository and describe the task: the agent starts in a new branch and worktree of its own.
 
    ![The New session form filled in with a repository and a task](docs/images/how-6-new-session.png)
+
+7. The feed sits beside the board: the tickets assigned to you and the ones you watch that changed, in the board's scope, each with **Start work** and a link back. The **Feed** button hides it.
+
+   ![The feed of tickets beside the board](docs/images/feed-beside-board.png)
+
+8. **Start work** on a ticket opens New session already filled in: the ticket as the task, with a link back, and a branch named after its key. If the ticket already has a session, the form offers to go to it instead.
+
+   ![New session filled in from a ticket](docs/images/feed-start-work.png)
+
+9. On a phone-sized window the board and the feed are two tabs.
+
+   <img src="docs/images/feed-phone-tab.png" alt="The Feed tab on a narrow screen" width="320">
+
+10. **Settings** (the gear) holds the connections. Jira takes a site, an email and an API token; the token goes to the system's secure store, never to a file.
+
+    ![Settings with the empty Jira connection form](docs/images/settings-connections.png)
 
 Search narrows the board to the sessions that match, in every column at once.
 
