@@ -79,7 +79,23 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
 
     public string Branch => Card.Branch.Length > 0 ? Card.Branch : "No branch";
 
-    public string Folder => Card.Folder.Length > 0 ? Card.Folder : "Unknown folder";
+    public string Folder => Card.Folder.Length > 0 ? ShortFolder(Card.Folder) : "Unknown folder";
+
+    /// <summary>A folder as shown: the home folder becomes "~", so a shared screen doesn't show your user name.</summary>
+    public static string ShortFolder(string folder, string? home = null)
+    {
+        home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrEmpty(home))
+        {
+            return folder;
+        }
+
+        home = home.TrimEnd('\\', '/');
+        return folder.StartsWith(home, StringComparison.OrdinalIgnoreCase)
+            && (folder.Length == home.Length || folder[home.Length] is '\\' or '/')
+            ? "~" + folder[home.Length..]
+            : folder;
+    }
 
     public string Agent => Card.Agent;
 
