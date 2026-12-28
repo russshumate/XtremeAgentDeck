@@ -17,7 +17,8 @@ public partial record BoardModel(
     INavigator Navigator,
     FeedHub Hub,
     HostRuntime Runtime,
-    CompanionConnection Companion)
+    CompanionConnection Companion,
+    NotificationCenter Notices)
 {
     /// <summary>The objects on screen, kept from one update to the next.</summary>
     private readonly BoardView _board = new();
@@ -195,6 +196,75 @@ public partial record BoardModel(
     /// <summary>True while the side panel shows something: a card's details or a new session.</summary>
     public IFeed<bool> IsSidePanelOpen =>
         Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen).Select(x => x.Item1 || x.Item2 || x.Item3);
+
+    // ── Notifications ───────────────────────────────────────────────────────────
+
+    /// <summary>The notifications on screen, newest first.</summary>
+    public IListFeed<DeckNotification> Notifications => Feed.AsyncEnumerable(WatchNotifications).AsListFeed();
+
+    /// <summary>Approves the step a notification is about.</summary>
+    public async ValueTask NotificationApprove(string approvalId, CancellationToken ct) => await DecideFromNotification(approvalId, true, ct);
+
+    /// <summary>Denies the step a notification is about.</summary>
+    public async ValueTask NotificationDeny(string approvalId, CancellationToken ct) => await DecideFromNotification(approvalId, false, ct);
+
+    /// <summary>A quick reply from a notification: yes, carry on.</summary>
+    public async ValueTask NotificationGoAhead(string sessionId, CancellationToken ct) =>
+        await QuickReply(sessionId, "Yes, go ahead.", ct);
+
+    /// <summary>A quick reply from a notification: stop and sum up.</summary>
+    public async ValueTask NotificationStopHere(string sessionId, CancellationToken ct) =>
+        await QuickReply(sessionId, "Stop here for now, and sum up where things stand.", ct);
+
+    private async ValueTask QuickReply(string sessionId, string text, CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new ReplyCommand(sessionId, text), ct);
+        await StopAllMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            Notices.Stack.Dismiss($"needs:{sessionId}");
+        }
+    }
+
+    /// <summary>Opens the card a notification is about.</summary>
+    public async ValueTask NotificationOpen(string sessionId, CancellationToken ct)
+    {
+        Notices.Stack.Keep(n => n.SessionId != sessionId);
+        await OpenCard(sessionId, ct);
+    }
+
+    /// <summary>Takes a notification off the screen.</summary>
+    public ValueTask NotificationDismiss(string key)
+    {
+        Notices.Stack.Dismiss(key);
+        return ValueTask.CompletedTask;
+    }
+
+    private async ValueTask DecideFromNotification(string approvalId, bool allow, CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new DecideCommand(approvalId, allow), ct);
+        await StopAllMessage.UpdateAsync(_ => result.Message, ct);
+        Notices.Stack.Keep(n => n.ApprovalId != approvalId);
+    }
+
+    private async IAsyncEnumerable<IImmutableList<DeckNotification>> WatchNotifications([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, EventArgs e) => changes.Writer.TryWrite(true);
+        Notices.Stack.Changed += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Notices.Stack.Shown;
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Notices.Stack.Changed -= OnChanged;
+        }
+    }
 
     // ── The kill switch ─────────────────────────────────────────────────────────
 

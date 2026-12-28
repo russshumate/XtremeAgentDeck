@@ -27,8 +27,57 @@ public partial record SettingsModel(
     IThemeService Theme,
     INavigator Navigator,
     HostRuntime Runtime,
-    RemoteAccess Remote)
+    RemoteAccess Remote,
+    NotificationCenter Notices)
 {
+    // ── Notifications ───────────────────────────────────────────────────────────
+
+    public IState<bool> NotifyNeedsYou => State<bool>.Value(this, () => Notices.Settings.NeedsYou);
+
+    public IState<bool> NotifyApprovals => State<bool>.Value(this, () => Notices.Settings.Approvals);
+
+    public IState<bool> NotifyFinished => State<bool>.Value(this, () => Notices.Settings.Finished);
+
+    public IState<bool> NotifyFailed => State<bool>.Value(this, () => Notices.Settings.Failed);
+
+    public IState<bool> QuietHours => State<bool>.Value(this, () => Notices.Settings.QuietHours);
+
+    /// <summary>When quiet hours start, as "22:00".</summary>
+    public IState<string> QuietFrom => State<string>.Value(this, () => TimeText(Notices.Settings.QuietFrom));
+
+    /// <summary>When quiet hours end, as "07:00".</summary>
+    public IState<string> QuietTo => State<string>.Value(this, () => TimeText(Notices.Settings.QuietTo));
+
+    public IState<string> NotificationsMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Saves which notifications to show, and quiet hours.</summary>
+    public async ValueTask SaveNotifications(CancellationToken ct)
+    {
+        if (!TryMinutes(await QuietFrom, out var from) || !TryMinutes(await QuietTo, out var to))
+        {
+            await NotificationsMessage.UpdateAsync(_ => "Write quiet hours as times, such as 22:00 and 07:00.", ct);
+            return;
+        }
+
+        await Notices.SaveAsync(new NotificationSettings(
+            await NotifyNeedsYou, await NotifyApprovals, await NotifyFinished, await NotifyFailed, await QuietHours, from, to), ct);
+        await NotificationsMessage.UpdateAsync(_ => "Saved.", ct);
+    }
+
+    private static string TimeText(int minutes) => $"{minutes / 60:00}:{minutes % 60:00}";
+
+    private static bool TryMinutes(string? text, out int minutes)
+    {
+        minutes = 0;
+        if (TimeSpan.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var time) && time >= TimeSpan.Zero && time < TimeSpan.FromDays(1))
+        {
+            minutes = (int)time.TotalMinutes;
+            return true;
+        }
+
+        return false;
+    }
+
     // ── Answering from companions: Claude Code's hooks ───────────────────────────
 
     /// <summary>The Claude Code settings file the hooks go in.</summary>

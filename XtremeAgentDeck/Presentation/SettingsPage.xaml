@@ -87,6 +87,31 @@
           </Border>
         </StackPanel>
 
+        <!-- Notifications: which kinds, and quiet hours. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="NotificationsSection">
+          <TextBlock Text="Notifications" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="What to be told about, on this device. Notifications carry only masked text, and a burst becomes one."
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="8">
+              <CheckBox Content="A session needs you" IsChecked="{Binding NotifyNeedsYou, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyNeedsYouBox" />
+              <CheckBox Content="A step waits for your yes" IsChecked="{Binding NotifyApprovals, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyApprovalsBox" />
+              <CheckBox Content="Work finished" IsChecked="{Binding NotifyFinished, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyFinishedBox" />
+              <CheckBox Content="A session failed" IsChecked="{Binding NotifyFailed, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyFailedBox" />
+              <Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8">
+                <CheckBox Content="Quiet hours from" IsChecked="{Binding QuietHours, Mode=TwoWay}" AutomationProperties.AutomationId="QuietHoursBox" />
+                <TextBox Grid.Column="1" Width="80" Text="{Binding QuietFrom, Mode=TwoWay}" AutomationProperties.Name="Quiet hours start" AutomationProperties.AutomationId="QuietFromBox" />
+                <TextBlock Grid.Column="2" Text="to" VerticalAlignment="Center" />
+                <TextBox Grid.Column="3" Width="80" Text="{Binding QuietTo, Mode=TwoWay}" AutomationProperties.Name="Quiet hours end" AutomationProperties.AutomationId="QuietToBox" />
+              </Grid>
+              <Button Command="{Binding SaveNotifications}" Content="Save" AutomationProperties.AutomationId="SaveNotificationsButton" />
+              <TextBlock Text="{Binding NotificationsMessage}" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
         <!-- Answering from companions: the deck's hooks in Claude Code. -->
         <StackPanel Spacing="8" AutomationProperties.AutomationId="HooksSection"
                     Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">

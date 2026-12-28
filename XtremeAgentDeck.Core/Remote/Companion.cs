@@ -85,6 +85,9 @@ public sealed class LinkedSessionSource(IHostLink link) : ISessionSource
     /// <summary>Raised when the host's status changes.</summary>
     public event EventHandler<HostStatus>? StatusChanged;
 
+    /// <summary>Raised with each new state of the board, for anything else that follows it (notifications).</summary>
+    public event EventHandler<IReadOnlyList<SessionCard>>? BoardUpdated;
+
     /// <summary>Raised for each notice from the host.</summary>
     public event EventHandler<HostNotice>? Notice;
 
@@ -102,7 +105,9 @@ public sealed class LinkedSessionSource(IHostLink link) : ISessionSource
                 case BoardUpdate update:
                     if (_replica.Apply(update))
                     {
-                        yield return _replica.Cards;
+                        var cards = _replica.Cards;
+                        BoardUpdated?.Invoke(this, cards);
+                        yield return cards;
                     }
 
                     break;

@@ -9,6 +9,10 @@ namespace XtremeAgentDeck.Core.Remote;
 public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider time) : IAgentControl
 {
     private bool _away;
+    private bool _askedAgain;
+
+    /// <summary>How long after its first approval a sample agent asks for the next step, to show a notification in demos.</summary>
+    public TimeSpan NextAskAfter { get; init; } = TimeSpan.FromSeconds(4);
 
     public bool IsAway => _away;
 
@@ -46,6 +50,23 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
             ? card with { Status = SessionStatus.Working, Wait = WaitKind.None, Detail = $"Running {approval.Request}", LastActivity = time.GetUtcNow() }
             : card with { Wait = WaitKind.TurnEnded, Detail = $"You said no to {approval.Headline}", LastActivity = time.GetUtcNow() });
         StatusChanged?.Invoke(this, EventArgs.Empty);
+        if (allow && !_askedAgain)
+        {
+            // Once, a little later, the agent asks for its next step: a fresh approval, so a demo shows a notification.
+            _askedAgain = true;
+            _ = Task.Delay(NextAskAfter, time).ContinueWith(_ =>
+            {
+                samples.Change(approval.SessionId, card => card with
+                {
+                    Status = SessionStatus.NeedsYou,
+                    Wait = WaitKind.Permission,
+                    Detail = "Permission: Bash · git commit -am 'Show the feed beside the board'",
+                    LastActivity = time.GetUtcNow(),
+                });
+                StatusChanged?.Invoke(this, EventArgs.Empty);
+            }, TaskScheduler.Default);
+        }
+
         return Ok(allow ? "Approved: the agent goes ahead." : "Denied: the agent was told no.");
     }
 
