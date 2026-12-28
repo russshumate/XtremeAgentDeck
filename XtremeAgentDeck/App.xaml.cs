@@ -233,9 +233,29 @@ public partial class App : Application
         if (UiSelfTest.ReportPathFromArgs() is { } report)
         {
             var code = await new UiSelfTest(MainWindow, report).RunAsync();
-            Environment.Exit(code);
+            EndWith(code);
         }
     }
+
+    /// <summary>
+    /// Ends the UI checks with their exit code. On Linux it skips the native clean-up of a normal exit: the window's
+    /// drawing threads are still running then, and now and then crash on what was just cleaned up, which would fail
+    /// checks that all passed. The report is written by now, so nothing is lost.
+    /// </summary>
+    private static void EndWith(int code)
+    {
+        Console.Out.Flush();
+        Console.Error.Flush();
+        if (OperatingSystem.IsLinux())
+        {
+            ExitNow(code);
+        }
+
+        Environment.Exit(code);
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "_exit")]
+    private static extern void ExitNow(int code);
 
     /// <summary>
     /// The real Claude Code sessions on a desktop that has them; the made-up sample sessions
