@@ -3,8 +3,44 @@ namespace XtremeAgentDeck.Core.Feed;
 using Board = XtremeAgentDeck.Core.Board;
 
 /// <summary>Made-up tickets for screenshots and demos. The keys, people and tasks are fictional.</summary>
-public sealed class SampleFeedSource(TimeProvider time) : IFeedSource
+public sealed class SampleFeedSource(TimeProvider time) : IFeedSource, ITicketDirectory
 {
+    // Made-up epics, and where the sample sessions' tickets stand.
+    private static readonly Dictionary<string, (string Title, string Status, string Epic)> Tickets = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["DECK-12"] = ("Feed panel beside the board", "In Progress", "DECK-3"),
+        ["DECK-14"] = ("Keep tokens in the system's secure store", "In Progress", "DECK-3"),
+        ["DECK-17"] = ("Arrow keys move between cards", "In Progress", "DECK-1"),
+        ["DECK-21"] = ("Settings page with Connections", "In Progress", "DECK-3"),
+        ["DECK-23"] = ("Pair a phone with the host", "In Progress", "DECK-2"),
+        ["DECK-26"] = ("Turn a ticket into agent work", "In Review", "DECK-3"),
+        ["DECK-29"] = ("Publish the relay image", "In Progress", "DECK-2"),
+        ["DECK-31"] = ("Encrypt messages end to end", "In Review", "DECK-2"),
+        ["DECK-33"] = ("Keep unchanged cards on screen when the board updates", "Done", "DECK-1"),
+        ["DECK-35"] = ("Focus the board on one scope", "Done", "DECK-1"),
+    };
+
+    private static readonly Dictionary<string, string> Epics = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["DECK-1"] = "The board",
+        ["DECK-2"] = "Remote",
+        ["DECK-3"] = "The feed",
+    };
+
+    public ValueTask<IReadOnlyList<TicketRef>> LookupAsync(IReadOnlyCollection<string> keys, CancellationToken ct) =>
+        ValueTask.FromResult<IReadOnlyList<TicketRef>>([.. keys
+            .Where(Tickets.ContainsKey)
+            .Select(k => (Key: k.ToUpperInvariant(), Ticket: Tickets[k]))
+            .Select(x => new TicketRef(x.Key)
+            {
+                Title = x.Ticket.Title,
+                Status = x.Ticket.Status,
+                IsDone = x.Ticket.Status == "Done",
+                Url = Board.SampleSessionSource.TicketSite + x.Key,
+                EpicKey = x.Ticket.Epic,
+                EpicTitle = Epics[x.Ticket.Epic],
+            })]);
+
     public string Id => "sample";
 
     public string Name => "Tickets";

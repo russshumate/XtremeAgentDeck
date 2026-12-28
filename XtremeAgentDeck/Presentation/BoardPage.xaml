@@ -105,9 +105,41 @@
                      TextWrapping="WrapWholeWords"
                      MaxLines="4"
                      TextTrimming="CharacterEllipsis" />
+          <!-- The tickets the session works on: key and status, a link to each, and its epic. -->
+          <ItemsControl ItemsSource="{Binding Tickets}"
+                        Visibility="{Binding HasTickets, Converter={StaticResource BoolToVisibility}}"
+                        IsTabStop="False"
+                        AutomationProperties.AutomationId="CardTickets">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="2" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Spacing="0">
+                  <HyperlinkButton Padding="0" NavigateUri="{Binding Link}"
+                                   ToolTipService.ToolTip="{Binding Title}"
+                                   AutomationProperties.Name="{Binding Text}"
+                                   AutomationProperties.AutomationId="CardTicketLink">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <FontIcon Glyph="&#xE71B;" FontSize="11" />
+                      <TextBlock Text="{Binding Text}" Style="{StaticResource CaptionTextBlockStyle}" />
+                    </StackPanel>
+                  </HyperlinkButton>
+                  <TextBlock Text="{Binding EpicText}"
+                             Visibility="{Binding HasEpic, Converter={StaticResource BoolToVisibility}}"
+                             Style="{StaticResource CaptionTextBlockStyle}"
+                             Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                             Margin="16,0,0,0"
+                             TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
           <StackPanel Orientation="Horizontal" Spacing="5"
-                      Visibility="{Binding HasSource, Converter={StaticResource BoolToVisibility}}"
-                      ToolTipService.ToolTip="Started from this ticket. Open the card to follow the link.">
+                      Visibility="{Binding ShowsSourceOnly, Converter={StaticResource BoolToVisibility}}"
+                      ToolTipService.ToolTip="Started from this. Open the card to follow the link.">
             <FontIcon Glyph="&#xE71B;" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
             <TextBlock Text="{Binding SourceText}" Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />

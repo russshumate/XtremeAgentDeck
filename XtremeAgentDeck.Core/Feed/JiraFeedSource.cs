@@ -14,7 +14,7 @@ namespace XtremeAgentDeck.Core.Feed;
 /// project to go by, only the open tickets assigned to you and the watched ones that changed. Its one write:
 /// when you start work on a ticket, it moves the ticket to In Progress.
 /// </summary>
-public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker
+public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker, ITicketDirectory
 {
     /// <summary>
     /// How many tickets one fetch reads at most, over as many pages as that takes. Not a cap on the feed: a
@@ -84,6 +84,83 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
     [GeneratedRegex("^[A-Z][A-Z0-9_]+-[0-9]+$")]
     private static partial Regex TicketKey();
 
+    /// <summary>
+    /// Looks the cards' tickets up: key, title, status, and the epic each belongs to (its parent when that is an
+    /// epic, or its parent's parent, as for a sub-task). Keys of projects this site doesn't have are left out.
+    /// </summary>
+    public async ValueTask<IReadOnlyList<TicketRef>> LookupAsync(IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn)
+        {
+            return [];
+        }
+
+        var valid = keys.Select(k => k.ToUpperInvariant()).Where(k => TicketKey().IsMatch(k)).Distinct().ToList();
+        var found = await LookupAllAsync(signIn.Connection, signIn.Token, valid, ct);
+
+        // A ticket whose parent isn't an epic (a sub-task under a task): its epic is the parent's parent.
+        var parents = found.Values.Where(t => t.ParentKey.Length > 0 && !t.ParentIsEpic).Select(t => t.ParentKey)
+            .Where(k => !found.ContainsKey(k)).Distinct().ToList();
+        var above = parents.Count > 0 ? await LookupAllAsync(signIn.Connection, signIn.Token, parents, ct) : [];
+
+        return [.. found.Values.Select(t =>
+        {
+            var (epicKey, epicTitle) = t.ParentIsEpic
+                ? (t.ParentKey, t.ParentTitle)
+                : (above.TryGetValue(t.ParentKey, out var p) || found.TryGetValue(t.ParentKey, out p)) && p.ParentIsEpic
+                    ? (p.ParentKey, p.ParentTitle)
+                    : ("", "");
+            return new TicketRef(t.Key)
+            {
+                Title = t.Summary,
+                Status = t.Status,
+                IsDone = t.IsDone,
+                Url = $"{signIn.Connection.Site}/browse/{t.Key}",
+                EpicKey = epicKey,
+                EpicTitle = epicTitle,
+            };
+        })];
+    }
+
+    private async Task<Dictionary<string, JiraTicket>> LookupAllAsync(JiraConnection connection, string token, List<string> keys, CancellationToken ct)
+    {
+        var found = new Dictionary<string, JiraTicket>(StringComparer.OrdinalIgnoreCase);
+        foreach (var batch in keys.Chunk(JiraSearch.PageSize))
+        {
+            try
+            {
+                foreach (var t in await client.LookupAsync(connection, token, batch, ct))
+                {
+                    found[t.Key] = t;
+                }
+            }
+            catch (JiraException e) when (e.Status == System.Net.HttpStatusCode.BadRequest)
+            {
+                // Jira refuses the whole search when one key's project doesn't exist: ask project by project.
+                foreach (var project in batch.GroupBy(k => k[..k.LastIndexOf('-')]))
+                {
+                    try
+                    {
+                        foreach (var t in await client.LookupAsync(connection, token, [.. project], ct))
+                        {
+                            found[t.Key] = t;
+                        }
+                    }
+                    catch (JiraException)
+                    {
+                        // Not a project on this site: those keys aren't Jira tickets here.
+                    }
+                }
+            }
+            catch (JiraException)
+            {
+                // Jira is unreachable now: the cards keep their keys, and ask again later.
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>The projects to read: the scope's ticket keys when it has some, otherwise the connection's.</summary>
     public static ImmutableList<string> ProjectsFor(FeedQuery query, JiraConnection connection) =>
         query.Scope.KeyPrefixes.IsEmpty
@@ -139,6 +216,9 @@ public sealed record JiraIssue(
     string Key, string Summary, string Status, string AssigneeId, string Assignee, string Reporter, DateTimeOffset Updated, string Description,
     bool IsDone = false);
 
+/// <summary>A ticket looked up for a card, with its parent.</summary>
+public sealed record JiraTicket(string Key, string Summary, string Status, bool IsDone, string ParentKey, string ParentTitle, bool ParentIsEpic);
+
 /// <summary>Jira's search, and reading its answer.</summary>
 public static partial class JiraSearch
 {
@@ -176,6 +256,62 @@ public static partial class JiraSearch
         }
 
         return all;
+    }
+
+    /// <summary>The fields a lookup asks for.</summary>
+    public static readonly string[] LookupFields = ["summary", "status", "parent", "issuetype"];
+
+    /// <summary>Looks tickets up by key (checked before they get here), with their parents.</summary>
+    public static async Task<IReadOnlyList<JiraTicket>> LookupAsync(
+        this JiraClient client, JiraConnection connection, string token, IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        if (keys.Count == 0)
+        {
+            return [];
+        }
+
+        using var request = JiraClient.Request(HttpMethod.Post, connection, token, "/rest/api/3/search/jql");
+        request.Content = JsonContent.Create(new { jql = $"key in ({string.Join(", ", keys)})", fields = LookupFields, maxResults = keys.Count });
+        using var json = await client.SendAsync(request, connection, ct);
+        return ReadTickets(json.RootElement);
+    }
+
+    /// <summary>The tickets in a lookup answer, each with its parent and whether that parent is an epic.</summary>
+    public static IReadOnlyList<JiraTicket> ReadTickets(JsonElement root)
+    {
+        if (!root.TryGetProperty("issues", out var issues) || issues.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var list = new List<JiraTicket>();
+        foreach (var issue in issues.EnumerateArray())
+        {
+            var key = JiraClient.Text(issue, "key");
+            if (key.Length == 0 || !issue.TryGetProperty("fields", out var fields))
+            {
+                continue;
+            }
+
+            fields.TryGetProperty("status", out var status);
+            fields.TryGetProperty("parent", out var parent);
+            var parentFields = parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty("fields", out var pf) ? pf : default;
+            var parentType = parentFields.ValueKind == JsonValueKind.Object && parentFields.TryGetProperty("issuetype", out var pt) ? pt : default;
+            var parentIsEpic = parentType.ValueKind == JsonValueKind.Object
+                && ((parentType.TryGetProperty("hierarchyLevel", out var level) && level.TryGetInt32(out var l) && l >= 1)
+                    || JiraClient.Text(parentType, "name").Equals("Epic", StringComparison.OrdinalIgnoreCase));
+            list.Add(new JiraTicket(
+                key,
+                JiraClient.Text(fields, "summary"),
+                JiraClient.Text(status, "name"),
+                status.ValueKind == JsonValueKind.Object && status.TryGetProperty("statusCategory", out var category)
+                    && JiraClient.Text(category, "key") == "done",
+                JiraClient.Text(parent, "key"),
+                JiraClient.Text(parentFields, "summary"),
+                parentIsEpic));
+        }
+
+        return list;
     }
 
     /// <summary>The token for the next page, or null when this was the last page.</summary>

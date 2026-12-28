@@ -59,6 +59,17 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => VisibleCards().Count == 12, "the whole board again");
         });
 
+        await Check("Cards show their tickets, and search finds them by key and status", async () =>
+        {
+            await WaitFor(() => Find("CardTicketLink").Count() == 10, "a ticket on each of the ten cards with one");
+            One<TextBox>("SearchBox").Text = "in review";
+            await WaitFor(() => VisibleCards().Count == 2, "the two cards whose tickets are in review");
+            One<TextBox>("SearchBox").Text = "DECK-29";
+            await WaitFor(() => VisibleCards().Count == 1, "the card for DECK-29");
+            One<TextBox>("SearchBox").Text = "";
+            await WaitFor(() => VisibleCards().Count == 12, "the whole board again");
+        });
+
         await Check("A card's details open beside the board, with a reply box", async () =>
         {
             InvokeCard("Keep tokens in the system's secure store");

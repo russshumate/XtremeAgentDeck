@@ -49,10 +49,16 @@ public partial record BoardModel(
     /// The sessions in the scope. Everything else on the screen derives from it. Work tied to a ticket the
     /// feed shows as open is kept out of Ready to archive, and the sessions you paused sit in Paused.
     /// </summary>
+    /// <remarks>Each card gets the tickets it works on, with their status and epic, looked up by the feed's sources.</remarks>
     private IFeed<IImmutableList<SessionCard>> Sessions =>
-        Feed.Combine(AllSessions, Scope, FeedSnapshots, Paused).Select(x => (IImmutableList<SessionCard>)SessionPauses.Apply(
-            TicketLinks.Settle(x.Item2.IsAll ? x.Item1 : x.Item1.Where(x.Item2.Includes), x.Item3.Items),
-            x.Item4 ?? SessionPauses.Empty));
+        Feed.Combine(AllSessions, Scope, FeedSnapshots, Paused).Select(x =>
+        {
+            var scoped = (x.Item2.IsAll ? x.Item1 : x.Item1.Where(x.Item2.Includes)).ToList();
+            Hub.WantTickets(TicketBook.KeysOf(scoped));
+            return (IImmutableList<SessionCard>)SessionPauses.Apply(
+                TicketBook.Attach(TicketLinks.Settle(scoped, x.Item3.Items), x.Item3),
+                x.Item4 ?? SessionPauses.Empty);
+        });
 
     /// <summary>
     /// A warning when the sessions came from an agent tool newer than any the board was checked with: its files

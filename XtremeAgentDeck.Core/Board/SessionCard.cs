@@ -40,6 +40,15 @@ public sealed record SessionCard(
     /// <summary>A short name for the source, such as its ticket key.</summary>
     public string SourceText => WorkLink.NameOf(SourceLink);
 
+    /// <summary>The tickets the session works on, with where each stands; filled in on the board from the feed.</summary>
+    public TicketList Tickets { get; init; } = TicketList.Empty;
+
+    /// <summary>True when the card shows its tickets.</summary>
+    public bool HasTickets => !Tickets.IsEmpty;
+
+    /// <summary>True when the card links to its source but that isn't a ticket it can show (an email, a page).</summary>
+    public bool ShowsSourceOnly => HasSource && !HasTickets;
+
     /// <summary>The version of the agent tool that wrote the session, when it says ("2.1.358").</summary>
     public string ToolVersion { get; init; } = "";
 

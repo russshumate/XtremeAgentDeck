@@ -135,6 +135,10 @@ public sealed record FeedSnapshot(ImmutableList<FeedItem> Items, ImmutableList<F
 {
     public static FeedSnapshot Empty { get; } = new([], []);
 
+    /// <summary>The tickets the board's sessions work on, by key, as the sources looked them up.</summary>
+    public ImmutableDictionary<string, TicketRef> Tickets { get; init; } =
+        ImmutableDictionary.Create<string, TicketRef>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The items in a scope, newest first, with their ages worked out.</summary>
     public ImmutableList<FeedItem> ItemsIn(FeedQuery query, DateTimeOffset now) =>
         [.. Items.Where(query.Includes).Select(i => i.At(now))];
@@ -162,6 +166,74 @@ public sealed class FeedHub
     private readonly SemaphoreSlim _refreshing = new(1, 1);
     private FeedQuery _query = FeedQuery.All;
     private TaskCompletionSource _wake = NewWake();
+
+    // Tickets looked up for the cards: what is known, when it was asked, and the keys the board wants.
+    private ImmutableDictionary<string, TicketRef> _tickets = ImmutableDictionary.Create<string, TicketRef>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTimeOffset> _askedAt = new(StringComparer.OrdinalIgnoreCase);
+    private ImmutableHashSet<string> _wanted = ImmutableHashSet.Create<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How long a ticket looked up for a card is kept before it is asked again.</summary>
+    public TimeSpan TicketsKeptFor { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The ticket keys the board's cards show: those not looked up lately are looked up at the next refresh, by
+    /// every source that can look tickets up.
+    /// </summary>
+    public void WantTickets(IEnumerable<string> keys)
+    {
+        var wanted = keys.ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
+        lock (_entries)
+        {
+            if (wanted.SetEquals(_wanted))
+            {
+                return;
+            }
+
+            var added = wanted.Except(_wanted);
+            _wanted = wanted;
+            if (!added.IsEmpty)
+            {
+                _wake.TrySetResult();
+            }
+        }
+    }
+
+    private async Task LookUpTickets(DateTimeOffset now, CancellationToken ct)
+    {
+        List<string> due;
+        lock (_entries)
+        {
+            due = [.. _wanted.Where(k => !_askedAt.TryGetValue(k, out var at) || now - at >= TicketsKeptFor)];
+            foreach (var key in due)
+            {
+                _askedAt[key] = now;
+            }
+        }
+
+        var directories = _sources.OfType<ITicketDirectory>().ToList();
+        if (due.Count == 0 || directories.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var directory in directories)
+        {
+            IReadOnlyList<TicketRef> found;
+            try
+            {
+                found = await directory.LookupAsync(due, ct);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                continue;
+            }
+
+            lock (_entries)
+            {
+                _tickets = _tickets.SetItems(found.Select(t => KeyValuePair.Create(t.Key, t)));
+            }
+        }
+    }
 
     public FeedHub(IEnumerable<IFeedSource> sources, TimeProvider time)
     {
@@ -265,6 +337,7 @@ public sealed class FeedHub
             }
 
             await Task.WhenAll(due.Select(d => FetchOne(d.Source, d.Entry, query, now, ct)));
+            await LookUpTickets(now, ct);
             return Snapshot();
         }
         finally
@@ -294,7 +367,7 @@ public sealed class FeedHub
                     return new FeedSourceState(s.Id, s.Name, e.IsConnected, e.LastFetched, e.Problem);
                 })
                 .ToImmutableList();
-            return new FeedSnapshot(items, states);
+            return new FeedSnapshot(items, states) { Tickets = _tickets };
         }
     }
 
@@ -369,7 +442,7 @@ public sealed class FeedHub
     }
 
     private static bool SameAs(FeedSnapshot a, FeedSnapshot b) =>
-        a.Items.SequenceEqual(b.Items) && a.Sources.SequenceEqual(b.Sources);
+        a.Items.SequenceEqual(b.Items) && a.Sources.SequenceEqual(b.Sources) && a.Tickets == b.Tickets;
 
     private static TaskCompletionSource NewWake() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
