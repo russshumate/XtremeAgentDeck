@@ -312,6 +312,7 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
             Status = issue.Status,
             IsDone = issue.IsDone,
             Body = issue.Description,
+            Labels = issue.Labels,
         };
     }
 
@@ -323,7 +324,11 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
 /// <param name="IsDone">True when the ticket's status is in Jira's Done category.</param>
 public sealed record JiraIssue(
     string Key, string Summary, string Status, string AssigneeId, string Assignee, string Reporter, DateTimeOffset Updated, string Description,
-    bool IsDone = false);
+    bool IsDone = false)
+{
+    /// <summary>The ticket's labels.</summary>
+    public ImmutableList<string> Labels { get; init; } = [];
+}
 
 /// <summary>A ticket looked up for a card, with its parent.</summary>
 public sealed record JiraTicket(string Key, string Summary, string Status, bool IsDone, string ParentKey, string ParentTitle, bool ParentIsEpic);
@@ -332,7 +337,7 @@ public sealed record JiraTicket(string Key, string Summary, string Status, bool 
 public static partial class JiraSearch
 {
     /// <summary>The fields a search asks for.</summary>
-    public static readonly string[] Fields = ["summary", "status", "assignee", "reporter", "updated", "description"];
+    public static readonly string[] Fields = ["summary", "status", "assignee", "reporter", "updated", "description", "labels"];
 
     /// <summary>The most tickets one page of a search asks for; Jira returns at most 100 a page.</summary>
     public const int PageSize = 100;
@@ -465,7 +470,12 @@ public static partial class JiraSearch
                 ParseTime(JiraClient.Text(fields, "updated")),
                 fields.TryGetProperty("description", out var description) ? AdfText(description) : "",
                 status.ValueKind == JsonValueKind.Object && status.TryGetProperty("statusCategory", out var category)
-                    && JiraClient.Text(category, "key") == "done"));
+                    && JiraClient.Text(category, "key") == "done")
+            {
+                Labels = fields.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
+                    ? [.. labels.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.String).Select(l => l.GetString()!)]
+                    : [],
+            });
         }
 
         return list;

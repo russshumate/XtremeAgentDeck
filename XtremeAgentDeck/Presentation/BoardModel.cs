@@ -1222,6 +1222,10 @@ public partial record BoardModel(
     public async ValueTask OpenSettings(CancellationToken ct) =>
         await Navigator.NavigateViewModelAsync<SettingsModel>(this, cancellation: ct);
 
+    /// <summary>Opens the Autopilot screen: triggers, limits and guardrails on the host.</summary>
+    public async ValueTask OpenAutopilot(CancellationToken ct) =>
+        await Navigator.NavigateViewModelAsync<AutopilotModel>(this, cancellation: ct);
+
     /// <summary>Switches between the light and dark themes.</summary>
     public async ValueTask ToggleTheme() =>
         await Theme.SetThemeAsync(Theme.IsDark ? AppTheme.Light : AppTheme.Dark);

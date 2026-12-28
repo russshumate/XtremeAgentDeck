@@ -38,6 +38,9 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     /// <summary>True when it is yours to act on: a ticket assigned to you, mail addressed to you.</summary>
     public bool IsMine { get; init; }
 
+    /// <summary>The item's labels in its source (a ticket's or an issue's); trigger rules can ask for one.</summary>
+    public ImmutableList<string> Labels { get; init; } = [];
+
     /// <summary>How long ago it changed, as short text ("4m", "2h").</summary>
     public string AgeText { get; init; } = "";
 

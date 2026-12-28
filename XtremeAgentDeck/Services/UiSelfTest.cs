@@ -164,6 +164,23 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("InboxPanel"), "the inbox to close");
         });
 
+        await Check("Autopilot lists the trigger rules, off until turned on, and a rule can be added and removed", async () =>
+        {
+            Invoke("AutopilotButton");
+            await WaitFor(() => Find("AutopilotBackButton").Any() && One<Button>("AutopilotBackButton").Command is { } back && back.CanExecute(null), "Autopilot");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off");
+            await WaitFor(() => One<ItemsControl>("RuleList").Items.Count == 2, "the two sample rules");
+            One<TextBox>("RuleFilterBox").Text = "key:DECK billing";
+            await WaitFor(() => One<Button>("AddRuleButton").Command is { } add && add.CanExecute(null), "Add rule to be ready");
+            Invoke("AddRuleButton");
+            await WaitFor(() => One<ItemsControl>("RuleList").Items.Count == 3, "the new rule");
+            Expect(((TriggerRule)One<ItemsControl>("RuleList").Items[2]).Summary, "billing", "Read and summarize first");
+            Press(Find("RemoveRuleButton").OfType<Button>().Last());
+            await WaitFor(() => One<ItemsControl>("RuleList").Items.Count == 2, "the rule to go");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
         await Check("Settings opens and goes back", async () =>
         {
             Invoke("SettingsButton");

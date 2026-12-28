@@ -1,0 +1,122 @@
+using System.Runtime.CompilerServices;
+using XtremeAgentDeck.Core.Automation;
+
+namespace XtremeAgentDeck.Presentation;
+
+/// <summary>
+/// The Autopilot screen: what the host does with new work on its own, and the guardrails around it. Everything here
+/// lives on the host; this screen reads it and edits it through commands, the same on the desktop and on a companion.
+/// </summary>
+public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator)
+{
+    /// <summary>Where the host's autopilot stands, as last heard.</summary>
+    private IFeed<AutopilotState> StateNow => Feed.AsyncEnumerable(WatchState);
+
+    private AutopilotState Latest => Runtime.Board.Autopilot ?? new AutopilotState();
+
+    private async IAsyncEnumerable<AutopilotState> WatchState([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, AutopilotState e) => changes.Writer.TryWrite(true);
+        Runtime.Board.AutopilotChanged += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Latest;
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Runtime.Board.AutopilotChanged -= OnChanged;
+        }
+    }
+
+    /// <summary>A line on how the last change went.</summary>
+    public IState<string> Message => State<string>.Value(this, () => "");
+
+    public async ValueTask GoBack(CancellationToken ct) => await Navigator.NavigateBackAsync(this, cancellation: ct);
+
+    private async ValueTask Send(AutomationCommand command, CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(command, ct);
+        await Message.UpdateAsync(_ => result.Message, ct);
+    }
+
+    // ── Triggers ────────────────────────────────────────────────────────────────
+
+    /// <summary>Whether triggers run, in a line.</summary>
+    public IFeed<string> TriggersText => StateNow.Select(s => s.Triggers.StateText);
+
+    /// <summary>The switch's words.</summary>
+    public IFeed<string> TriggersButtonText => StateNow.Select(s => s.Triggers.IsOn ? "Turn triggers off" : "Turn triggers on");
+
+    /// <summary>The rules, in the order they are tried.</summary>
+    public IListFeed<TriggerRule> Rules => StateNow.Select(s => (IImmutableList<TriggerRule>)s.Triggers.Rules).AsListFeed();
+
+    /// <summary>True when there is no rule yet.</summary>
+    public IFeed<bool> HasNoRules => StateNow.Select(s => s.Triggers.Rules.IsEmpty);
+
+    /// <summary>Turns triggers on or off. Turning them on doesn't act on what is in the feed already.</summary>
+    public async ValueTask ToggleTriggers(CancellationToken ct) =>
+        await Send(new SaveTriggersCommand(Latest.Triggers with { IsOn = !Latest.Triggers.IsOn }), ct);
+
+    /// <summary>The source choices: any source, then each of the host's.</summary>
+    public IFeed<IImmutableList<string>> SourceChoices => StateNow.Select(s =>
+        (IImmutableList<string>)ImmutableList.Create(AnySource).AddRange(s.Sources.Count > 0 ? s.Sources : ["Jira", "GitHub", "Outlook", "Team"]));
+
+    public const string AnySource = "Any source";
+
+    /// <summary>What a rule can do, in words.</summary>
+    public IImmutableList<string> ActionChoices { get; } =
+        [.. new[] { NewWorkAction.WaitForYou, NewWorkAction.Summarize, NewWorkAction.Start }.Select(a => new TriggerRule { Action = a }.ActionText)];
+
+    public IState<string> RuleSource => State<string>.Value(this, () => AnySource);
+
+    public IState<string> RuleFilter => State<string>.Value(this, () => "");
+
+    public IState<string> RuleAction => State<string>.Value(this, () => new TriggerRule { Action = NewWorkAction.Summarize }.ActionText);
+
+    public IState<string> RuleLabel => State<string>.Value(this, () => "");
+
+    public IState<string> RuleRepository => State<string>.Value(this, () => "");
+
+    public IState<bool> RuleMineOnly => State<bool>.Value(this, () => true);
+
+    /// <summary>Adds a rule from the form, at the end of the list.</summary>
+    public async ValueTask AddRule(CancellationToken ct)
+    {
+        var actionText = await RuleAction ?? "";
+        var action = Enum.GetValues<NewWorkAction>().FirstOrDefault(a => new TriggerRule { Action = a }.ActionText == actionText);
+        var source = await RuleSource ?? AnySource;
+        var rule = new TriggerRule
+        {
+            Source = source == AnySource ? "" : source,
+            Filter = (await RuleFilter ?? "").Trim(),
+            Action = action,
+            Label = (await RuleLabel ?? "").Trim(),
+            Repository = (await RuleRepository ?? "").Trim(),
+            MineOnly = await RuleMineOnly,
+        };
+        await Send(new SaveTriggersCommand(Latest.Triggers.WithRule(rule)), ct);
+        if (Latest.Triggers.Rules.Any(r => r.Id == rule.Id))
+        {
+            await RuleFilter.UpdateAsync(_ => "", ct);
+            await RuleLabel.UpdateAsync(_ => "", ct);
+        }
+    }
+
+    /// <summary>Removes a rule.</summary>
+    public async ValueTask RemoveRule(string id, CancellationToken ct) =>
+        await Send(new SaveTriggersCommand(Latest.Triggers.WithoutRule(id)), ct);
+
+    /// <summary>Turns one rule off, or on again, keeping it.</summary>
+    public async ValueTask ToggleRule(string id, CancellationToken ct)
+    {
+        if (Latest.Triggers.Rules.FirstOrDefault(r => r.Id == id) is { } rule)
+        {
+            await Send(new SaveTriggersCommand(Latest.Triggers.WithRule(rule with { Enabled = !rule.Enabled })), ct);
+        }
+    }
+}

@@ -125,6 +125,14 @@ public partial class App : Application
                             ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
                             : JsonFilePauseStore.ForCurrentUser();
                         var runtime = HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource, pauses);
+                        // The autopilot works next to the engine: trigger rules, limits and guardrails, kept on the host.
+                        var autopilot = new Autopilot(runtime.Engine!, sp.GetRequiredService<ISettingsStore>(), time)
+                        {
+                            RepositoryExists = agents is SampleSessionSource ? _ => true : Directory.Exists,
+                            SourceNames = [.. sp.GetRequiredService<FeedHub>().Sources.Select(s => s.Name)],
+                        };
+                        runtime.Autopilot = autopilot;
+                        _ = StartAutopilotAsync(autopilot, agents is SampleSessionSource, runtime.Stopping);
                         OpenLocalDoor(runtime.Engine!);
                         return runtime;
                     });
@@ -318,6 +326,26 @@ public partial class App : Application
     /// <summary>Where the Hub on this machine says how to reach it; the sample sessions get a file of their own.</summary>
     private static string LocalHubPath() => IsSampleMode() ? AppData.PathOf("sample-hub.json") : LocalHubInfo.DefaultPath;
 
+    /// <summary>
+    /// Reads the autopilot's saved settings. The sample host starts with two example rules, off, so the screen has
+    /// something to show; nothing runs until you turn triggers on.
+    /// </summary>
+    private static async Task StartAutopilotAsync(Autopilot autopilot, bool isSample, CancellationToken ct)
+    {
+        try
+        {
+            await autopilot.LoadAsync(ct);
+            if (isSample && autopilot.Triggers.Rules.IsEmpty)
+            {
+                await autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveTriggersCommand(SampleRules.Triggers), ct);
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            RecentLog.Shared.Add($"{DateTimeOffset.Now:HH:mm:ss} The autopilot couldn't start: {e.Message}");
+        }
+    }
+
     /// <summary>Lets a Deck on this machine connect without pairing. The app works without it, so a failure is only logged.</summary>
     private static void OpenLocalDoor(HostEngine engine)
     {
@@ -378,14 +406,16 @@ public partial class App : Application
             new ViewMap<BoardPage, BoardModel>(),
             new ViewMap<SettingsPage, SettingsModel>(),
             new ViewMap<DevicesPage, DevicesModel>(),
-            new ViewMap<ConnectPage, ConnectModel>()
+            new ViewMap<ConnectPage, ConnectModel>(),
+            new ViewMap<AutopilotPage, AutopilotModel>()
         );
 
         routes.Register(
             new RouteMap("Board", View: views.FindByViewModel<BoardModel>(), IsDefault: true),
             new RouteMap("Settings", View: views.FindByViewModel<SettingsModel>()),
             new RouteMap("Devices", View: views.FindByViewModel<DevicesModel>()),
-            new RouteMap("Connect", View: views.FindByViewModel<ConnectModel>())
+            new RouteMap("Connect", View: views.FindByViewModel<ConnectModel>()),
+            new RouteMap("Autopilot", View: views.FindByViewModel<AutopilotModel>())
         );
     }
 }

@@ -77,6 +77,7 @@ public sealed record DetailsData(
 [JsonDerivedType(typeof(HostNotice), "notice")]
 [JsonDerivedType(typeof(Welcome), "welcome")]
 [JsonDerivedType(typeof(HostStatus), "status")]
+[JsonDerivedType(typeof(AutopilotUpdate), "autopilot")]
 public abstract record HostMessage;
 
 /// <summary>A board update: either the whole board or the changes since a version the companion has.</summary>
@@ -105,6 +106,9 @@ public sealed record ApprovalsUpdate(ImmutableList<Approval> Approvals) : HostMe
 /// <param name="Away">True while sessions that stop wait for an answer from a companion instead of the desktop.</param>
 /// <param name="CanAnswer">True when the host can pass replies and approvals to its agents (their hooks are in place).</param>
 public sealed record HostStatus(bool Away, bool CanAnswer) : HostMessage;
+
+/// <summary>The host working on its own: trigger rules and where they stand. Sent whole: it is small.</summary>
+public sealed record AutopilotUpdate(Automation.AutopilotState State) : HostMessage;
 
 /// <summary>The host's answer to <see cref="Introduce"/>: the connection is open.</summary>
 /// <param name="HostName">The host's name, to show on the companion.</param>
@@ -170,6 +174,7 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(AwayCommand), "away")]
 [JsonDerivedType(typeof(PauseCommand), "pause")]
 [JsonDerivedType(typeof(ResumeCommand), "resume")]
+[JsonDerivedType(typeof(SaveTriggersCommand), "save-triggers")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -238,6 +243,15 @@ public sealed record ResumeCommand(string Session) : HostCommand
 {
     public override string? SessionId => Session;
     public override string Summary => "Resumed";
+}
+
+/// <summary>A command for the host's autopilot: triggers, limits, guardrails and the work it follows.</summary>
+public abstract record AutomationCommand : HostCommand;
+
+/// <summary>Turns triggers on or off and saves their rules, on the host.</summary>
+public sealed record SaveTriggersCommand(Automation.TriggerSettings Triggers) : AutomationCommand
+{
+    public override string Summary => Triggers.IsOn ? "Saved the trigger rules (on)" : "Saved the trigger rules (off)";
 }
 
 /// <summary>How a command went, in one line for the person who sent it.</summary>

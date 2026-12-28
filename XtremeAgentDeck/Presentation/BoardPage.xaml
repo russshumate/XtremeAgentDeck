@@ -706,6 +706,13 @@
                        AutomationProperties.AutomationId="AwayText" />
           </StackPanel>
         </Button>
+        <Button Command="{Binding OpenAutopilot}"
+                ToolTipService.ToolTip="Autopilot: what starts on its own, limits, and what never happens without you"
+                AutomationProperties.Name="Autopilot"
+                Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}"
+                AutomationProperties.AutomationId="AutopilotButton">
+          <FontIcon Glyph="&#xE945;" FontSize="16" />
+        </Button>
         <Button Command="{Binding OpenReport}"
                 ToolTipService.ToolTip="Report a problem with the app: it becomes a ticket in the app's own project"
                 AutomationProperties.Name="Report an issue"

@@ -86,6 +86,16 @@ public interface IAgentControl
     event EventHandler? StatusChanged;
 }
 
+/// <summary>The host working on its own (triggers, limits, guardrails): what the engine hands its commands to.</summary>
+public interface IHostAutomation
+{
+    /// <summary>Where it stands, for a companion that just connected.</summary>
+    AutopilotUpdate Update();
+
+    /// <summary>Does what a companion asks of it.</summary>
+    ValueTask<CommandResult> ExecuteAsync(DeviceRef device, AutomationCommand command, CancellationToken ct);
+}
+
 /// <summary>An agent tool the host can't drive: every command says so.</summary>
 public sealed class NoAgentControl : IAgentControl
 {
@@ -214,6 +224,9 @@ public sealed class HostEngine
         return new ApprovalsUpdate(ApprovalRanking.Rank(enriched));
     }
 
+    /// <summary>The host working on its own, when it does: triggers, limits, guardrails.</summary>
+    public IHostAutomation? Automation { get; set; }
+
     /// <summary>The agents' control: replies, steering, approvals, the kill switch.</summary>
     public IAgentControl Agents => _agents;
 
@@ -313,6 +326,7 @@ public sealed class HostEngine
         {
             BoardUpdate update => For(device, new BoardSnapshot(update.Version, [.. Snapshot().Cards.Where(c => device.MaySee(c.ToCard())).Select(WithoutNote)])),
             ApprovalsUpdate => new ApprovalsUpdate([]),
+            AutopilotUpdate => null,
             HostNotice { Kind: HostNotice.Revoked } notice => notice,
             HostNotice => null,
             _ => For(device, message),
@@ -491,6 +505,11 @@ public sealed class HostEngine
                             yield return approvals;
                         }
 
+                        if (Automation is { } automation && ForViewer(device, automation.Update()) is { } autopilot)
+                        {
+                            yield return autopilot;
+                        }
+
                     }
 
                     first = false;
@@ -613,6 +632,8 @@ public sealed class HostEngine
             StopAllCommand => await _agents.StopAllAsync(Running(), ct),
             PauseCommand pause => await SetPauseAsync(pause.Session, pause.Note, true, ct),
             ResumeCommand resume => await SetPauseAsync(resume.Session, null, false, ct),
+            AutomationCommand automation when Automation is { } autopilot => await autopilot.ExecuteAsync(device, automation, ct),
+            AutomationCommand => CommandResult.Failed("This host doesn't run triggers."),
             _ => CommandResult.Failed("The host doesn't know that command."),
         };
     }
