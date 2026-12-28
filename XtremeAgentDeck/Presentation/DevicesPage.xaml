@@ -135,6 +135,18 @@
                       <TextBlock Text="{Binding Detail}" Style="{StaticResource Secondary}" />
                       <TextBlock Text="{Binding Fingerprint}" Style="{StaticResource Secondary}" FontFamily="Consolas" />
                     </StackPanel>
+                    <Button Grid.Column="2"
+                            VerticalAlignment="Center"
+                            Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.Revoke}"
+                            CommandParameter="{Binding Id}"
+                            ToolTipService.ToolTip="Remove this device: it is cut off at once and must pair again"
+                            AutomationProperties.Name="{Binding RevokeName}"
+                            AutomationProperties.AutomationId="RevokeDeviceButton">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                        <TextBlock Text="Remove" />
+                      </StackPanel>
+                    </Button>
                   </Grid>
                 </Border>
               </DataTemplate>

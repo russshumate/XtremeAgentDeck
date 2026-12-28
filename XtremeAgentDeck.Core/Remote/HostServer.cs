@@ -85,6 +85,33 @@ public sealed class HostServer : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Revokes a device: forgets it, and cuts off every connection it has open right now, even mid-session. It must pair
+    /// again to come back. Returns false when it wasn't paired.
+    /// </summary>
+    public async Task<bool> RevokeAsync(string deviceId, CancellationToken ct)
+    {
+        var removed = await Devices.RemoveAsync(deviceId, ct);
+        foreach (var connection in _connections.Values.Where(c => c.Device?.Id == deviceId).ToList())
+        {
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await connection.Channel!.SendAsync(
+                    ProtocolCodec.Encode(new HostNotice(HostNotice.Revoked, $"{HostName} removed this device. Pair it again to reconnect.")),
+                    timeout.Token);
+            }
+            catch (Exception e) when (e is OperationCanceledException or IOException or System.Net.WebSockets.WebSocketException or ObjectDisposedException)
+            {
+                // Cut off either way.
+            }
+
+            await connection.CloseAsync();
+        }
+
+        return removed;
+    }
+
     /// <summary>The invite for the pairing window that is open, for each address the host can be reached at.</summary>
     public PairingInvite? Invite(IEnumerable<string> addresses) =>
         Pairing.Code is { } code ? new PairingInvite([.. addresses], Convert.ToBase64String(PublicKey), code, HostName) : null;
@@ -167,8 +194,10 @@ public sealed class HostServer : IAsyncDisposable
         {
             _connections.TryRemove(connection.Key, out _);
             await connection.CloseAsync();
-            if (connection.Device is not null)
+            if (connection.Device is { } left)
             {
+                // Last seen: when it left, too.
+                await Devices.TouchAsync(left.Id, CancellationToken.None);
                 ConnectionsChanged?.Invoke(this, EventArgs.Empty);
             }
         }

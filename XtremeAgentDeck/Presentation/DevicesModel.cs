@@ -28,6 +28,9 @@ public partial record DevicesModel(RemoteAccess Remote, INavigator Navigator)
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>Removes a paired device: it is cut off at once, even mid-session, and must pair again.</summary>
+    public async ValueTask Revoke(string deviceId, CancellationToken ct) => await Remote.RevokeAsync(deviceId, ct);
+
     /// <summary>Back to where you came from.</summary>
     public async ValueTask GoBack(CancellationToken ct) => await Navigator.NavigateBackAsync(this, cancellation: ct);
 }

@@ -214,3 +214,98 @@ internal sealed class ManualTime : TimeProvider
 
     public void Advance(TimeSpan by) => _now += by;
 }
+
+/// <summary>The list of paired devices, and revoking one.</summary>
+public class RevokeTests
+{
+    [Test]
+    public async Task Revoking_a_device_cuts_it_off_mid_session()
+    {
+        var engine = new HostEngine(new ListSource(), new FakeStarter());
+        engine.Publish([Card("a")]);
+        await using var server = await PairingTests.StartHost(engine);
+        var (host, me) = await PairingTests.Pair(server);
+        await using var link = new RemoteHostLink(host, me, PairingTests.WebSockets) { FirstRetryDelay = TimeSpan.FromMilliseconds(50) };
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var messages = new List<HostMessage>();
+
+        await foreach (var message in link.WatchAsync(0, cts.Token))
+        {
+            messages.Add(message);
+            if (message is BoardSnapshot)
+            {
+                server.ConnectedDeviceIds.Should().ContainSingle();
+                (await server.RevokeAsync(host.DeviceId, cts.Token)).Should().BeTrue();
+            }
+        }
+
+        messages.OfType<HostNotice>().Should().ContainSingle().Which.Kind.Should().Be(HostNotice.Revoked);
+        link.Status.State.Should().Be(LinkState.Refused);
+        server.Devices.Devices.Should().BeEmpty();
+        (await link.SendAsync(new StartCommand("/code/shop", "x"), cts.Token)).Succeeded.Should().BeFalse();
+    }
+
+    [Test]
+    public async Task A_revoked_device_cannot_connect_again()
+    {
+        await using var server = await PairingTests.StartHost(new HostEngine(new ListSource(), new FakeStarter()));
+        var (host, me) = await PairingTests.Pair(server);
+        await server.RevokeAsync(host.DeviceId, CancellationToken.None);
+        await using var link = new RemoteHostLink(host, me, PairingTests.WebSockets);
+
+        await foreach (var _ in link.WatchAsync(0, PairingTests.Soon))
+        {
+        }
+
+        link.Status.State.Should().Be(LinkState.Refused);
+        link.Connections.Should().Be(0);
+    }
+
+    [Test]
+    public async Task Revoking_one_device_leaves_the_others_connected()
+    {
+        var engine = new HostEngine(new ListSource(), new FakeStarter());
+        engine.Publish([Card("a")]);
+        await using var server = await PairingTests.StartHost(engine);
+        var (laptop, laptopKeys) = await PairingTests.Pair(server, "Laptop");
+        var (phone, _) = await PairingTests.Pair(server, "Phone");
+        await using var link = new RemoteHostLink(laptop, laptopKeys, PairingTests.WebSockets);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await using var watch = link.WatchAsync(0, cts.Token).GetAsyncEnumerator(cts.Token);
+        await watch.MoveNextAsync();
+
+        await server.RevokeAsync(phone.DeviceId, cts.Token);
+        engine.Publish([Card("a"), Card("b")]);
+
+        (await watch.MoveNextAsync()).Should().BeTrue();
+        watch.Current.Should().BeOfType<BoardDelta>();
+        server.Devices.Devices.Select(d => d.Name).Should().Equal("Laptop");
+    }
+
+    [Test]
+    public async Task Devices_are_kept_between_runs_with_when_they_were_last_seen()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"devices-{Guid.NewGuid():N}.json");
+        try
+        {
+            var time = new ManualTime();
+            var registry = await DeviceRegistry.LoadAsync(new JsonFileDeviceStore(path), time, CancellationToken.None);
+            var key = DeviceKeys.Create().PublicKey;
+            var device = await registry.AddAsync(key, "Ana's phone\n", "Android", CancellationToken.None);
+            time.Advance(TimeSpan.FromHours(2));
+            await registry.TouchAsync(device.Id, CancellationToken.None);
+
+            var again = await DeviceRegistry.LoadAsync(new JsonFileDeviceStore(path), time, CancellationToken.None);
+
+            var kept = again.Find(key)!;
+            kept.Name.Should().Be("Ana's phone");
+            kept.LastSeen.Should().Be(time.GetUtcNow());
+            kept.PairedAt.Should().Be(time.GetUtcNow() - TimeSpan.FromHours(2));
+            File.ReadAllText(path).Should().NotContain("private");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}

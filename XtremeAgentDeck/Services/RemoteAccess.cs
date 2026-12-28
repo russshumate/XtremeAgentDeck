@@ -40,6 +40,8 @@ public sealed record PairingView(string Link, string Code, string Addresses, str
 /// <summary>A paired device in the list.</summary>
 public sealed partial record DeviceRow(string Id, string Name, string Detail, string Fingerprint)
 {
+    public string RevokeName => $"Remove {Name}";
+
     public static DeviceRow From(PairedDevice device, bool isConnected) => new(
         device.Id,
         device.Name,
@@ -152,6 +154,15 @@ public sealed class RemoteAccess
         }
 
         _server?.Pairing.Open();
+    }
+
+    /// <summary>Removes a paired device and cuts it off at once.</summary>
+    public async Task RevokeAsync(string deviceId, CancellationToken ct)
+    {
+        if (_server is not null)
+        {
+            await _server.RevokeAsync(deviceId, ct);
+        }
     }
 
     /// <summary>Takes the pairing code off the screen; it stops working.</summary>
