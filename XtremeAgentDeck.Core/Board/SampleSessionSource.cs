@@ -68,6 +68,8 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
                 SessionStatus.NeedsYou, "Permission: Bash · dotnet test", Ago(42)) { Wait = WaitKind.Permission },
             new("s2", "Keep tokens in the system's secure store", Deck, "agent/deck-14-secure-store", "Claude Code",
                 SessionStatus.NeedsYou, "Asks: read the Keychain through the security tool, or a native binding?", Ago(18)) { Wait = WaitKind.Question },
+            new("s12", "Publish the relay image", Relay, "agent/deck-29-relay-image", "Claude Code",
+                SessionStatus.NeedsYou, "Permission: Bash · git push origin agent/deck-29-relay-image", Ago(7)) { Wait = WaitKind.Permission },
             new("s3", "Screenshots for the README", Site, "docs/readme-screenshots", "Claude Code",
                 SessionStatus.NeedsYou, "The screenshots are in docs/images, ready for a look.", Ago(5)) { Wait = WaitKind.TurnEnded },
 

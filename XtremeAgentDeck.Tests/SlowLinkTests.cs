@@ -93,7 +93,7 @@ public class SlowLinkTests
         {
             await watch.MoveNextAsync();
         }
-        while (watch.Current is HostStatus);
+        while (watch.Current is HostStatus or ApprovalsUpdate);
 
         var delta = (BoardDelta)watch.Current;
         delta.FromVersion.Should().Be(1);

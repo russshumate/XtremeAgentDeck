@@ -188,12 +188,77 @@ public partial record BoardModel(
     public async ValueTask OpenCard(string id, CancellationToken ct)
     {
         await NewSessionOpen.UpdateAsync(_ => false, ct);
+        await InboxOpen.UpdateAsync(_ => false, ct);
         await OpenCardId.UpdateAsync(_ => id, ct);
     }
 
     /// <summary>True while the side panel shows something: a card's details or a new session.</summary>
     public IFeed<bool> IsSidePanelOpen =>
-        Feed.Combine(IsDetailsOpen, NewSessionOpen).Select(x => x.Item1 || x.Item2);
+        Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen).Select(x => x.Item1 || x.Item2 || x.Item3);
+
+    // ── The approvals inbox ─────────────────────────────────────────────────────
+
+    /// <summary>True while the inbox shows in the side panel.</summary>
+    public IState<bool> InboxOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>Every decision waiting on the host, most urgent first.</summary>
+    private IFeed<IImmutableList<Approval>> WaitingApprovals => Feed.AsyncEnumerable(WatchApprovals);
+
+    /// <summary>The decisions in the inbox.</summary>
+    public IListFeed<Approval> Approvals => WaitingApprovals.AsListFeed();
+
+    /// <summary>True when nothing waits for a decision.</summary>
+    public IFeed<bool> InboxIsEmpty => WaitingApprovals.Select(a => a.Count == 0);
+
+    /// <summary>The inbox button: how many decisions wait.</summary>
+    public IFeed<string> InboxText => WaitingApprovals.Select(a => a.Count == 0 ? "Inbox" : $"Inbox ({a.Count})");
+
+    /// <summary>Opens the inbox, or closes it.</summary>
+    public async ValueTask ToggleInbox(CancellationToken ct)
+    {
+        var open = !(await InboxOpen);
+        if (open)
+        {
+            await NewSessionOpen.UpdateAsync(_ => false, ct);
+            await OpenCardId.UpdateAsync(_ => "", ct);
+        }
+
+        await InboxOpen.UpdateAsync(_ => open, ct);
+    }
+
+    /// <summary>Approves a waiting step: the agent goes ahead.</summary>
+    public async ValueTask Approve(string approvalId, CancellationToken ct) => await Decide(approvalId, true, ct);
+
+    /// <summary>Denies a waiting step: the agent is told no.</summary>
+    public async ValueTask Deny(string approvalId, CancellationToken ct) => await Decide(approvalId, false, ct);
+
+    /// <summary>How the last decision went.</summary>
+    public IState<string> InboxMessage => State<string>.Value(this, () => "");
+
+    private async ValueTask Decide(string approvalId, bool allow, CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new DecideCommand(approvalId, allow), ct);
+        await InboxMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
+    private async IAsyncEnumerable<IImmutableList<Approval>> WatchApprovals([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, ImmutableList<Approval> e) => changes.Writer.TryWrite(true);
+        Runtime.Board.ApprovalsChanged += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Runtime.Board.Approvals;
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Runtime.Board.ApprovalsChanged -= OnChanged;
+        }
+    }
 
     /// <summary>True while the form for a new session is open.</summary>
     public IState<bool> NewSessionOpen => State<bool>.Value(this, () => false);

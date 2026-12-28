@@ -54,6 +54,12 @@ public interface IAgentControl
 
     ValueTask<CommandResult> SetAwayAsync(bool on, CancellationToken ct);
 
+    /// <summary>The decisions waiting: permission prompts and other stops only you can decide.</summary>
+    IReadOnlyList<Approval> Approvals { get; }
+
+    /// <summary>Approves or denies a waiting decision.</summary>
+    ValueTask<CommandResult> DecideAsync(string approvalId, bool allow, string? message, CancellationToken ct);
+
     /// <summary>Raised when <see cref="IsAway"/> or <see cref="CanAnswer"/> changes.</summary>
     event EventHandler? StatusChanged;
 }
@@ -76,6 +82,10 @@ public sealed class NoAgentControl : IAgentControl
     public bool CanAnswer => false;
 
     public ValueTask<CommandResult> SetAwayAsync(bool on, CancellationToken ct) => No();
+
+    public IReadOnlyList<Approval> Approvals => [];
+
+    public ValueTask<CommandResult> DecideAsync(string approvalId, bool allow, string? message, CancellationToken ct) => No();
 
     public event EventHandler? StatusChanged { add { } remove { } }
 }
@@ -111,7 +121,34 @@ public sealed class HostEngine
         _agents = agents ?? new NoAgentControl();
         Audit = audit ?? new InMemoryAuditLog();
         Time = time ?? TimeProvider.System;
-        _agents.StatusChanged += (_, _) => Broadcast(Status());
+        _agents.StatusChanged += (_, _) =>
+        {
+            Broadcast(Status());
+            Broadcast(ApprovalsNow());
+        };
+    }
+
+    /// <summary>
+    /// Every decision waiting, most urgent first, each with the session's title and project and the agent's last
+    /// words for context.
+    /// </summary>
+    public ApprovalsUpdate ApprovalsNow()
+    {
+        ImmutableDictionary<string, CardData> cards;
+        lock (_gate)
+        {
+            cards = _cards;
+        }
+
+        var enriched = _agents.Approvals.Select(a => cards.TryGetValue(a.SessionId, out var card)
+            ? a with
+            {
+                Title = a.Title.Length > 0 ? a.Title : card.Title,
+                Project = a.Project.Length > 0 ? a.Project : card.Project,
+                Context = a.Context.Length > 0 ? a.Context : card.Detail,
+            }
+            : a);
+        return new ApprovalsUpdate(ApprovalRanking.Rank(enriched));
     }
 
     /// <summary>The agents' control: replies, steering, approvals, the kill switch.</summary>
@@ -325,6 +362,7 @@ public sealed class HostEngine
                     if (first)
                     {
                         yield return Status();
+                        yield return For(device, ApprovalsNow());
                     }
 
                     first = false;
@@ -372,7 +410,8 @@ public sealed class HostEngine
     public async ValueTask<CommandResult> ExecuteAsync(DeviceRef device, HostCommand command, CancellationToken ct)
     {
         SessionCard? logged = null;
-        if (command.SessionId is { } sid)
+        var sid = command.SessionId ?? (command is DecideCommand d0 ? _agents.Approvals.FirstOrDefault(a => a.Id == d0.ApprovalId)?.SessionId : null);
+        if (sid is not null)
         {
             lock (_gate)
             {
@@ -427,6 +466,7 @@ public sealed class HostEngine
             InterruptCommand => await _agents.InterruptAsync(session!, ct),
             StartCommand start => await Start(start, ct),
             AwayCommand away => await _agents.SetAwayAsync(away.On, ct),
+            DecideCommand decide => await _agents.DecideAsync(decide.ApprovalId, decide.Allow, decide.Message, ct),
             StopAllCommand => await _agents.StopAllAsync(Cards.Where(c => c.Status == SessionStatus.Working || c.Wait != WaitKind.None).ToList(), ct),
             _ => CommandResult.Failed("The host doesn't know that command."),
         };

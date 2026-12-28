@@ -78,6 +78,14 @@ public sealed class ClaudeCodeControl(HookBroker broker, ClaudeCodeLauncher laun
             : "Away mode is off: sessions wait at the desktop again."));
     }
 
+    public IReadOnlyList<Approval> Approvals =>
+        [.. broker.Approvals.Select(p => new Approval(p.Id, p.Call.SessionId, "", "", p.Call.ToolName ?? "Tool", p.Call.Request, "", p.AskedAt, Urgency.Normal))];
+
+    public ValueTask<CommandResult> DecideAsync(string approvalId, bool allow, string? message, CancellationToken ct) =>
+        broker.Decide(approvalId, allow, message)
+            ? Ok(allow ? "Approved: the agent goes ahead." : "Denied: the agent was told no.")
+            : Failed("That decision isn't waiting any more: it was answered at the desktop, or the agent moved on.");
+
     public ValueTask<CommandResult> ReplyAsync(SessionCard session, string text, CancellationToken ct)
     {
         if (broker.Reply(session.Id, text))

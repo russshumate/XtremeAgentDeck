@@ -23,6 +23,39 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
         return Ok(on ? "Away mode is on: a session that stops waits for your answer from here." : "Away mode is off: sessions wait at the desktop again.");
     }
 
+    /// <summary>A permission prompt for each sample card that waits at one.</summary>
+    public IReadOnlyList<Approval> Approvals =>
+        [.. samples.GetSessionsAsync(CancellationToken.None).Result
+            .Where(c => c.Wait == WaitKind.Permission)
+            .Select(c =>
+            {
+                var (tool, request) = Split(c.Detail);
+                return new Approval($"sample-{c.Id}", c.Id, c.Project, c.Title, tool, request,
+                    "The change is ready; the agent wants to run this next.", c.LastActivity, Urgency.Normal);
+            })];
+
+    public ValueTask<CommandResult> DecideAsync(string approvalId, bool allow, string? message, CancellationToken ct)
+    {
+        if (Approvals.FirstOrDefault(a => a.Id == approvalId) is not { } approval)
+        {
+            return Failed("That decision isn't waiting any more.");
+        }
+
+        samples.Say(approval.SessionId, MessageRole.You, allow ? $"Approved: {approval.Headline}" : $"Denied: {approval.Headline}{(string.IsNullOrWhiteSpace(message) ? "" : $" ({message})")}");
+        samples.Change(approval.SessionId, card => allow
+            ? card with { Status = SessionStatus.Working, Wait = WaitKind.None, Detail = $"Running {approval.Request}", LastActivity = time.GetUtcNow() }
+            : card with { Wait = WaitKind.TurnEnded, Detail = $"You said no to {approval.Headline}", LastActivity = time.GetUtcNow() });
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+        return Ok(allow ? "Approved: the agent goes ahead." : "Denied: the agent was told no.");
+    }
+
+    private static (string Tool, string Request) Split(string detail)
+    {
+        var text = detail.StartsWith("Permission: ", StringComparison.Ordinal) ? detail["Permission: ".Length..] : detail;
+        var parts = text.Split(" · ", 2);
+        return parts.Length == 2 ? (parts[0], parts[1]) : ("Tool", text);
+    }
+
     public ValueTask<CommandResult> ReplyAsync(SessionCard session, string text, CancellationToken ct)
     {
         samples.Say(session.Id, MessageRole.You, text);
@@ -34,6 +67,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
             Detail = "Working on your answer",
             LastActivity = time.GetUtcNow(),
         });
+        StatusChanged?.Invoke(this, EventArgs.Empty);
         return Ok("Sent: the agent carries on with your answer.");
     }
 
@@ -48,6 +82,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
             Detail = $"Changing course: {text}",
             LastActivity = time.GetUtcNow(),
         });
+        StatusChanged?.Invoke(this, EventArgs.Empty);
         return Ok("Sent: the agent carries on with your new direction.");
     }
 
@@ -59,6 +94,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
         }
 
         Stop(session.Id);
+        StatusChanged?.Invoke(this, EventArgs.Empty);
         return Ok("Stopped the session.");
     }
 

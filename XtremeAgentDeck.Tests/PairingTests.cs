@@ -281,7 +281,7 @@ public class RevokeTests
         {
             (await watch.MoveNextAsync()).Should().BeTrue();
         }
-        while (watch.Current is HostStatus);
+        while (watch.Current is HostStatus or ApprovalsUpdate);
 
         watch.Current.Should().BeOfType<BoardDelta>();
         server.Devices.Devices.Select(d => d.Name).Should().Equal("Laptop");

@@ -441,6 +441,16 @@
             <TextBlock Text="Feed" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
+        <Button Command="{Binding ToggleInbox}"
+                ToolTipService.ToolTip="The approvals inbox: steps waiting for your yes, most urgent first"
+                AutomationProperties.Name="Approvals inbox"
+                AutomationProperties.AutomationId="InboxButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE7E7;" FontSize="16" />
+            <TextBlock Text="{Binding InboxText}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
+                       AutomationProperties.AutomationId="InboxText" />
+          </StackPanel>
+        </Button>
         <Button Command="{Binding ToggleAway}"
                 ToolTipService.ToolTip="Away mode: sessions that stop wait for your answer from a companion"
                 AutomationProperties.Name="Away mode"
@@ -670,6 +680,89 @@
         <TextBlock Text="{Binding ActionMessage}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ActionMessage" />
       </StackPanel>
+    </Grid>
+
+    <!-- The approvals inbox: every step waiting for your yes, most urgent first. -->
+    <Grid x:Name="InboxPanel"
+          RowDefinitions="Auto,*,Auto"
+          Visibility="{Binding InboxOpen, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="InboxPanel">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+        <Button Command="{Binding ToggleInbox}"
+                ToolTipService.ToolTip="Close the inbox"
+                AutomationProperties.Name="Close the inbox"
+                AutomationProperties.AutomationId="CloseInboxButton">
+          <FontIcon Glyph="&#xE8BB;" FontSize="14" />
+        </Button>
+        <TextBlock Grid.Column="1" Text="Approvals" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
+                   AutomationProperties.HeadingLevel="Level2" />
+      </Grid>
+      <ScrollViewer Grid.Row="1">
+        <StackPanel Spacing="8" Padding="16,0,20,16">
+          <TextBlock Text="Nothing waits for your yes."
+                     Visibility="{Binding InboxIsEmpty, Converter={StaticResource BoolToVisibility}}"
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     AutomationProperties.AutomationId="InboxEmpty" />
+          <ItemsControl ItemsSource="{Binding Approvals}" IsTabStop="False" AutomationProperties.AutomationId="ApprovalList">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="14,12"
+                        AutomationProperties.Name="{Binding Headline}">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                        <Run Text="{Binding Project}" />
+                        <Run Text=" · " />
+                        <Run Text="{Binding AskedText}" />
+                      </TextBlock>
+                      <Border Grid.Column="1" CornerRadius="4" Padding="6,1"
+                              Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
+                              Visibility="{Binding IsHigh, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="Urgent" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                      </Border>
+                    </Grid>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Headline}" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                    <TextBlock Text="{Binding Context}" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.Approve}"
+                              CommandParameter="{Binding Id}"
+                              Style="{StaticResource AccentButtonStyle}"
+                              AutomationProperties.Name="Approve"
+                              AutomationProperties.AutomationId="ApproveButton">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <FontIcon Glyph="&#xE8FB;" FontSize="14" />
+                          <TextBlock Text="Approve" />
+                        </StackPanel>
+                      </Button>
+                      <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.Deny}"
+                              CommandParameter="{Binding Id}"
+                              AutomationProperties.Name="Deny"
+                              AutomationProperties.AutomationId="DenyButton">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <FontIcon Glyph="&#xE711;" FontSize="14" />
+                          <TextBlock Text="Deny" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+      <TextBlock Grid.Row="2" Text="{Binding InboxMessage}" Margin="16,8,20,16" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                 AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="InboxMessage" />
     </Grid>
 
     <!-- A new session: a repository, a task, and a branch and worktree of its own. -->
