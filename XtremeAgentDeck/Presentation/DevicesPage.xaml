@@ -59,6 +59,20 @@
                 <Button Command="{Binding TurnOff}" Content="Off"
                         AutomationProperties.AutomationId="RemoteOffButton" />
               </StackPanel>
+              <StackPanel Spacing="6">
+                <TextBlock Text="Relay, for devices on other networks" Style="{StaticResource BodyTextBlockStyle}" />
+                <TextBlock Style="{StaticResource Secondary}"
+                           Text="This desktop connects out to the relay, so no port is opened to the internet. The relay passes encrypted messages it cannot read. Leave blank for no relay." />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBox PlaceholderText="wss://relay.example.com/"
+                           Text="{Binding RelayAddress, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                           AutomationProperties.Name="Relay address"
+                           AutomationProperties.AutomationId="RelayAddressBox" />
+                  <Button Grid.Column="1" Command="{Binding SaveRelay}" Content="Save" AutomationProperties.AutomationId="SaveRelayButton" />
+                </Grid>
+                <TextBlock Text="{Binding View.RelayStatus}" Style="{StaticResource Secondary}" AutomationProperties.AutomationId="RelayStatus" />
+                <TextBlock Text="{Binding RelayMessage}" Style="{StaticResource Secondary}" AutomationProperties.LiveSetting="Polite" />
+              </StackPanel>
               <TextBlock Style="{StaticResource Secondary}">
                 <Run Text="This desktop's key:" />
                 <Run Text="{Binding View.HostFingerprint}" FontFamily="Consolas" />

@@ -22,6 +22,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Solution Items", "Solution 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XtremeAgentDeck.Core", "XtremeAgentDeck.Core\XtremeAgentDeck.Core.csproj", "{31C7D2A6-61D7-4446-A8B4-1BE25182C960}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XtremeAgentDeck.Relay", "XtremeAgentDeck.Relay\XtremeAgentDeck.Relay.csproj", "{14F89D88-51FE-4208-8334-D846AFE3EAAC}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -138,6 +140,34 @@ Global
 		{31C7D2A6-61D7-4446-A8B4-1BE25182C960}.Release|x64.Build.0 = Release|Any CPU
 		{31C7D2A6-61D7-4446-A8B4-1BE25182C960}.Release|x86.ActiveCfg = Release|Any CPU
 		{31C7D2A6-61D7-4446-A8B4-1BE25182C960}.Release|x86.Build.0 = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|ARM.ActiveCfg = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|ARM.Build.0 = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|ARM64.Build.0 = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|iPhone.ActiveCfg = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|iPhone.Build.0 = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|iPhoneSimulator.ActiveCfg = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|iPhoneSimulator.Build.0 = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|x64.Build.0 = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Debug|x86.Build.0 = Debug|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|ARM.ActiveCfg = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|ARM.Build.0 = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|ARM64.Build.0 = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|iPhone.ActiveCfg = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|iPhone.Build.0 = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|iPhoneSimulator.ActiveCfg = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|iPhoneSimulator.Build.0 = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|x64.ActiveCfg = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|x64.Build.0 = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|x86.ActiveCfg = Release|Any CPU
+		{14F89D88-51FE-4208-8334-D846AFE3EAAC}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

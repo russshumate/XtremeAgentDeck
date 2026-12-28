@@ -8,7 +8,8 @@ namespace XtremeAgentDeck.Services;
 /// <param name="Enabled">True when paired devices may connect. Off until you turn it on.</param>
 /// <param name="LocalNetwork">True to let devices on the local network connect; false for this computer only.</param>
 /// <param name="Port">The port to listen on.</param>
-public sealed record RemoteSettings(bool Enabled = false, bool LocalNetwork = false, int Port = RemoteSettings.DefaultPort)
+/// <param name="RelayAddress">A relay to reach the host through from other networks, such as wss://relay.example.com/; blank for none.</param>
+public sealed record RemoteSettings(bool Enabled = false, bool LocalNetwork = false, int Port = RemoteSettings.DefaultPort, string RelayAddress = "")
 {
     public const string Section = "remote";
 
@@ -22,6 +23,8 @@ public sealed record RemoteView(
     bool LocalNetwork,
     string StatusText,
     string HostFingerprint,
+    string RelayAddress,
+    string RelayStatus,
     PairingView? Pairing,
     ImmutableList<DeviceRow> Devices,
     ImmutableList<ActivityRow> Activity)
@@ -76,6 +79,9 @@ public sealed class RemoteAccess
     private RemoteSettings _current = new();
     private string _error = "";
     private ImmutableList<ActivityRow> _activity = [];
+    private RelayConnector? _relay;
+    private CancellationTokenSource? _relayStop;
+    private DeviceKeys? _keys;
 
     public RemoteAccess(HostRuntime runtime, ISettingsStore settings, ISecretStore secrets, TimeProvider time)
     {
@@ -111,7 +117,7 @@ public sealed class RemoteAccess
             }
 
             await LoadMaskingAsync(ct);
-            var keys = await LoadKeysAsync(ct);
+            var keys = _keys = await LoadKeysAsync(ct);
             IDeviceStore store = _runtime.IsSample ? new InMemoryDeviceStore() : new JsonFileDeviceStore(AppData.PathOf("devices.json"));
             var devices = await DeviceRegistry.LoadAsync(store, _time, ct);
             var pairing = new PairingWindow(_time);
@@ -155,6 +161,7 @@ public sealed class RemoteAccess
                 await _server.StopAsync();
             }
 
+            StopRelay();
             _current = next;
             await _settings.SaveAsync(RemoteSettings.Section, _current, ct);
             ApplyLocked();
@@ -165,6 +172,33 @@ public sealed class RemoteAccess
         }
 
         Notify();
+    }
+
+    /// <summary>Uses a relay (or none, when blank), so devices on other networks can reach this host.</summary>
+    public async Task<string> SetRelayAsync(string address, CancellationToken ct)
+    {
+        address = (address ?? "").Trim();
+        if (address.Length > 0 && (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme is not ("ws" or "wss")))
+        {
+            return "A relay address starts with wss:// (or ws:// for one on this network).";
+        }
+
+        await InitializeAsync(ct);
+        await _gate.WaitAsync(ct);
+        try
+        {
+            StopRelay();
+            _current = _current with { RelayAddress = address };
+            await _settings.SaveAsync(RemoteSettings.Section, _current, ct);
+            ApplyRelayLocked();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        Notify();
+        return address.Length == 0 ? "No relay: devices reach this host on its own network only." : "Saved. The host connects out to the relay while companions are on.";
     }
 
     /// <summary>Shows a new pairing code. The door opens for this computer if it was closed, so the code can be used.</summary>
@@ -258,7 +292,7 @@ public sealed class RemoteAccess
     {
         if (_server is null)
         {
-            return new RemoteView(IsAvailable, false, false, IsAvailable ? "Starting…" : "Only the host has devices.", "", null, [], []);
+            return new RemoteView(IsAvailable, false, false, IsAvailable ? "Starting…" : "Only the host has devices.", "", "", "", null, [], []);
         }
 
         var connected = _server.ConnectedDeviceIds.ToHashSet();
@@ -270,7 +304,7 @@ public sealed class RemoteAccess
                 : "Off";
 
         PairingView? pairing = null;
-        if (_server.Invite(_server.Addresses()) is { } invite)
+        if (_server.Invite(InviteAddresses()) is { } invite)
         {
             var left = _server.Pairing.Expires - _time.GetUtcNow();
             pairing = new PairingView(
@@ -280,12 +314,40 @@ public sealed class RemoteAccess
                 $"Works for one device, for {Math.Max(0, (int)left.TotalMinutes)}:{Math.Max(0, left.Seconds):00} more");
         }
 
-        return new RemoteView(true, _current.Enabled, _current.LocalNetwork, status, DeviceKeys.FingerprintOf(_server.PublicKey), pairing, devices, _activity);
+        return new RemoteView(true, _current.Enabled, _current.LocalNetwork, status, DeviceKeys.FingerprintOf(_server.PublicKey), _current.RelayAddress,
+            _relay is null ? (_current.RelayAddress.Length > 0 ? "Relay: off while companions are off" : "No relay") : $"Relay: {_relay.Status.Text}",
+            pairing, devices, _activity);
+    }
+
+    /// <summary>Where a device can reach this host: its own addresses, then the relay.</summary>
+    private IEnumerable<string> InviteAddresses() =>
+        _relay is null ? _server!.Addresses() : [.. _server!.Addresses(), _relay.CompanionAddress];
+
+    private void ApplyRelayLocked()
+    {
+        if (!_current.Enabled || _current.RelayAddress.Length == 0 || _relay is not null)
+        {
+            return;
+        }
+
+        _relayStop = new CancellationTokenSource();
+        _relay = new RelayConnector(new Uri(_current.RelayAddress), _keys!, _server!.ServeAsync,
+            async (address, ct) => await WebSocketFrameChannel.ConnectAsync(address, ct));
+        _relay.StatusChanged += (_, _) => Notify();
+        _ = _relay.RunAsync(_relayStop.Token);
+    }
+
+    private void StopRelay()
+    {
+        _relayStop?.Cancel();
+        _relayStop = null;
+        _relay = null;
     }
 
     private void ApplyLocked()
     {
         _error = "";
+        ApplyRelayLocked();
         if (!_current.Enabled)
         {
             _server!.Pairing.Close();

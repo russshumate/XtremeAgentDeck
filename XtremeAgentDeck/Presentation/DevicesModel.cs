@@ -18,6 +18,23 @@ public partial record DevicesModel(RemoteAccess Remote, INavigator Navigator)
     /// <summary>Closes the door: no device can connect.</summary>
     public async ValueTask TurnOff(CancellationToken ct) => await Remote.SetAsync(false, localNetwork: false, ct);
 
+    /// <summary>The relay address typed in the box.</summary>
+    public IState<string> RelayAddress => State.Async(this, async ct =>
+    {
+        await Remote.InitializeAsync(ct);
+        return Remote.View().RelayAddress;
+    });
+
+    /// <summary>How saving the relay went.</summary>
+    public IState<string> RelayMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Saves the relay address; blank for none.</summary>
+    public async ValueTask SaveRelay(CancellationToken ct)
+    {
+        var message = await Remote.SetRelayAsync(await RelayAddress ?? "", ct);
+        await RelayMessage.UpdateAsync(_ => message, ct);
+    }
+
     /// <summary>Shows a new pairing code.</summary>
     public async ValueTask StartPairing(CancellationToken ct) => await Remote.OpenPairingAsync(ct);
 

@@ -119,6 +119,9 @@ public enum ListenScope
 
     /// <summary>This computer and devices on the same local network; never the internet.</summary>
     LocalNetwork,
+
+    /// <summary>Any address. Only for the relay, which is meant to be reached from anywhere and can read nothing.</summary>
+    Anywhere,
 }
 
 /// <summary>
@@ -199,7 +202,7 @@ public sealed class WebSocketListener : IAsyncDisposable
 
     /// <summary>True when an address may connect under this listener's scope.</summary>
     public bool IsAllowed(EndPoint? remote) =>
-        remote is IPEndPoint ip && (IPAddress.IsLoopback(ip.Address) || (_scope == ListenScope.LocalNetwork && IsPrivate(ip.Address)));
+        remote is IPEndPoint ip && (_scope == ListenScope.Anywhere || IPAddress.IsLoopback(ip.Address) || (_scope == ListenScope.LocalNetwork && IsPrivate(ip.Address)));
 
     /// <summary>True for addresses that only a local network can have: 10/8, 172.16/12, 192.168/16, link-local, and their IPv6 kin.</summary>
     public static bool IsPrivate(IPAddress address)
