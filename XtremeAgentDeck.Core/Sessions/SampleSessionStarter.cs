@@ -29,7 +29,7 @@ public sealed class SampleSessionStarter(SampleSessionSource samples, TimeProvid
         var project = repository.Split('/', '\\')[^1];
         var folder = $"{repository}/.claude/worktrees/{branch.Split('/')[^1]}";
         var id = $"started-{n}";
-        var title = TitleOf(request.Task);
+        var title = WorkLink.TitleOf(request.Task);
         samples.Add(new SessionCard(id, title, project, branch, "Claude Code", SessionStatus.Working, "Reading the task", time.GetUtcNow())
         {
             Folder = folder,
@@ -75,20 +75,5 @@ public sealed class SampleSessionStarter(SampleSessionSource samples, TimeProvid
             Report = WorkReport.Findings,
             LastActivity = time.GetUtcNow(),
         });
-    }
-
-    /// <summary>A card's title from a task: its first line, without "Work on KEY:".</summary>
-    public static string TitleOf(string task)
-    {
-        var line = task.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? task;
-        foreach (var prefix in new[] { "Summarize ", "Work on " })
-        {
-            if (line.StartsWith(prefix, StringComparison.Ordinal) && line.IndexOf(": ", StringComparison.Ordinal) is > 0 and var colon)
-            {
-                return line[(colon + 2)..];
-            }
-        }
-
-        return line.Length > 80 ? line[..79] + "…" : line;
     }
 }

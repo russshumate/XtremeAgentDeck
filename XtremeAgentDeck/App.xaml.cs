@@ -109,6 +109,8 @@ public partial class App : Application
                             : new SessionStarter(
                                 new ClaudeCodeLauncher(),
                                 isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+                        // Heavy builds and test runs take turns across every agent; the hooks hold one until there is a slot.
+                        var heavyJobs = new HeavyJobGate(time);
                         IAgentControl control;
                         if (agents is SampleSessionSource samples)
                         {
@@ -117,7 +119,7 @@ public partial class App : Application
                         else
                         {
                             // Claude Code's hooks call the host here; the deck's hook command finds it through hooks.json.
-                            var broker = new HookBroker(time);
+                            var broker = new HookBroker(time) { HeavyJobs = heavyJobs };
                             var endpoint = new HookEndpoint(broker);
                             endpoint.Start(HookEndpointInfo.DefaultPath);
                             control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new SystemProcessControl());
@@ -138,6 +140,7 @@ public partial class App : Application
                             agents is SampleSessionSource ? new InMemorySettingsStore() : new JsonFileSettingsStore(AppData.PathOf("autopilot.json")))
                         {
                             RepositoryExists = agents is SampleSessionSource ? _ => true : Directory.Exists,
+                            HeavyJobs = heavyJobs,
                             SourceNames = [.. hub.Sources.Select(s => s.Name)],
                             // A rule with no repository starts in the scope's, when the item's scope has exactly one.
                             RepositoryFor = async (item, ct) => (await scopes.LoadAsync(ct)).Scopes
@@ -350,6 +353,8 @@ public partial class App : Application
             if (isSample && autopilot.Triggers.Rules.IsEmpty)
             {
                 await autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveTriggersCommand(SampleRules.Triggers), ct);
+                // The samples have six agents at work already; room for two more before work waits.
+                await autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 8 }), ct);
             }
 
             await autopilot.RunAsync(hub.WatchAsync(ct), ct);

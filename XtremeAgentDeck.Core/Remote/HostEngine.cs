@@ -97,6 +97,9 @@ public interface IHostAutomation
 
     /// <summary>The cards as the board shows them, with what the automation adds (how a session started, and more).</summary>
     IReadOnlyList<SessionCard> Decorate(IReadOnlyList<SessionCard> cards);
+
+    /// <summary>Starts a session you asked for, now or when an agent slot frees up.</summary>
+    ValueTask<CommandResult> StartAsync(NewSessionRequest request, CancellationToken ct);
 }
 
 /// <summary>An agent tool the host can't drive: every command says so.</summary>
@@ -677,6 +680,11 @@ public sealed class HostEngine
 
     private async ValueTask<CommandResult> Start(StartCommand start, CancellationToken ct)
     {
+        if (Automation is { } automation)
+        {
+            return await automation.StartAsync(new NewSessionRequest(start.Repository, start.Task, start.Branch), ct);
+        }
+
         var result = await _starter.StartAsync(new NewSessionRequest(start.Repository, start.Task, start.Branch), ct);
         return new CommandResult(result.Succeeded, result.Message);
     }

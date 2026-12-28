@@ -127,6 +127,25 @@
           </Border>
         </StackPanel>
 
+        <!-- Limits: agents at once, builds and test runs at once. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="LimitsSection">
+          <TextBlock Text="Limits" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Style="{StaticResource Explain}"
+                     Text="Work beyond the agent limit waits in Working as &quot;waiting for a free slot&quot; and starts on its own when one frees up. Heavy builds and test runs take turns across every agent, so they don't all slow each other down." />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="12">
+              <TextBlock Text="{Binding SlotsText}" TextWrapping="Wrap" AutomationProperties.AutomationId="SlotsText" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                <TextBox Header="Agents at once" Text="{Binding MaxAgents, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         InputScope="Number" AutomationProperties.AutomationId="MaxAgentsBox" />
+                <TextBox Grid.Column="1" Header="Builds and test runs at once" Text="{Binding MaxHeavyJobs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         InputScope="Number" AutomationProperties.AutomationId="MaxHeavyJobsBox" />
+              </Grid>
+              <Button Command="{Binding SaveLimits}" Content="Save limits" AutomationProperties.AutomationId="SaveLimitsButton" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
         <!-- What the autopilot did lately. -->
         <StackPanel Spacing="8" AutomationProperties.AutomationId="RecentSection">
           <TextBlock Text="What it did" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />

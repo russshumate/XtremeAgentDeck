@@ -34,3 +34,16 @@ public enum WaitKind
     /// <summary>Finished its turn; the next step is yours when you're ready.</summary>
     TurnEnded,
 }
+
+/// <summary>What a card in Working waits for that isn't you.</summary>
+public enum WaitingFor
+{
+    /// <summary>Nothing: it runs, or it isn't in Working.</summary>
+    Nothing,
+
+    /// <summary>The work hasn't started: as many agents run as the limit allows.</summary>
+    FreeSlot,
+
+    /// <summary>Its build or test run waits for another to end.</summary>
+    BuildSlot,
+}

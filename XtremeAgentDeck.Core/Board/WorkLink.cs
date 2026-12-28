@@ -61,4 +61,19 @@ public static partial class WorkLink
             ? $"{link.Segments[2].Trim('/')}#{link.Segments[^1].Trim('/')}"
         : link.Host.StartsWith("outlook.", StringComparison.OrdinalIgnoreCase) || link.Host.StartsWith("mail.", StringComparison.OrdinalIgnoreCase) ? "Email"
         : link.Segments.LastOrDefault()?.Trim('/') is { Length: > 0 } last ? Uri.UnescapeDataString(last) : link.Host;
+
+    /// <summary>A card's title from a task: its first line, without "Work on KEY:".</summary>
+    public static string TitleOf(string task)
+    {
+        var line = task.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? task;
+        foreach (var prefix in new[] { "Summarize ", "Work on " })
+        {
+            if (line.StartsWith(prefix, StringComparison.Ordinal) && line.IndexOf(": ", StringComparison.Ordinal) is > 0 and var colon)
+            {
+                return line[(colon + 2)..];
+            }
+        }
+
+        return line.Length > 80 ? line[..79] + "…" : line;
+    }
 }

@@ -103,6 +103,23 @@ public sealed record SessionCard(
     /// <summary>True when a trigger started the session.</summary>
     public bool HasTrigger => Trigger.Length > 0;
 
+    /// <summary>What the session waits for that isn't you: a free agent slot, or a turn for its build.</summary>
+    public WaitingFor Waiting { get; init; }
+
+    /// <summary>True when the work hasn't started yet: it waits for a free agent slot.</summary>
+    public bool IsQueued => Waiting == WaitingFor.FreeSlot;
+
+    /// <summary>True when the card waits for a free slot or a build slot.</summary>
+    public bool IsWaitingForSlot => Waiting != WaitingFor.Nothing;
+
+    /// <summary>The words for it: "Waiting for a free slot", "Waiting for a build slot".</summary>
+    public string WaitingText => Waiting switch
+    {
+        WaitingFor.FreeSlot => "Waiting for a free slot",
+        WaitingFor.BuildSlot => "Waiting for a build slot",
+        _ => "",
+    };
+
     /// <summary>True when the session read and summarized new work, and waits for your go-ahead to start on it.</summary>
     public bool AwaitsGoAhead { get; init; }
 

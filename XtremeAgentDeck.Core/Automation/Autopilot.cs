@@ -21,6 +21,41 @@ public sealed record AutopilotState
 
     /// <summary>What the autopilot did lately, newest first.</summary>
     public ImmutableList<AutopilotEvent> Recent { get; init; } = [];
+
+    /// <summary>How many agents and heavy jobs may run at once.</summary>
+    public LimitSettings Limits { get; init; } = new();
+
+    /// <summary>The agents running now.</summary>
+    public int Running { get; init; }
+
+    /// <summary>Work waiting for a free slot, oldest first.</summary>
+    public ImmutableList<QueuedWork> Queue { get; init; } = [];
+
+    /// <summary>Heavy builds and test runs: running, and waiting their turn.</summary>
+    public int HeavyRunning { get; init; }
+
+    public int HeavyWaiting { get; init; }
+
+    /// <summary>One line on the slots: "2 of 3 agents running · 1 waiting for a free slot · 1 of 2 builds".</summary>
+    public string SlotsText
+    {
+        get
+        {
+            var parts = new List<string> { $"{Running} of {Limits.MaxAgents} agents running" };
+            if (!Queue.IsEmpty)
+            {
+                parts.Add($"{Queue.Count} waiting for a free slot");
+            }
+
+            parts.Add($"{HeavyRunning} of {Limits.MaxHeavyJobs} builds and test runs");
+            if (HeavyWaiting > 0)
+            {
+                parts.Add($"{HeavyWaiting} waiting their turn");
+            }
+
+            return string.Join(" · ", parts);
+        }
+    }
 }
 
 /// <summary>Something the autopilot did or saw, for its log and the "while you were away" digest.</summary>
@@ -36,6 +71,7 @@ public sealed record AutopilotEvent(DateTimeOffset At, string Kind, string Key, 
     public const string Failed = "failed";
     public const string Skipped = "skipped";
     public const string Finished = "finished";
+    public const string Queued = "queued";
 
     /// <summary>The time, for the log: "14:05".</summary>
     public string AtText => At.ToLocalTime().ToString("HH:mm");
@@ -79,6 +115,9 @@ public sealed record AutopilotMemory
     /// <summary>What it did, oldest first.</summary>
     public ImmutableList<AutopilotEvent> Journal { get; init; } = [];
 
+    /// <summary>Work waiting for a free slot, oldest first.</summary>
+    public ImmutableList<QueuedWork> Queue { get; init; } = [];
+
     public AutopilotMemory Log(AutopilotEvent entry) =>
         this with { Journal = Journal.Count >= JournalKept ? Journal.RemoveRange(0, Journal.Count - JournalKept + 1).Add(entry) : Journal.Add(entry) };
 }
@@ -99,6 +138,7 @@ public sealed class Autopilot : IHostAutomation
     private readonly object _gate = new();
     private readonly SemaphoreSlim _acting = new(1, 1);
     private TriggerSettings _triggers = new();
+    private LimitSettings _limits = new();
     private AutopilotMemory _memory = new();
 
     // Reports already logged, by session, so each is logged once.
@@ -111,7 +151,49 @@ public sealed class Autopilot : IHostAutomation
         _memoryStore = memory ?? settings;
         Time = time ?? engine.Time;
         engine.Automation = this;
-        engine.BoardChanged += (_, _) => FollowReports();
+        _heavy = new HeavyJobGate(Time);
+        _heavy.Changed += OnHeavyJobsChanged;
+        engine.BoardChanged += (_, _) =>
+        {
+            FollowReports();
+            // An agent that finished frees a slot for the work waiting.
+            if (!Memory.Queue.IsEmpty)
+            {
+                _ = PumpAsync(CancellationToken.None).AsTask();
+            }
+        };
+    }
+
+    /// <summary>The slots for heavy builds and test runs, shared by every agent; the hooks hold a heavy command here.</summary>
+    public HeavyJobGate HeavyJobs
+    {
+        get => _heavy;
+        init
+        {
+            _heavy.Changed -= OnHeavyJobsChanged;
+            _heavy = value;
+            _heavy.Changed += OnHeavyJobsChanged;
+        }
+    }
+
+    private readonly HeavyJobGate _heavy;
+
+    private void OnHeavyJobsChanged(object? sender, EventArgs e)
+    {
+        _engine.Republish();
+        Announce();
+    }
+
+    /// <summary>The limits now.</summary>
+    public LimitSettings Limits
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _limits;
+            }
+        }
     }
 
     public TimeProvider Time { get; }
@@ -156,13 +238,16 @@ public sealed class Autopilot : IHostAutomation
     public async ValueTask LoadAsync(CancellationToken ct)
     {
         var triggers = await _settings.LoadAsync(TriggerSettings.Section, new TriggerSettings(), ct);
+        var limits = (await _settings.LoadAsync(LimitSettings.Section, new LimitSettings(), ct)).Checked();
         var memory = await _memoryStore.LoadAsync(AutopilotMemory.Section, new AutopilotMemory(), ct);
         lock (_gate)
         {
             _triggers = triggers;
+            _limits = limits;
             _memory = memory;
         }
 
+        _heavy.SetMax(limits.MaxHeavyJobs);
         _engine.Republish();
         Announce();
     }
@@ -238,36 +323,177 @@ public sealed class Autopilot : IHostAutomation
         {
             _acting.Release();
         }
+
+        if (_pumpAgain)
+        {
+            await PumpAsync(ct);
+        }
     }
 
-    /// <summary>Starts work on an item: a branch and worktree of its own, and an agent with no one at the desk.</summary>
+    /// <summary>Starts work on an item, or queues it for a free slot: a branch and worktree of its own, and an agent with no one at the desk.</summary>
     private async ValueTask StartAsync(FeedItem item, TriggerRule rule, string repository, CancellationToken ct)
     {
         var request = RequestFor(item, rule.Action, repository);
         // Marked first, so a slow start can't start it twice.
         await HandledAsync(item, null, ct);
+        var work = new QueuedWork(Guid.NewGuid().ToString("N")[..8], repository, request.Task, request.Branch ?? "", item.Title, Time.GetUtcNow())
+        {
+            ItemId = item.Id,
+            Key = item.Key,
+            Url = item.Url,
+            Mode = rule.Action,
+            ReadOnly = request.ReadOnly,
+            Use = BranchUse.NewName,
+        };
+        await StartOrQueueAsync(work, ct);
+    }
+
+    /// <summary>
+    /// Starts the work now when an agent slot is free; otherwise it waits in Working as "waiting for a free slot" and
+    /// starts on its own when one frees up.
+    /// </summary>
+    private async ValueTask<CommandResult> StartOrQueueAsync(QueuedWork work, CancellationToken ct)
+    {
+        if (StartsHeld() is { } held || RunningCount() >= Limits.MaxAgents)
+        {
+            lock (_gate)
+            {
+                _memory = _memory with { Queue = _memory.Queue.Add(work) };
+            }
+
+            var why = StartsHeld() ?? $"waiting for a free slot ({RunningCount()} of {Limits.MaxAgents} agents running)";
+            await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Queued, work.Key, work.Title, $"Queued: {why}."), ct);
+            _engine.Republish();
+            return CommandResult.Ok($"Queued: {why}. It starts on its own when there is room.");
+        }
+
+        return await LaunchAsync(work, ct);
+    }
+
+    /// <summary>Why queued work may not start now even with a free slot; null when it may.</summary>
+    private string? StartsHeld() => null;
+
+    /// <summary>Starts queued or new work now.</summary>
+    private async ValueTask<CommandResult> LaunchAsync(QueuedWork queued, CancellationToken ct)
+    {
+        var request = queued.Request;
+        lock (_gate)
+        {
+            _launching.Add((queued.Id, Time.GetUtcNow()));
+        }
+
         var result = await _engine.Starter.StartAsync(request, ct);
         var now = Time.GetUtcNow();
         if (!result.Succeeded)
         {
-            await RememberAsync(new AutopilotEvent(now, AutopilotEvent.Failed, item.Key, item.Title, $"Couldn't start: {result.Message}"), ct);
-            await _engine.LogAsync(Device, "Couldn't start a session", detail: $"{item.Key} {result.Message}", succeeded: false);
-            return;
+            lock (_gate)
+            {
+                _launching.RemoveAll(l => l.Id == queued.Id);
+            }
+
+            if (queued.Mode != NewWorkAction.WaitForYou)
+            {
+                await RememberAsync(new AutopilotEvent(now, AutopilotEvent.Failed, queued.Key, queued.Title, $"Couldn't start: {result.Message}"), ct);
+                await _engine.LogAsync(Device, "Couldn't start a session", detail: $"{queued.Key} {result.Message}", succeeded: false);
+            }
+
+            return new CommandResult(false, result.Message);
         }
 
-        var work = new StartedWork(item.Id, item.Key, item.Title, item.Url, rule.Action, repository, result.Folder ?? "", result.Branch ?? request.Branch ?? "", now);
+        lock (_gate)
+        {
+            // Counted as running until its agent shows on the board.
+            var at = _launching.FindIndex(l => l.Id == queued.Id);
+            if (at >= 0)
+            {
+                _launching[at] = (result.Folder ?? queued.Id, now);
+            }
+        }
+
+        if (queued.Mode == NewWorkAction.WaitForYou)
+        {
+            // Started by hand (and maybe queued first): the audit log has the command already.
+            if (queued.ItemId == "")
+            {
+                await RememberAsync(new AutopilotEvent(now, AutopilotEvent.Started, "", queued.Title, $"Started what you asked for, on {result.Branch}."), ct);
+            }
+
+            _engine.Republish();
+            return new CommandResult(true, result.Message);
+        }
+
+        var work = new StartedWork(queued.ItemId, queued.Key, queued.Title, queued.Url, queued.Mode, queued.Repository, result.Folder ?? "", result.Branch ?? queued.Branch, now);
         lock (_gate)
         {
             _memory = _memory with { Started = _memory.Started.Add(work) };
         }
 
-        var text = rule.Action == NewWorkAction.Summarize
+        var text = queued.Mode == NewWorkAction.Summarize
             ? $"Reading it to summarize, on {work.Branch}."
             : $"Started on its own on {work.Branch}.";
-        await RememberAsync(new AutopilotEvent(now, rule.Action == NewWorkAction.Summarize ? AutopilotEvent.Summarizing : AutopilotEvent.Started, item.Key, item.Title, text), ct);
-        await _engine.LogAsync(Device, rule.Action == NewWorkAction.Summarize ? "Started a summary" : "Started a session", detail: $"{item.Key} {item.Title} in {repository}");
+        await RememberAsync(new AutopilotEvent(now, queued.Mode == NewWorkAction.Summarize ? AutopilotEvent.Summarizing : AutopilotEvent.Started, queued.Key, queued.Title, text), ct);
+        await _engine.LogAsync(Device, queued.Mode == NewWorkAction.Summarize ? "Started a summary" : "Started a session", detail: $"{queued.Key} {queued.Title} in {queued.Repository}");
         _engine.Republish();
+        return new CommandResult(true, result.Message);
     }
+
+    // Starts made lately whose agent may not show on the board yet: by folder, with when.
+    private readonly List<(string Id, DateTimeOffset At)> _launching = [];
+
+    /// <summary>How long a just-started agent counts as running before it shows on the board.</summary>
+    public TimeSpan LaunchGrace { get; init; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>
+    /// The agents running now: every session whose agent runs or is at work, plus the ones just started that don't show
+    /// on the board yet.
+    /// </summary>
+    public int RunningCount()
+    {
+        var running = _engine.Running();
+        var folders = running.Select(c => SameFolder(c.Folder)).ToHashSet();
+        var cutoff = Time.GetUtcNow() - LaunchGrace;
+        lock (_gate)
+        {
+            _launching.RemoveAll(l => l.At < cutoff || folders.Contains(SameFolder(l.Id)) || _engine.Cards.Any(c => c.Folder.Length > 0 && SameFolder(c.Folder) == SameFolder(l.Id)));
+            return running.Count + _launching.Count;
+        }
+    }
+
+    /// <summary>Starts queued work, oldest first, while there are free slots.</summary>
+    public async ValueTask PumpAsync(CancellationToken ct)
+    {
+        if (!await _acting.WaitAsync(0, ct))
+        {
+            // Busy: whatever is acting pumps again when it is done.
+            _pumpAgain = true;
+            return;
+        }
+
+        try
+        {
+            do
+            {
+                _pumpAgain = false;
+                while (StartsHeld() is null && RunningCount() < Limits.MaxAgents && Memory.Queue.FirstOrDefault() is { } next)
+                {
+                    lock (_gate)
+                    {
+                        _memory = _memory with { Queue = _memory.Queue.Remove(next) };
+                    }
+
+                    await SaveMemoryAsync(ct);
+                    await LaunchAsync(next, ct);
+                }
+            }
+            while (_pumpAgain);
+        }
+        finally
+        {
+            _acting.Release();
+        }
+    }
+
+    private volatile bool _pumpAgain;
 
     /// <summary>
     /// The task an unattended session gets: the item, with its link back, what it may not do on its own, and the report
@@ -361,15 +587,40 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>The cards as the board shows them: a card the autopilot started says how it started.</summary>
     public IReadOnlyList<SessionCard> Decorate(IReadOnlyList<SessionCard> cards)
     {
-        if (Memory.Started.IsEmpty)
+        var memory = Memory;
+        var heavy = _heavy.State();
+        if (memory.Started.IsEmpty && memory.Queue.IsEmpty && heavy.Waiting.IsEmpty)
         {
             return cards;
         }
 
-        return [.. cards.Select(c => WorkOf(c) is { } work
-            ? c with { Trigger = work.TriggerText, AwaitsGoAhead = work.AwaitsGoAhead && c.Status != SessionStatus.Working }
-            : c)];
+        var waitingForBuild = heavy.Waiting.Select(w => w.SessionId).ToHashSet(StringComparer.Ordinal);
+        var decorated = cards.Select(c =>
+        {
+            if (WorkOf(c) is { } work)
+            {
+                c = c with { Trigger = work.TriggerText, AwaitsGoAhead = work.AwaitsGoAhead && c.Status != SessionStatus.Working };
+            }
+
+            return waitingForBuild.Contains(c.Id)
+                ? c with { Detail = $"Waiting for a build slot ({heavy.Running.Count} of {heavy.Max} builds and test runs running)", Waiting = WaitingFor.BuildSlot }
+                : c;
+        });
+
+        // Work waiting for a free slot shows in Working, oldest first, until it starts.
+        var queued = memory.Queue.Select(q => new SessionCard(
+            QueuedWork.CardPrefix + q.Id, q.Title, ProjectOf(q.Repository), q.Branch, "Claude Code", SessionStatus.Working,
+            "Waiting for a free slot", q.QueuedAt)
+        {
+            FirstPrompt = q.Task,
+            Folder = q.Repository,
+            Waiting = WaitingFor.FreeSlot,
+            Trigger = q.Mode == NewWorkAction.WaitForYou ? "" : q.Mode == NewWorkAction.Summarize ? $"Summarizing {q.Key} for you" : $"Started on its own from {q.Key}",
+        });
+        return [.. decorated, .. queued];
     }
+
+    private static string ProjectOf(string repository) => repository.Replace('\\', '/').TrimEnd('/').Split('/')[^1];
 
     /// <summary>Logs the report each session the autopilot started ends with, once.</summary>
     private void FollowReports()
@@ -406,6 +657,8 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>Where things stand, for every companion.</summary>
     public AutopilotState State()
     {
+        var running = RunningCount();
+        var heavy = _heavy.State();
         lock (_gate)
         {
             return new AutopilotState
@@ -413,6 +666,11 @@ public sealed class Autopilot : IHostAutomation
                 Triggers = _triggers,
                 Sources = SourceNames,
                 Recent = [.. _memory.Journal.TakeLast(30).Reverse()],
+                Limits = _limits,
+                Running = running,
+                Queue = _memory.Queue,
+                HeavyRunning = heavy.Running.Count,
+                HeavyWaiting = heavy.Waiting.Count,
             };
         }
     }
@@ -424,8 +682,51 @@ public sealed class Autopilot : IHostAutomation
     {
         SaveTriggersCommand save => await SaveTriggersAsync(save.Triggers, ct),
         GoAheadCommand go => await GoAheadAsync(go.Session, ct),
+        SaveLimitsCommand limits => await SaveLimitsAsync(limits.Limits, ct),
         _ => CommandResult.Failed("The host doesn't know that command."),
     };
+
+    private async ValueTask<CommandResult> SaveLimitsAsync(LimitSettings wanted, CancellationToken ct)
+    {
+        var limits = wanted.Checked();
+        lock (_gate)
+        {
+            _limits = limits;
+        }
+
+        await _settings.SaveAsync(LimitSettings.Section, limits, ct);
+        _heavy.SetMax(limits.MaxHeavyJobs);
+        Announce();
+        await PumpAsync(ct);
+        return CommandResult.Ok($"Saved: up to {limits.MaxAgents} agents and {limits.MaxHeavyJobs} builds or test runs at once.");
+    }
+
+    /// <summary>Work you started by hand: now when an agent slot is free, else it waits for one.</summary>
+    public async ValueTask<CommandResult> StartAsync(NewSessionRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.Repository) || string.IsNullOrWhiteSpace(request.Task))
+        {
+            var refused = await _engine.Starter.StartAsync(request, ct);
+            return new CommandResult(refused.Succeeded, refused.Message);
+        }
+
+        var work = new QueuedWork(Guid.NewGuid().ToString("N")[..8], request.Repository.Trim(), request.Task.Trim(),
+            string.IsNullOrWhiteSpace(request.Branch) ? Worktrees.BranchFor(request.Task) : request.Branch.Trim(),
+            WorkLink.TitleOf(request.Task), Time.GetUtcNow())
+        {
+            Use = request.Use,
+            ReadOnly = request.ReadOnly,
+        };
+        await _acting.WaitAsync(ct);
+        try
+        {
+            return await StartOrQueueAsync(work, ct);
+        }
+        finally
+        {
+            _acting.Release();
+        }
+    }
 
     /// <summary>Your go-ahead for a summary: the agent carries on with the next step it suggested.</summary>
     private async ValueTask<CommandResult> GoAheadAsync(string sessionId, CancellationToken ct)

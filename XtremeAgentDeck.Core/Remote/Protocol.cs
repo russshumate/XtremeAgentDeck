@@ -33,12 +33,13 @@ public sealed record CardData(
     WorkReport Report = WorkReport.None,
     string ReportNote = "",
     string Trigger = "",
-    bool AwaitsGoAhead = false)
+    bool AwaitsGoAhead = false,
+    WaitingFor Waiting = WaitingFor.Nothing)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
         card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote,
-        card.Report, card.ReportNote, card.Trigger, card.AwaitsGoAhead);
+        card.Report, card.ReportNote, card.Trigger, card.AwaitsGoAhead, card.Waiting);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -57,6 +58,7 @@ public sealed record CardData(
         ReportNote = ReportNote ?? "",
         Trigger = Trigger ?? "",
         AwaitsGoAhead = AwaitsGoAhead,
+        Waiting = Waiting,
     };
 }
 
@@ -185,6 +187,7 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(ResumeCommand), "resume")]
 [JsonDerivedType(typeof(SaveTriggersCommand), "save-triggers")]
 [JsonDerivedType(typeof(GoAheadCommand), "go-ahead")]
+[JsonDerivedType(typeof(SaveLimitsCommand), "save-limits")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -269,6 +272,12 @@ public sealed record GoAheadCommand(string Session) : AutomationCommand
 {
     public override string? SessionId => Session;
     public override string Summary => "Gave the go-ahead";
+}
+
+/// <summary>Saves how many agents, and how many heavy builds and test runs, may run at once.</summary>
+public sealed record SaveLimitsCommand(Automation.LimitSettings Limits) : AutomationCommand
+{
+    public override string Summary => "Saved the limits";
 }
 
 /// <summary>How a command went, in one line for the person who sent it.</summary>

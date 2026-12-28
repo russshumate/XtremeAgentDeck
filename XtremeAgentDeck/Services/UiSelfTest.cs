@@ -218,6 +218,31 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
+        await Check("Work beyond the agent limit waits for a free slot, and starts when there is room", async () =>
+        {
+            Invoke("AutopilotButton");
+            await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot");
+            await WaitFor(() => Text("SlotsText").Contains("of 8 agents running", StringComparison.Ordinal), "the sample limit of eight agents");
+            One<TextBox>("MaxAgentsBox").Text = "1";
+            Invoke("SaveLimitsButton");
+            await WaitFor(() => Text("SlotsText").Contains("of 1 agents running", StringComparison.Ordinal), "the limit to be one");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are on", StringComparison.Ordinal), "triggers to be on");
+            Invoke("SimulateTicketButton");
+            await WaitFor(() => Text("SlotsText").Contains("1 waiting for a free slot", StringComparison.Ordinal), "the new work to wait");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off again");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => VisibleCards().Any(b => b.DataContext is CardView { Detail: "Waiting for a free slot" }), "a card waiting for a free slot");
+            Invoke("AutopilotButton");
+            await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot again");
+            One<TextBox>("MaxAgentsBox").Text = "12";
+            Invoke("SaveLimitsButton");
+            await WaitFor(() => !Text("SlotsText").Contains("waiting for a free slot", StringComparison.Ordinal), "the waiting work to start");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
         await Check("Settings opens and goes back", async () =>
         {
             Invoke("SettingsButton");

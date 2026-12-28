@@ -71,6 +71,29 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
         }
     }
 
+    // ── Limits ──────────────────────────────────────────────────────────────────
+
+    /// <summary>The slots in one line: agents running, work waiting, builds.</summary>
+    public IFeed<string> SlotsText => StateNow.Select(s => s.SlotsText);
+
+    /// <summary>The most agents at once, as typed.</summary>
+    public IState<string> MaxAgents => State<string>.Value(this, () => Latest.Limits.MaxAgents.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>The most heavy builds and test runs at once, as typed.</summary>
+    public IState<string> MaxHeavyJobs => State<string>.Value(this, () => Latest.Limits.MaxHeavyJobs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>Saves the limits on the host.</summary>
+    public async ValueTask SaveLimits(CancellationToken ct)
+    {
+        if (!int.TryParse(await MaxAgents, out var agents) || agents < 1 || !int.TryParse(await MaxHeavyJobs, out var heavy) || heavy < 1)
+        {
+            await Message.UpdateAsync(_ => "Write the limits as whole numbers, 1 or more.", ct);
+            return;
+        }
+
+        await Send(new SaveLimitsCommand(Latest.Limits with { MaxAgents = agents, MaxHeavyJobs = heavy }), ct);
+    }
+
     // ── Triggers ────────────────────────────────────────────────────────────────
 
     /// <summary>Whether triggers run, in a line.</summary>
