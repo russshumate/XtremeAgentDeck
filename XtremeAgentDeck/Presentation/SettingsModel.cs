@@ -83,6 +83,10 @@ public partial record SettingsModel(
     /// <summary>The Claude Code settings file the hooks go in.</summary>
     public string ClaudeSettingsFile => HookInstaller.UserSettingsPath();
 
+    /// <summary>The same file as shown on screen: the home folder as "~", so a screenshot shows no user name.</summary>
+    public string ClaudeSettingsText =>
+        ClaudeSettingsFile.Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "~", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Whether the deck's hooks are in Claude Code's settings.</summary>
     public IState<string> HooksText => State.Async(this, ct => ValueTask.FromResult(HooksStatus()));
 
