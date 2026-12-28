@@ -211,9 +211,7 @@
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Padding="0,4">
                       <StackPanel>
                         <TextBlock Text="{Binding Name}" FontFamily="Consolas" TextWrapping="Wrap" />
-                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap">
-                          <Run Text="{Binding Branch}" /><Run Text=" · " /><Run Text="{Binding SizeText}" /><Run Text=" · " /><Run Text="{Binding Session}" />
-                        </TextBlock>
+                        <TextBlock Text="{Binding DetailText}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                       </StackPanel>
                       <TextBlock Grid.Column="1" Text="{Binding StateText}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
                     </Grid>

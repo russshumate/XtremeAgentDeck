@@ -48,6 +48,18 @@ public sealed record WorktreeInfo(string Path, string Repository, string Branch,
 
     [JsonIgnore]
     public string Name => System.IO.Path.GetFileName(Path.TrimEnd('/', '\\'));
+
+    /// <summary>"agent/shop-41 · 410 MB · made 6 days ago · Show delivery dates".</summary>
+    [JsonIgnore]
+    public string DetailText
+    {
+        get
+        {
+            var days = (int)(DateTimeOffset.UtcNow - Created).TotalDays;
+            var age = days switch { < 1 => "made today", 1 => "made yesterday", _ => $"made {days} days ago" };
+            return string.Join(" · ", new[] { Branch, SizeText, age, Session }.Where(p => p.Length > 0));
+        }
+    }
 }
 
 /// <summary>What the housekeeping found: the worktrees, the free disk space, and any warning.</summary>

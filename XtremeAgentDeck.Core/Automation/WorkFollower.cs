@@ -15,6 +15,9 @@ public sealed partial class WorkFollower(IPullRequests pulls, TimeProvider time)
     private readonly ConcurrentDictionary<string, string?> _repositories = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _askedAt = new(StringComparer.Ordinal);
 
+    // When following began: what a card's work had reached before then isn't news, unless its session was active since.
+    private readonly DateTimeOffset _since = time.GetUtcNow();
+
     /// <summary>Where pull requests are read, and merged on your yes.</summary>
     public IPullRequests Pulls => pulls;
 
@@ -85,9 +88,13 @@ public sealed partial class WorkFollower(IPullRequests pulls, TimeProvider time)
             {
                 _progress[card.Id] = progress;
                 changed = true;
-                foreach (var step in NewSteps(before, progress))
+                // The first look at a card whose session was done before following began is where it stands, not news.
+                if (before is not null || card.LastActivity >= _since)
                 {
-                    Reached?.Invoke(this, (card, step));
+                    foreach (var step in NewSteps(before, progress, card.LastActivity >= _since))
+                    {
+                        Reached?.Invoke(this, (card, step));
+                    }
                 }
             }
         }
@@ -102,7 +109,7 @@ public sealed partial class WorkFollower(IPullRequests pulls, TimeProvider time)
             {
                 _progress[card.Id] = progress;
                 changed = true;
-                foreach (var step in NewSteps(before, progress))
+                foreach (var step in NewSteps(before, progress, card.LastActivity >= _since))
                 {
                     Reached?.Invoke(this, (card, step));
                 }
@@ -127,7 +134,7 @@ public sealed partial class WorkFollower(IPullRequests pulls, TimeProvider time)
         a.Text == b.Text && a.PullRequest?.Url == b.PullRequest?.Url && a.PullRequest?.Comments.Count == b.PullRequest?.Comments.Count;
 
     /// <summary>The steps worth telling about that the work reached since it was last read.</summary>
-    private static IEnumerable<string> NewSteps(WorkProgress? before, WorkProgress now)
+    private static IEnumerable<string> NewSteps(WorkProgress? before, WorkProgress now, bool fresh)
     {
         var pr = now.PullRequest;
         var was = before?.PullRequest;
@@ -161,7 +168,9 @@ public sealed partial class WorkFollower(IPullRequests pulls, TimeProvider time)
             yield return $"Deployed to {pr.DeployedTo}.";
         }
 
-        if (now.TicketClosed == true && before?.TicketClosed != true && now.TicketKey.Length > 0)
+        // Closed is news when it was known open, or when it is first known for work that was active lately.
+        if (now.TicketClosed == true && now.TicketKey.Length > 0
+            && (before?.TicketClosed == false || (before?.TicketClosed is null && fresh)))
         {
             yield return $"{now.TicketKey} was closed.";
         }

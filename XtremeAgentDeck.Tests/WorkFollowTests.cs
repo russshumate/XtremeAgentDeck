@@ -132,6 +132,20 @@ public class WorkFollowTests
     }
 
     [Test]
+    public async Task Work_that_was_done_before_following_began_isnt_told_as_news()
+    {
+        var pulls = new FakePulls { Pr = new("octo-org/shop", 7, "u", PullRequestState.Merged) };
+        var follower = new WorkFollower(pulls, new FixedTime(Now)) { RepositoryOf = _ => "octo-org/shop" };
+        var reached = new List<string>();
+        follower.Reached += (_, r) => reached.Add(r.Step);
+
+        await follower.FollowAsync([Card("old", SessionStatus.ReadyToArchive) with { Branch = "agent/x", LastActivity = Now.AddDays(-3) }], CancellationToken.None);
+
+        follower.ProgressOf("old")!.Text.Should().Be("PR #7 · merged");
+        reached.Should().BeEmpty("it shipped days ago, not while you were away");
+    }
+
+    [Test]
     public async Task The_card_shows_its_progress_and_what_shipped_is_logged()
     {
         var pulls = new FakePulls { Pr = new("octo-org/shop", 41, "u", PullRequestState.Merged) { Checks = ChecksState.Passed } };

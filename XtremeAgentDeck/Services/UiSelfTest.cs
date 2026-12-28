@@ -76,6 +76,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("CardProgress").Any(e => e.DataContext is CardView { ProgressText: "PR #31 · checks running · review asked" }), "PR #31 on its card");
             await WaitFor(() => Find("CardProgress").Any(e => e.DataContext is CardView { ProgressText: "PR #33 · checks passed · approved · merged · deployed to production · DECK-33 closed" }),
                 "PR #33 merged, deployed and its ticket closed");
+            await Shot("work-followed-to-the-finish");
             Expect(Text("BoardSummary"), "2 ready to review", "3 ready to archive");
         });
 
@@ -96,6 +97,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Same(One<ItemsControl>("ReviewFiles").Items.Count, 3, "files in the review");
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));
             await WaitFor(() => IsShown("ReviewSection") && IsShown("ApproveAndMergeButton"), "the review at phone width");
+            await Shot("review-phone", "ReviewSection");
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 900));
             await WaitFor(() => One<Button>("ApproveAndMergeButton") is { Command: { } merge } b && merge.CanExecute(b.CommandParameter), "Approve and merge to be ready");
             Invoke("ApproveAndMergeButton");
@@ -199,6 +201,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("AutopilotBackButton").Any() && One<Button>("AutopilotBackButton").Command is { } back && back.CanExecute(null), "Autopilot");
             await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off");
             await WaitFor(() => One<ItemsControl>("RuleList").Items.Count == 2, "the two sample rules");
+            await Shot("autopilot-triggers");
             One<TextBox>("RuleFilterBox").Text = "key:DECK billing";
             await WaitFor(() => One<Button>("AddRuleButton").Command is { } add && add.CanExecute(null), "Add rule to be ready");
             Invoke("AddRuleButton");
@@ -230,6 +233,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Same(push.Guard, "Push", "guard on the first approval");
             Expect(Text("InboxText"), "(3)");
             await WaitFor(() => Find("ApprovalGuard").Any(), "the guard on the approval");
+            await Shot("inbox-never-without-you");
             Button ApprovePush() => Find("ApproveButton").OfType<Button>().First(b => b.CommandParameter is string id && id == push.Id);
             await WaitFor(() => ApprovePush() is { Command: { } approve } button && approve.CanExecute(button.CommandParameter), "Approve to be ready");
             Press(ApprovePush());
@@ -237,6 +241,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("CloseInboxButton");
             await WaitFor(() => !IsShown("InboxPanel"), "the inbox to close");
             await WaitFor(() => Find("CardReport").Any(e => e.DataContext is CardView { ReportText: "Ready to ship" }), "its report");
+            await Shot("card-started-on-its-own");
         });
 
         await Check("A ticket to summarize is read first, then waits for your go-ahead", async () =>
@@ -252,9 +257,11 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("AutopilotBackButton");
             await WaitFor(() => Find("CardReport").Any(e => e.DataContext is CardView { ReportText: "Findings to read", Trigger: "Summarizing DECK-62 for you" }), "its summary");
             await WaitFor(() => VisibleCards().Any(b => b.DataContext is CardView { Title: "Approvals inbox at phone width", WaitText: "Needs a decision" }), "its card to say it needs a decision");
+            await Shot("why-each-session-needs-you");
             Same(VisibleCards().Any(b => b.DataContext is CardView { Title: "Screenshots for the README", WaitText: "Your turn" }), true, "\u201CYour turn\u201D only when nothing more is known");
             InvokeCard("Approvals inbox at phone width");
             await WaitFor(() => IsShown("GoAheadButton") && One<Button>("GoAheadButton") is { Command: { } go } button && go.CanExecute(button.CommandParameter), "Go ahead in its details");
+            await Shot("summary-waits-for-go-ahead");
             Invoke("GoAheadButton");
             await WaitFor(() => Text("ActionMessage").StartsWith("Go ahead", StringComparison.Ordinal), "the go-ahead to be sent");
             await WaitFor(() => !IsShown("GoAheadButton"), "Go ahead to leave once given");
@@ -278,6 +285,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off again");
             Invoke("AutopilotBackButton");
             await WaitFor(() => VisibleCards().Any(b => b.DataContext is CardView { Detail: "Waiting for a free slot" }), "a card waiting for a free slot");
+            await Shot("waiting-for-a-free-slot");
             Invoke("AutopilotButton");
             await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot again");
             One<TextBox>("MaxAgentsBox").Text = "12";
@@ -294,6 +302,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Text("SpendText").StartsWith("Today: $", StringComparison.Ordinal) && Text("SpendText").Contains("of $25.00", StringComparison.Ordinal), "today's spend against the limit");
             await WaitFor(() => Text("GuardrailsText").StartsWith("Push, Deploy, Send email, Delete data always stop for your approval in unattended sessions", StringComparison.Ordinal)
                 && One<ItemsControl>("GuardList").Items.Count == 4, "the four actions that never happen without you");
+            await Shot("autopilot-limits-and-spend", "LimitsSection");
+            await Shot("autopilot-never-without-you", "GuardrailsSection");
             Invoke("AutopilotBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
@@ -351,6 +361,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("ConfirmStopAllButton");
             await WaitFor(() => Text("StopAllMessage").EndsWith("until you resume them.", StringComparison.Ordinal), "the agents to stop and triggers to pause");
             await WaitFor(() => IsShown("TriggersPausedBar") && Text("TriggersPausedText").StartsWith("Triggers are paused by the kill switch", StringComparison.Ordinal), "the board to say triggers are paused");
+            await Shot("kill-switch-pauses-triggers");
             await WaitFor(() => One<Button>("BoardResumeTriggersButton").Command is { } r && r.CanExecute(null), "Resume to be ready");
             Invoke("BoardResumeTriggersButton");
             await WaitFor(() => !IsShown("TriggersPausedBar"), "triggers to resume");
@@ -360,6 +371,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
         {
             Invoke("DigestButton");
             await WaitFor(() => IsShown("DigestPanel") && Text("DigestHeadline").StartsWith("Since ", StringComparison.Ordinal), "the digest");
+            await Shot("while-you-were-away");
             var sections = One<ItemsControl>("DigestSections").Items.Cast<DigestSection>().ToList();
             Same(string.Join(" | ", sections.Select(x => x.Title)), "What finished | What shipped | What is stuck, and why | What needs you first", "parts in order");
             Same(sections[0].Items.Any(i => i.Detail == "Ready to ship"), true, "a session that finished ready to ship");
@@ -374,6 +386,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("AutopilotButton");
             await WaitFor(() => Text("HousekeepingText").StartsWith("5 worktrees", StringComparison.Ordinal) && One<ItemsControl>("WorktreeList").Items.Count == 5, "the five sample worktrees");
             Expect(Text("HousekeepingText"), "2 can be cleaned up", "42.0 GB free");
+            await Shot("housekeeping-worktrees", "HousekeepingSection");
             await WaitFor(() => One<Button>("CleanWorktreesButton").Command is { } c && c.CanExecute(null), "Clean up to be ready");
             Invoke("CleanWorktreesButton");
             await WaitFor(() => Text("AutopilotMessage").StartsWith("Removed 2 worktrees.", StringComparison.Ordinal), "the two merged worktrees to go");
@@ -401,6 +414,43 @@ public sealed class UiSelfTest(Window window, string reportPath)
     }
 
     private Task Check(string name, Func<Task> check) => _report.RunAsync(name, check, Screenshot);
+
+    /// <summary>
+    /// With XTREMEAGENTDECK_UI_SHOTS set to a folder, keeps a named picture of the window at this point, for the
+    /// progress screenshots; otherwise does nothing. A picture never replaces one already there.
+    /// </summary>
+    private async Task Shot(string name, string? scrollTo = null)
+    {
+        if (Environment.GetEnvironmentVariable("XTREMEAGENTDECK_UI_SHOTS") is not { Length: > 0 } folder)
+        {
+            return;
+        }
+
+        if (scrollTo is not null && Find(scrollTo).FirstOrDefault() is { } target)
+        {
+            target.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+        }
+
+        await Task.Delay(600);
+        var path = Path.Combine(folder, name + ".png");
+        if (File.Exists(path))
+        {
+            return;
+        }
+
+        try
+        {
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync((UIElement)window.Content!);
+            var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+            Directory.CreateDirectory(folder);
+            await File.WriteAllBytesAsync(path, PngWriter.FromBgra(pixels, bitmap.PixelWidth, bitmap.PixelHeight));
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"No picture {name}: {e.Message}");
+        }
+    }
 
     private async Task<string?> Screenshot(string name)
     {
