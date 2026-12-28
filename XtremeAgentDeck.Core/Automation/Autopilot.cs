@@ -40,6 +40,11 @@ public sealed record AutopilotState
     /// <summary>The actions an agent never takes without you.</summary>
     public GuardrailSettings Guardrails { get; init; } = new();
 
+    /// <summary>The worktrees, the free disk space and any warning, as last looked.</summary>
+    public HousekeepingReport Housekeeping { get; init; } = HousekeepingReport.Empty;
+
+    public HousekeepingSettings HousekeepingSettings { get; init; } = new();
+
     /// <summary>What the agents cost today, estimated at API prices.</summary>
     public decimal SpentToday { get; init; }
 
@@ -160,6 +165,8 @@ public sealed class Autopilot : IHostAutomation
     private TriggerSettings _triggers = new();
     private LimitSettings _limits = new();
     private GuardrailSettings _guardrails = new();
+    private HousekeepingSettings _housekeepingSettings = new();
+    private HousekeepingReport _housekeeping = HousekeepingReport.Empty;
     private AutopilotMemory _memory = new();
 
     // Reports already logged, by session, so each is logged once.
@@ -376,12 +383,14 @@ public sealed class Autopilot : IHostAutomation
         var triggers = await _settings.LoadAsync(TriggerSettings.Section, new TriggerSettings(), ct);
         var limits = (await _settings.LoadAsync(LimitSettings.Section, new LimitSettings(), ct)).Checked();
         var guardrails = await _settings.LoadAsync(GuardrailSettings.Section, new GuardrailSettings(), ct);
+        var housekeeping = await _settings.LoadAsync(HousekeepingSettings.Section, new HousekeepingSettings(), ct);
         var memory = await _memoryStore.LoadAsync(AutopilotMemory.Section, new AutopilotMemory(), ct);
         lock (_gate)
         {
             _triggers = triggers;
             _limits = limits;
             _guardrails = guardrails;
+            _housekeepingSettings = housekeeping;
             _memory = memory;
         }
 
@@ -396,6 +405,10 @@ public sealed class Autopilot : IHostAutomation
         _ = TickAsync(ct);
         // The board as it is now: finished work already on it is followed at once, not at the first tick.
         _ = FollowAsync(force: true, ct).AsTask();
+        if (WorktreeKeeper is not null)
+        {
+            _ = Task.Run(async () => await ScanAsync(ct), ct);
+        }
         try
         {
             await foreach (var snapshot in feed.WithCancellation(ct))
@@ -420,6 +433,9 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>How often the autopilot looks again on its own: today's spend, and waiting work after a new day.</summary>
     public TimeSpan TickEvery { get; init; } = TimeSpan.FromMinutes(1);
 
+    /// <summary>How often the worktrees and disk space are looked at on their own.</summary>
+    public TimeSpan ScanEvery { get; init; } = TimeSpan.FromMinutes(30);
+
     private async Task TickAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -429,6 +445,11 @@ public sealed class Autopilot : IHostAutomation
                 await Task.Delay(TickEvery, Time, ct);
                 await PumpAsync(ct);
                 await FollowAsync(force: false, ct);
+                if (WorktreeKeeper is not null && Time.GetUtcNow() - Housekeeping.At >= ScanEvery)
+                {
+                    await ScanAsync(ct);
+                }
+
                 Announce();
             }
             catch (OperationCanceledException)
@@ -903,6 +924,8 @@ public sealed class Autopilot : IHostAutomation
                 Recent = [.. _memory.Journal.Where(e => e.At >= Time.GetUtcNow().AddDays(-3)).TakeLast(120).Reverse()],
                 Limits = _limits,
                 Guardrails = _guardrails,
+                Housekeeping = _housekeeping,
+                HousekeepingSettings = _housekeepingSettings,
                 Running = running,
                 Queue = _memory.Queue,
                 HeavyRunning = heavy.Running.Count,
@@ -923,6 +946,10 @@ public sealed class Autopilot : IHostAutomation
         SaveLimitsCommand limits => await SaveLimitsAsync(limits.Limits, ct),
         ResumeTriggersCommand => await ResumeAsync(ct),
         ReviewCommand review => await ReviewAsync(review, ct),
+        ScanWorktreesCommand => await ScanAsync(ct),
+        CleanWorktreesCommand clean => await CleanAsync(clean.Paths, ct),
+        TidyUpCommand tidy => await TidyUpAsync(tidy.Session, ct),
+        SaveHousekeepingCommand save => await SaveHousekeepingAsync(save.Settings, ct),
         SaveGuardrailsCommand guardrails => await SaveGuardrailsAsync(guardrails.Guardrails, ct),
         _ => CommandResult.Failed("The host doesn't know that command."),
     };
@@ -1052,6 +1079,213 @@ public sealed class Autopilot : IHostAutomation
         }
 
         return new CommandResult(merged, message);
+    }
+
+    // ── Housekeeping ────────────────────────────────────────────────────────────
+
+    /// <summary>Finds, measures and removes the worktrees made for sessions; none on a host that doesn't keep house.</summary>
+    public IWorktreeKeeper? WorktreeKeeper { get; init; }
+
+    /// <summary>Repositories to look in besides the sessions' own (the scopes').</summary>
+    public Func<CancellationToken, ValueTask<IReadOnlyList<string>>> MoreRepositories { get; init; } = _ => ValueTask.FromResult<IReadOnlyList<string>>([]);
+
+    /// <summary>The sessions archived on this desktop, by id.</summary>
+    public Func<CancellationToken, ValueTask<IReadOnlySet<string>>> ArchivedSessions { get; init; } = _ => ValueTask.FromResult<IReadOnlySet<string>>(new HashSet<string>());
+
+    /// <summary>What the last look found.</summary>
+    public HousekeepingReport Housekeeping
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _housekeeping;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Looks at the worktrees made for sessions, the free disk space and the agents running; warns when they pass a
+    /// limit; and, when you asked for it, cleans up merged worktrees older than you set.
+    /// </summary>
+    public async ValueTask<CommandResult> ScanAsync(CancellationToken ct)
+    {
+        if (WorktreeKeeper is not { } keeper)
+        {
+            return CommandResult.Failed("This host doesn't keep house.");
+        }
+
+        var cards = _engine.Cards;
+        var repositories = cards.Where(c => c.Folder.Length > 0 && !c.IsQueued).Select(c => SessionRules.RepositoryOf(c.Folder))
+            .Concat(await MoreRepositories(ct)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var archived = await ArchivedSessions(ct);
+        var found = await Task.Run(() => keeper.Scan(repositories), ct);
+        var trees = found.Select(w =>
+        {
+            var sessions = cards.Where(c => c.Folder.Length > 0 && SameFolder(c.Folder) == SameFolder(w.Path)).ToList();
+            return w with
+            {
+                Session = sessions.FirstOrDefault()?.Title ?? "",
+                IsArchived = sessions.Count > 0 && sessions.All(c => archived.Contains(c.Id) || c.IsArchived),
+            };
+        }).OrderByDescending(w => w.CanClean).ThenBy(w => w.Created).ToImmutableList();
+        var settings = HousekeepingSettings;
+        var free = repositories.Count > 0 ? keeper.FreeBytes(repositories[0]) : -1;
+        var report = new HousekeepingReport(trees, free, Time.GetUtcNow())
+        {
+            Warnings = Housekeeping_Warnings(free, settings),
+        };
+        lock (_gate)
+        {
+            _housekeeping = report;
+        }
+
+        if (settings.AutoCleanMergedAfterDays > 0)
+        {
+            var old = trees.Where(w => w.IsMerged && !w.HasChanges && Time.GetUtcNow() - w.Created > TimeSpan.FromDays(settings.AutoCleanMergedAfterDays)).Select(w => w.Path).ToList();
+            if (old.Count > 0)
+            {
+                return await CleanAsync([.. old], ct, onItsOwn: true);
+            }
+        }
+
+        Announce();
+        return CommandResult.Ok(report.SummaryText);
+    }
+
+    private ImmutableList<string> Housekeeping_Warnings(long free, HousekeepingSettings settings) =>
+        Automation.Housekeeping.Warnings(free, settings, RunningCount(), Limits.MaxAgents);
+
+    /// <summary>The housekeeping settings now.</summary>
+    public HousekeepingSettings HousekeepingSettings
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _housekeepingSettings;
+            }
+        }
+    }
+
+    /// <summary>Removes the worktrees asked for that may go (merged or archived, nothing uncommitted); never another.</summary>
+    private async ValueTask<CommandResult> CleanAsync(ImmutableList<string> paths, CancellationToken ct, bool onItsOwn = false)
+    {
+        if (WorktreeKeeper is not { } keeper)
+        {
+            return CommandResult.Failed("This host doesn't keep house.");
+        }
+
+        var listed = Housekeeping.Worktrees;
+        var removed = 0;
+        var kept = new List<string>();
+        foreach (var path in paths)
+        {
+            if (listed.FirstOrDefault(w => SameFolder(w.Path) == SameFolder(path)) is not { } tree)
+            {
+                continue;
+            }
+
+            if (!tree.CanClean)
+            {
+                kept.Add($"{tree.Name} ({tree.StateText.ToLowerInvariant()})");
+                continue;
+            }
+
+            if (await Task.Run(() => keeper.Remove(tree), ct) is { } why)
+            {
+                kept.Add($"{tree.Name} ({why.TrimEnd('.')})");
+                continue;
+            }
+
+            removed++;
+            await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Progressed, "", tree.Session,
+                $"{(onItsOwn ? "Cleaned up on its own" : "Cleaned up")}: the worktree {tree.Name} ({tree.SizeText}), {(tree.IsMerged ? "merged" : "its session archived")}."), ct);
+        }
+
+        await ScanAfterCleanAsync(ct);
+        var message = removed == 0 ? "Nothing was removed." : $"Removed {removed} worktree{(removed == 1 ? "" : "s")}.";
+        return kept.Count == 0 ? CommandResult.Ok(message) : CommandResult.Ok($"{message} Kept: {string.Join(", ", kept)}.");
+    }
+
+    private async ValueTask ScanAfterCleanAsync(CancellationToken ct)
+    {
+        var settings = HousekeepingSettings;
+        try
+        {
+            // Look again, without cleaning on its own a second time.
+            lock (_gate)
+            {
+                _housekeepingSettings = settings with { AutoCleanMergedAfterDays = 0 };
+            }
+
+            await ScanAsync(ct);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _housekeepingSettings = settings;
+            }
+        }
+    }
+
+    /// <summary>
+    /// One click on a finished card: removes its worktree, so the card can be archived. When the worktree has unfinished
+    /// work (uncommitted changes, or commits that are neither merged nor pushed), nothing is done and it says why.
+    /// </summary>
+    private async ValueTask<CommandResult> TidyUpAsync(string sessionId, CancellationToken ct)
+    {
+        if (_engine.Cards.FirstOrDefault(c => c.Id == sessionId) is not { } card)
+        {
+            return CommandResult.Failed("That session isn't on the host any more.");
+        }
+
+        if (card.Status is SessionStatus.Working or SessionStatus.NeedsYou && card.ProcessId > 0)
+        {
+            return CommandResult.Failed("That session is still running. Tidy it up once it has finished.");
+        }
+
+        if (WorktreeKeeper is not { } keeper || card.Folder.Length == 0 || !GitWorktreeKeeper.IsSessionWorktree(card.Folder.StartsWith('~') ? "/" + card.Folder.TrimStart('~', '/') : card.Folder))
+        {
+            return CommandResult.Ok("It has no worktree of its own to remove.");
+        }
+
+        var tree = (await Task.Run(() => keeper.Scan([SessionRules.RepositoryOf(card.Folder)]), ct))
+            .FirstOrDefault(w => SameFolder(w.Path) == SameFolder(card.Folder));
+        if (tree is null)
+        {
+            return CommandResult.Ok("Its worktree is gone already.");
+        }
+
+        if (tree.UnfinishedText is { Length: > 0 } unfinished)
+        {
+            return CommandResult.Failed($"Kept its worktree and didn't archive it: {unfinished}.");
+        }
+
+        if (await Task.Run(() => keeper.Remove(tree), ct) is { } why)
+        {
+            return CommandResult.Failed($"Couldn't remove its worktree: {why}");
+        }
+
+        await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Progressed, WorkOf(card)?.Key ?? "", card.Title, $"Tidied up: removed the worktree {tree.Name} ({tree.SizeText})."), ct);
+        await ScanAfterCleanAsync(ct);
+        return CommandResult.Ok($"Removed its worktree ({tree.SizeText}).");
+    }
+
+    private async ValueTask<CommandResult> SaveHousekeepingAsync(HousekeepingSettings wanted, CancellationToken ct)
+    {
+        var settings = wanted with { MinFreeGb = Math.Clamp(wanted.MinFreeGb, 0, 10_000), AutoCleanMergedAfterDays = Math.Clamp(wanted.AutoCleanMergedAfterDays, 0, 365) };
+        lock (_gate)
+        {
+            _housekeepingSettings = settings;
+        }
+
+        await _settings.SaveAsync(HousekeepingSettings.Section, settings, ct);
+        Announce();
+        return CommandResult.Ok(settings.AutoCleanMergedAfterDays > 0
+            ? $"Saved: merged worktrees are cleaned up on their own after {settings.AutoCleanMergedAfterDays} days; a warning under {settings.MinFreeGb} GB free."
+            : $"Saved: worktrees are cleaned up only when you say; a warning under {settings.MinFreeGb} GB free.");
     }
 
     /// <summary>What the agent is told when you send its work back.</summary>

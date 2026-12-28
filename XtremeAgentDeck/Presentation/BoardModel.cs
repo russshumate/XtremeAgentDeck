@@ -1154,6 +1154,29 @@ public partial record BoardModel(
         }
     }
 
+    /// <summary>
+    /// One click on a finished card: removes its worktree on the host, then archives it here. When the worktree has
+    /// unfinished work, neither happens, and the message says why.
+    /// </summary>
+    public async ValueTask TidyUpAndArchive(string id, CancellationToken ct)
+    {
+        await ActionMessage.UpdateAsync(_ => "Tidying up…", ct);
+        var result = await Runtime.Link.SendAsync(new TidyUpCommand(id), ct);
+        if (result.Succeeded)
+        {
+            await ArchiveCard(id, ct);
+            await StopAllMessage.UpdateAsync(_ => $"{result.Message} Archived.", ct);
+        }
+
+        await ActionMessage.UpdateAsync(_ => result.Succeeded ? $"{result.Message} Archived." : result.Message, ct);
+    }
+
+    /// <summary>A warning from the host's housekeeping (low disk space, too many agents); blank when all is well.</summary>
+    public IFeed<string> HousekeepingWarning => AutopilotNow.Select(a => a.Housekeeping.WarningsText);
+
+    /// <summary>True when the host warns about disk space or agents.</summary>
+    public IFeed<bool> HasHousekeepingWarning => AutopilotNow.Select(a => a.Housekeeping.HasWarnings);
+
     /// <summary>Puts an archived card back on the board.</summary>
     public async ValueTask RestoreCard(string id, CancellationToken ct)
     {

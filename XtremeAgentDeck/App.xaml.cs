@@ -144,6 +144,10 @@ public partial class App : Application
                             HeavyJobs = heavyJobs,
                             // Today's spend, from the usage the agent tool records (made up on the sample host).
                             Spend = agents as ISpendMeter,
+                            // Housekeeping: the worktrees made for sessions, disk space, and running agents (made up on the sample host).
+                            WorktreeKeeper = agents is SampleSessionSource ? new SampleWorktreeKeeper(time) : new GitWorktreeKeeper(),
+                            MoreRepositories = async ct => [.. (await scopes.LoadAsync(ct)).Scopes.SelectMany(scope => scope.Repositories)],
+                            ArchivedSessions = async ct => (await sp.GetRequiredService<IArchiveStore>().LoadAsync(ct)).Keys.ToHashSet(),
                             // What a finished session changed, for review in the app (made up on the sample host).
                             ChangesOf = agents is SampleSessionSource ? card => SampleDiffs.For(card.Branch) : card => GitDiff.Read(card.Folder),
                             // Finished work is followed to its pull request, merge, deployment and ticket (made up on the sample host).

@@ -149,6 +149,51 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
         await GuardPattern.UpdateAsync(_ => "", ct);
     }
 
+    // ── Housekeeping ────────────────────────────────────────────────────────────
+
+    /// <summary>The worktrees made for sessions, and what each may do.</summary>
+    public IListFeed<WorktreeInfo> WorktreeList => StateNow.Select(s => (IImmutableList<WorktreeInfo>)s.Housekeeping.Worktrees).AsListFeed();
+
+    /// <summary>"6 worktrees, 2.4 GB; 3 can be cleaned up."</summary>
+    public IFeed<string> HousekeepingText => StateNow.Select(s => s.Housekeeping.SummaryText);
+
+    /// <summary>Low disk space, too many agents.</summary>
+    public IFeed<string> HousekeepingWarnings => StateNow.Select(s => s.Housekeeping.WarningsText);
+
+    public IFeed<bool> HasHousekeepingWarnings => StateNow.Select(s => s.Housekeeping.HasWarnings);
+
+    public IState<string> MinFreeGb => State<string>.Value(this, () => Latest.HousekeepingSettings.MinFreeGb.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    public IState<string> AutoCleanDays => State<string>.Value(this, () => Latest.HousekeepingSettings.AutoCleanMergedAfterDays.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>Looks at the worktrees and disk space again.</summary>
+    public async ValueTask ScanWorktrees(CancellationToken ct) => await Send(new ScanWorktreesCommand(), ct);
+
+    /// <summary>Removes every worktree that may go: merged or archived, with nothing uncommitted.</summary>
+    public async ValueTask CleanWorktrees(CancellationToken ct)
+    {
+        var paths = Latest.Housekeeping.Worktrees.Where(w => w.CanClean).Select(w => w.Path).ToImmutableList();
+        if (paths.IsEmpty)
+        {
+            await Message.UpdateAsync(_ => "Nothing can be cleaned up: every worktree holds work that isn't merged, or uncommitted changes.", ct);
+            return;
+        }
+
+        await Send(new CleanWorktreesCommand(paths), ct);
+    }
+
+    /// <summary>Saves the disk space warning and the clean-up rule.</summary>
+    public async ValueTask SaveHousekeeping(CancellationToken ct)
+    {
+        if (!int.TryParse(await MinFreeGb, out var gb) || gb < 0 || !int.TryParse(await AutoCleanDays, out var days) || days < 0)
+        {
+            await Message.UpdateAsync(_ => "Write whole numbers: gigabytes, and days (0 to never clean up on its own).", ct);
+            return;
+        }
+
+        await Send(new SaveHousekeepingCommand(new HousekeepingSettings { MinFreeGb = gb, AutoCleanMergedAfterDays = days }), ct);
+    }
+
     // ── Triggers ────────────────────────────────────────────────────────────────
 
     /// <summary>Whether triggers run, in a line.</summary>

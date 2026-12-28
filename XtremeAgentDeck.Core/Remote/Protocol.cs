@@ -196,6 +196,10 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(SaveGuardrailsCommand), "save-guardrails")]
 [JsonDerivedType(typeof(ResumeTriggersCommand), "resume-triggers")]
 [JsonDerivedType(typeof(ReviewCommand), "review")]
+[JsonDerivedType(typeof(ScanWorktreesCommand), "scan-worktrees")]
+[JsonDerivedType(typeof(CleanWorktreesCommand), "clean-worktrees")]
+[JsonDerivedType(typeof(TidyUpCommand), "tidy-up")]
+[JsonDerivedType(typeof(SaveHousekeepingCommand), "save-housekeeping")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -305,6 +309,31 @@ public sealed record ReviewCommand(string Session, bool Approve, string? Comment
 {
     public override string? SessionId => Session;
     public override string Summary => Approve ? "Approved and merged" : "Sent back";
+}
+
+/// <summary>Looks at the worktrees made for sessions, the free disk space and the agents running.</summary>
+public sealed record ScanWorktreesCommand : AutomationCommand
+{
+    public override string Summary => "Looked at the worktrees";
+}
+
+/// <summary>Removes the worktrees given, those that may go: merged or archived, with nothing uncommitted.</summary>
+public sealed record CleanWorktreesCommand(ImmutableList<string> Paths) : AutomationCommand
+{
+    public override string Summary => $"Cleaned up {Paths.Count} worktree{(Paths.Count == 1 ? "" : "s")}";
+}
+
+/// <summary>Tidies up a finished card: removes its worktree, so it can be archived; nothing when it holds unfinished work.</summary>
+public sealed record TidyUpCommand(string Session) : AutomationCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => "Tidied up";
+}
+
+/// <summary>Saves the disk space warning and the clean-up rule.</summary>
+public sealed record SaveHousekeepingCommand(Automation.HousekeepingSettings Settings) : AutomationCommand
+{
+    public override string Summary => "Saved the housekeeping";
 }
 
 /// <summary>How a command went, in one line for the person who sent it.</summary>

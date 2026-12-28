@@ -369,6 +369,23 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DigestPanel"), "the digest to close");
         });
 
+        await Check("Housekeeping lists the worktrees, cleans up only what may go, and a finished card tidies up and archives in one click", async () =>
+        {
+            Invoke("AutopilotButton");
+            await WaitFor(() => Text("HousekeepingText").StartsWith("5 worktrees", StringComparison.Ordinal) && One<ItemsControl>("WorktreeList").Items.Count == 5, "the five sample worktrees");
+            Expect(Text("HousekeepingText"), "2 can be cleaned up", "42.0 GB free");
+            await WaitFor(() => One<Button>("CleanWorktreesButton").Command is { } c && c.CanExecute(null), "Clean up to be ready");
+            Invoke("CleanWorktreesButton");
+            await WaitFor(() => Text("AutopilotMessage").StartsWith("Removed 2 worktrees.", StringComparison.Ordinal), "the two merged worktrees to go");
+            Same(One<ItemsControl>("WorktreeList").Items.Cast<WorktreeInfo>().All(w => !w.CanClean), true, "only worktrees that hold work left");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+            InvokeCard("Show the daily spend in the header");
+            await WaitFor(() => IsShown("TidyUpButton") && One<Button>("TidyUpButton") is { Command: { } t } b && t.CanExecute(b.CommandParameter), "Tidy up and archive");
+            Invoke("TidyUpButton");
+            await WaitFor(() => !VisibleCards().Any(b => b.DataContext is CardView { Title: "Show the daily spend in the header" }), "the card to be archived");
+        });
+
         await Check("A narrow window stacks the board", async () =>
         {
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));

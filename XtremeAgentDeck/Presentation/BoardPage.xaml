@@ -789,6 +789,17 @@
         </Grid>
       </Border>
     </Grid>
+    <!-- Housekeeping warns: low disk space, too many agents. -->
+    <Border Grid.Row="2" Grid.ColumnSpan="3" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="24,0,24,4" Canvas.ZIndex="10"
+            Background="{ThemeResource SystemFillColorCautionBackgroundBrush}" CornerRadius="8" Padding="12,6"
+            Visibility="{Binding HasHousekeepingWarning, Converter={StaticResource BoolToVisibility}}"
+            AutomationProperties.AutomationId="HousekeepingWarningBar">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <FontIcon Glyph="&#xE7BA;" FontSize="14" />
+        <TextBlock Text="{Binding HousekeepingWarning}" TextWrapping="Wrap" MaxWidth="700" AutomationProperties.AutomationId="HousekeepingWarning" />
+      </StackPanel>
+    </Border>
+
     <!-- After the kill switch: triggers stay paused until you resume them. -->
     <Grid Grid.Row="2" Grid.ColumnSpan="3" VerticalAlignment="Top" Margin="24,0,24,0" Canvas.ZIndex="10"
           Visibility="{Binding TriggersPaused, Converter={StaticResource BoolToVisibility}}"
@@ -990,6 +1001,17 @@
           <StackPanel Orientation="Horizontal" Spacing="8">
             <FontIcon Glyph="&#xE8A7;" FontSize="14" />
             <TextBlock Text="Open" />
+          </StackPanel>
+        </Button>
+        <Button Command="{Binding TidyUpAndArchive}"
+                CommandParameter="{Binding Details.Card.Id}"
+                Visibility="{Binding Details.CanTidyUp, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Remove its worktree, then archive it. Nothing happens if the worktree has unfinished work."
+                AutomationProperties.Name="Tidy up and archive"
+                AutomationProperties.AutomationId="TidyUpButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE74D;" FontSize="14" />
+            <TextBlock Text="Tidy up and archive" />
           </StackPanel>
         </Button>
         <Button Command="{Binding ArchiveCard}"
