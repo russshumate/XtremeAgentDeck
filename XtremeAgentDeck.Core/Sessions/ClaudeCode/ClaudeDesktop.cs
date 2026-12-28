@@ -44,9 +44,9 @@ public sealed class SystemProcessRunner : IProcessRunner
                 return null;
             }
 
-            var output = process.StandardOutput.ReadToEndAsync(ct);
-            var error = process.StandardError.ReadToEndAsync(ct);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var output = process.StandardOutput.ReadToEndAsync(limit.Token);
+            var error = process.StandardError.ReadToEndAsync(limit.Token);
             limit.CancelAfter(timeout);
             try
             {
@@ -58,7 +58,20 @@ public sealed class SystemProcessRunner : IProcessRunner
                 return (0, "");
             }
 
-            return (process.ExitCode, ((await output) + "\n" + (await error)).Trim());
+            // A program it started (Claude Desktop) can keep the output pipes open after it ends: read what is
+            // there for a moment, then go on without the rest.
+            var said = "";
+            try
+            {
+                await Task.WhenAll(output, error).WaitAsync(TimeSpan.FromSeconds(2), ct);
+                said = (output.Result + "\n" + error.Result).Trim();
+            }
+            catch (Exception e) when (e is TimeoutException or OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                limit.Cancel();
+            }
+
+            return (process.ExitCode, said);
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

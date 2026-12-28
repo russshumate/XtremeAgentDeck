@@ -94,6 +94,45 @@ public class TeamMessagesTests
     }
 
     [Test]
+    public void A_link_with_escaped_characters_still_ties_the_card_to_its_item()
+    {
+        var item = TeamFeedSource.ToItem(new TeamConversation
+        {
+            Id = "login bug",
+            Subject = "Login",
+            From = "Lee",
+            To = "Ana",
+            Messages = [new("Ana", Now.AddMinutes(-60), "Seen it?"), new("Lee", Now.AddMinutes(-10), "Yes.")],
+        }, "Ana")!;
+        var card = new SessionCard("s1", "Fix it", "deck", "main", "Claude Code", SessionStatus.ReadyToReview, "Done", Now.AddMinutes(-40))
+        {
+            FirstPrompt = WorkLink.TaskFor("", item.Title, item.Body, item.Url),
+        };
+
+        TicketLinks.WorksOn(card, item).Should().BeTrue();
+        TeamReplies.Raise([card], [item, item with { Body = "A copy." }]).Single().Status.Should().Be(SessionStatus.NeedsYou, "two items with one link don't break it");
+    }
+
+    [Test]
+    public async Task A_conversation_goes_by_its_file_name_so_a_reply_goes_back_to_it()
+    {
+        File.WriteAllText(Path.Combine(_folder, "handoff-file.json"), """
+            { "id": "something-else", "subject": "Hand-off", "kind": "handoff", "from": "Lee", "to": "Ana",
+              "messages": [ { "from": "Lee", "at": "2026-05-01T11:00:00+00:00", "text": "Over to you." } ] }
+            """);
+        var settings = new InMemorySettingsStore();
+        await settings.SaveAsync(TeamSettings.Section, new TeamSettings(_folder, "Ana"), CancellationToken.None);
+        var source = new TeamFeedSource(settings);
+        var item = (await source.FetchAsync(FeedQuery.All, CancellationToken.None)).Items.Single();
+
+        var result = await source.ActAsync(item, new FeedActionRequest(FeedActionKind.Comment, "On it."), CancellationToken.None);
+
+        item.Id.Should().Be("team:handoff-file");
+        result.Succeeded.Should().BeTrue(result.Message);
+        TeamFeedSource.Read(Path.Combine(_folder, "handoff-file.json"))!.Messages.Should().HaveCount(2);
+    }
+
+    [Test]
     public async Task The_sample_team_has_messages_both_ways()
     {
         var items = (await new SampleTeamSource(new FeedHubTests.SettableTime(Now)).FetchAsync(FeedQuery.All, CancellationToken.None)).Items;

@@ -40,12 +40,21 @@ public static class ClaudeCodeFormat
 
     /// <summary>
     /// Why a transcript that was read gave nothing to show, or null when it gave something. A file with no
-    /// lines at all is a session that just started, not a problem.
+    /// lines at all is a session that just started, and one with only known bookkeeping records is no session:
+    /// neither is a problem.
     /// </summary>
     public static string? ProblemOf(TranscriptSummary summary)
     {
-        if (summary.MessagesRead > 0 || summary.Title is { Length: > 0 } || summary.LinesRead + summary.LinesUnreadable == 0)
+        if (summary.MessagesRead > 0 || summary.Title is { Length: > 0 } || summary.SummaryTitle is { Length: > 0 }
+            || summary.LinesRead + summary.LinesUnreadable == 0)
         {
+            return null;
+        }
+
+        if (summary.LinesUnreadable == 0 && summary.UnknownTypes.IsEmpty)
+        {
+            // Only records the reader knows and skips (file history, queue operations): Claude Code's bookkeeping,
+            // not a session to show, and not a problem.
             return null;
         }
 

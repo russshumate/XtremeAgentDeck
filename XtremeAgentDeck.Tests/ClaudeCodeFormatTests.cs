@@ -100,6 +100,14 @@ public class ClaudeCodeFormatTests
     public void A_session_that_just_started_is_not_a_problem() =>
         ClaudeCodeFormat.ProblemOf(new TranscriptSummary { SessionId = "new" }).Should().BeNull();
 
+    [Test]
+    public void A_file_of_bookkeeping_records_only_is_not_a_problem() =>
+        ClaudeCodeFormat.ProblemOf(new TranscriptSummary { SessionId = "notes", LinesRead = 3 }).Should().BeNull();
+
+    [Test]
+    public void A_file_with_only_a_summary_line_is_not_a_problem() =>
+        ClaudeCodeFormat.ProblemOf(new TranscriptSummary { SessionId = "old", LinesRead = 1, SummaryTitle = "Fix the login" }).Should().BeNull();
+
     [TestCase("2.1.358", true)]
     [TestCase("2.0.0", true)]
     [TestCase("1.0.98", true)]

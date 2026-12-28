@@ -55,7 +55,8 @@ public interface IFeedActions
 /// <summary>An item taken out of the feed here: dismissed until it changes, or snoozed until a time.</summary>
 /// <param name="ItemWhen">When the item last changed when it was hidden: a newer change brings it back.</param>
 /// <param name="Until">When a snoozed item comes back; null for one dismissed.</param>
-public sealed record HiddenItem(DateTimeOffset ItemWhen, DateTimeOffset? Until = null);
+/// <param name="HiddenAt">When it was hidden; null in entries saved before this was kept.</param>
+public sealed record HiddenItem(DateTimeOffset ItemWhen, DateTimeOffset? Until = null, DateTimeOffset? HiddenAt = null);
 
 /// <summary>Dismissing and snoozing feed items. Kept on the device, like pauses; the source is not changed.</summary>
 public static class FeedHiding
@@ -63,12 +64,12 @@ public static class FeedHiding
     public static ImmutableDictionary<string, HiddenItem> Empty { get; } = ImmutableDictionary.Create<string, HiddenItem>(StringComparer.Ordinal);
 
     /// <summary>Out of the feed until it changes in its source.</summary>
-    public static ImmutableDictionary<string, HiddenItem> Dismiss(ImmutableDictionary<string, HiddenItem> hidden, FeedItem item) =>
-        hidden.SetItem(item.Id, new HiddenItem(item.When));
+    public static ImmutableDictionary<string, HiddenItem> Dismiss(ImmutableDictionary<string, HiddenItem> hidden, FeedItem item, DateTimeOffset? now = null) =>
+        hidden.SetItem(item.Id, new HiddenItem(item.When, HiddenAt: now));
 
     /// <summary>Out of the feed until the time, or until it changes in its source.</summary>
-    public static ImmutableDictionary<string, HiddenItem> Snooze(ImmutableDictionary<string, HiddenItem> hidden, FeedItem item, DateTimeOffset until) =>
-        hidden.SetItem(item.Id, new HiddenItem(item.When, until));
+    public static ImmutableDictionary<string, HiddenItem> Snooze(ImmutableDictionary<string, HiddenItem> hidden, FeedItem item, DateTimeOffset until, DateTimeOffset? now = null) =>
+        hidden.SetItem(item.Id, new HiddenItem(item.When, until, now));
 
     /// <summary>True when the item is hidden now.</summary>
     public static bool IsHidden(IReadOnlyDictionary<string, HiddenItem> hidden, FeedItem item, DateTimeOffset now) =>
@@ -78,9 +79,15 @@ public static class FeedHiding
     public static ImmutableList<FeedItem> Visible(IEnumerable<FeedItem> items, IReadOnlyDictionary<string, HiddenItem> hidden, DateTimeOffset now) =>
         [.. items.Where(i => !IsHidden(hidden, i, now))];
 
-    /// <summary>Forgets what no longer hides anything: snoozes that ended, and items gone from the feed a week.</summary>
+    /// <summary>
+    /// Forgets what no longer hides anything: snoozes that ended, and dismissals made more than 60 days ago (by when
+    /// they were made, not by the item's own age, so an old item can still be dismissed).
+    /// </summary>
     public static ImmutableDictionary<string, HiddenItem> Prune(ImmutableDictionary<string, HiddenItem> hidden, DateTimeOffset now) =>
-        hidden.RemoveRange(hidden.Where(h => h.Value.Until is { } until ? until < now : now - h.Value.ItemWhen > TimeSpan.FromDays(60)).Select(h => h.Key));
+        hidden.RemoveRange(hidden.Where(h => h.Value.Until is { } until ? until < now : now - (h.Value.HiddenAt ?? now) > KeptFor).Select(h => h.Key));
+
+    /// <summary>How long a dismissal is kept.</summary>
+    public static TimeSpan KeptFor { get; } = TimeSpan.FromDays(60);
 
     /// <summary>When "until tomorrow" ends: 8:00 the next morning, in local time.</summary>
     public static DateTimeOffset Tomorrow(DateTimeOffset now)

@@ -127,7 +127,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             // A transcript with no times in it (an older or newer format, or a broken file) still gets a card,
             // dated by its file, so a session never just disappears.
             if (Summarize(file.FullName) is { } transcript
-                && (transcript.LastActivity is not null || transcript.Problem is not null || transcript.LinesRead > 0))
+                && (transcript.LastActivity is not null || transcript.Problem is not null || transcript.MessagesRead > 0 || transcript.SummaryTitle is { Length: > 0 }))
             {
                 transcript = transcript.LastActivity is null ? transcript with { LastActivity = new DateTimeOffset(file.LastWriteTimeUtc) } : transcript;
                 _transcripts[transcript.SessionId] = file.FullName;

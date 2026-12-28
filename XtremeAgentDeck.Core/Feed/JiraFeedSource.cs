@@ -110,10 +110,11 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
     }
 
     /// <summary>
-    /// How many tickets one fetch reads at most, over as many pages as that takes. Not a cap on the feed: a
-    /// guard against a search that never ends. Every open ticket of a project fits well under it.
+    /// How many tickets one fetch reads at most, newest change first, over as many pages as that takes: a guard
+    /// against a large project costing Jira dozens of requests at every poll. The feed shows the most recently
+    /// changed open tickets; the rest stay in Jira.
     /// </summary>
-    public const int MaxTickets = 10_000;
+    public const int MaxTickets = 1_000;
 
     /// <summary>The clock, to tell which tickets changed lately.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
@@ -122,7 +123,7 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
 
     public string Name => "Jira";
 
-    public TimeSpan PollInterval { get; init; } = TimeSpan.FromMinutes(1);
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromMinutes(2);
 
     /// <summary>How far back a watched ticket's change still shows.</summary>
     public int ChangedWithinDays { get; init; } = 7;
@@ -229,19 +230,16 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
             }
             catch (JiraException e) when (e.Status == System.Net.HttpStatusCode.BadRequest)
             {
-                // Jira refuses the whole search when one key's project doesn't exist: ask project by project.
+                // Jira refuses the whole search when one key's project, or one key, doesn't exist: ask project by
+                // project, and within a project that is refused, key by key, so one bad key costs only itself.
                 foreach (var project in batch.GroupBy(k => k[..k.LastIndexOf('-')]))
                 {
-                    try
+                    if (!await TryLookupAsync(connection, token, [.. project], found, ct) && project.Count() > 1)
                     {
-                        foreach (var t in await client.LookupAsync(connection, token, [.. project], ct))
+                        foreach (var key in project)
                         {
-                            found[t.Key] = t;
+                            await TryLookupAsync(connection, token, [key], found, ct);
                         }
-                    }
-                    catch (JiraException)
-                    {
-                        // Not a project on this site: those keys aren't Jira tickets here.
                     }
                 }
             }
@@ -252,6 +250,24 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
         }
 
         return found;
+    }
+
+    /// <summary>Looks the keys up into <paramref name="found"/>; false when Jira refused them (no such project or ticket).</summary>
+    private async Task<bool> TryLookupAsync(JiraConnection connection, string token, List<string> keys, Dictionary<string, JiraTicket> found, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var t in await client.LookupAsync(connection, token, keys, ct))
+            {
+                found[t.Key] = t;
+            }
+
+            return true;
+        }
+        catch (JiraException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The projects to read: the scope's ticket keys when it has some, otherwise the connection's.</summary>

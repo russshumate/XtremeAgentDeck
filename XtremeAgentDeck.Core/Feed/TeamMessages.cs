@@ -25,6 +25,7 @@ public sealed record TeamMessage(string From, DateTimeOffset At, string Text);
 /// </summary>
 public sealed record TeamConversation
 {
+    /// <summary>The conversation's file name, without ".json". Set when it is read; an "id" in the file is ignored.</summary>
     public string Id { get; init; } = "";
 
     public string Subject { get; init; } = "";
@@ -161,7 +162,8 @@ public sealed class TeamFeedSource(ISettingsStore settings, TimeProvider? time =
         {
             using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var conversation = JsonSerializer.Deserialize<TeamConversation>(stream, TeamConversation.Json);
-            return conversation is null ? null : conversation with { Id = conversation.Id.Length > 0 ? conversation.Id : Path.GetFileNameWithoutExtension(file) };
+            // A conversation goes by its file's name, whatever its body says, so a reply is written back to the same file.
+            return conversation is null ? null : conversation with { Id = Path.GetFileNameWithoutExtension(file) };
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -214,7 +216,9 @@ public static class TeamReplies
     {
         var waiting = items
             .Where(i => i.Id.StartsWith("team:", StringComparison.Ordinal) && i.IsMine && i.Reason.EndsWith(" replied", StringComparison.Ordinal))
-            .ToDictionary(i => i.Url, StringComparer.OrdinalIgnoreCase);
+            .GroupBy(i => TicketLinks.LinkKey(i.Url), StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Key.Length > 0)
+            .ToDictionary(g => g.Key, g => g.MaxBy(i => i.When)!, StringComparer.OrdinalIgnoreCase);
         if (waiting.Count == 0)
         {
             return [.. cards];
@@ -222,7 +226,7 @@ public static class TeamReplies
 
         return [.. cards.Select(card =>
         {
-            if (card.SourceLink is not { } link || !waiting.TryGetValue(link.ToString(), out var reply)
+            if (card.SourceLink is not { } link || !waiting.TryGetValue(link.AbsoluteUri, out var reply)
                 || card.Status == SessionStatus.NeedsYou || reply.When <= card.LastActivity)
             {
                 return card;

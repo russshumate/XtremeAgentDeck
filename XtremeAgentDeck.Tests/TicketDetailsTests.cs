@@ -150,6 +150,29 @@ public class TicketDetailsTests
     }
 
     [Test]
+    public async Task One_missing_ticket_does_not_hide_the_others_of_its_project()
+    {
+        var handler = new FakeHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/myself"))
+            {
+                return (HttpStatusCode.OK, """{ "accountId": "acc-ana" }""");
+            }
+
+            var jql = JsonDocument.Parse(request.Content!.ReadAsStringAsync().Result).RootElement.GetProperty("jql").GetString()!;
+            return jql.Contains("SHOP-9999")
+                ? (HttpStatusCode.BadRequest, """{ "errorMessages": ["An issue with key 'SHOP-9999' does not exist for field 'key'."] }""")
+                : (HttpStatusCode.OK, Issues(Issue("SHOP-41", "Dates", "To Do", "new", null)));
+        });
+        var service = new ConnectionService(new InMemorySettingsStore(), new InMemorySecretStore(), new JiraClient(new HttpClient(handler)));
+        await service.ConnectJiraAsync("example", "ana@example.com", "not-a-real-token", "", CancellationToken.None);
+
+        var tickets = await new JiraFeedSource(service, new JiraClient(new HttpClient(handler))).LookupAsync(["SHOP-41", "SHOP-9999"], CancellationToken.None);
+
+        tickets.Select(t => t.Key).Should().Equal("SHOP-41");
+    }
+
+    [Test]
     public async Task Jira_leaves_out_keys_of_projects_it_does_not_have()
     {
         var handler = new FakeHandler(request =>

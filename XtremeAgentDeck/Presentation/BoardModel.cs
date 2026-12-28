@@ -226,15 +226,15 @@ public partial record BoardModel(
 
     /// <summary>Takes the item out of the feed here until it changes in its source.</summary>
     public async ValueTask DismissItem(CancellationToken ct) =>
-        await Hide(item => FeedHiding.Dismiss(Hidden(), item), "Dismissed. It comes back if it changes.", ct);
+        await Hide(item => FeedHiding.Dismiss(Hidden(), item, Time.GetUtcNow()), "Dismissed. It comes back if it changes.", ct);
 
     /// <summary>Takes the item out of the feed for an hour.</summary>
     public async ValueTask SnoozeHour(CancellationToken ct) =>
-        await Hide(item => FeedHiding.Snooze(Hidden(), item, Time.GetUtcNow().AddHours(1)), "Snoozed for an hour.", ct);
+        await Hide(item => FeedHiding.Snooze(Hidden(), item, Time.GetUtcNow().AddHours(1), Time.GetUtcNow()), "Snoozed for an hour.", ct);
 
     /// <summary>Takes the item out of the feed until tomorrow morning.</summary>
     public async ValueTask SnoozeTomorrow(CancellationToken ct) =>
-        await Hide(item => FeedHiding.Snooze(Hidden(), item, FeedHiding.Tomorrow(Time.GetUtcNow())), "Snoozed until tomorrow morning.", ct);
+        await Hide(item => FeedHiding.Snooze(Hidden(), item, FeedHiding.Tomorrow(Time.GetUtcNow()), Time.GetUtcNow()), "Snoozed until tomorrow morning.", ct);
 
     private ImmutableDictionary<string, HiddenItem> _hidden = FeedHiding.Empty;
 

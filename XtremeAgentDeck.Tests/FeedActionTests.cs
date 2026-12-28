@@ -24,6 +24,16 @@ public class FeedActionTests
     }
 
     [Test]
+    public void An_item_that_has_not_changed_for_months_can_still_be_dismissed()
+    {
+        var item = Item("jira:SHOP-1", minutesAgo: 60 * 24 * 90);
+        var hidden = FeedHiding.Prune(FeedHiding.Dismiss(FeedHiding.Empty, item, Now), Now);
+
+        FeedHiding.Visible([item], hidden, Now).Should().BeEmpty();
+        FeedHiding.Prune(hidden, Now.AddDays(61)).Should().BeEmpty("a dismissal is forgotten 60 days after it was made");
+    }
+
+    [Test]
     public void A_snoozed_item_comes_back_when_the_snooze_ends()
     {
         var item = Item("jira:SHOP-1");
