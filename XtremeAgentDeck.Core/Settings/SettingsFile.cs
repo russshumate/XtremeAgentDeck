@@ -46,7 +46,8 @@ public sealed class InMemorySettingsStore : ISettingsStore
 
 /// <summary>
 /// Settings in one JSON file, one property per section. Written through a temporary file, so a crash
-/// never leaves half a file. A damaged file reads as no settings.
+/// never leaves half a file. A damaged file reads as no settings. The Hub and a Deck on the same machine share the file:
+/// saves take turns, and a file that is busy is tried again rather than taken for empty.
 /// </summary>
 public sealed class JsonFileSettingsStore(string path) : ISettingsStore
 {
@@ -63,7 +64,16 @@ public sealed class JsonFileSettingsStore(string path) : ISettingsStore
         await _gate.WaitAsync(ct);
         try
         {
-            var root = await ReadRoot(ct);
+            JsonObject root;
+            try
+            {
+                root = await ReadRoot(ct);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return fallback; // Only a load may carry on without the file: a save would lose the other sections.
+            }
+
             if (root[section] is not { } node)
             {
                 return fallback;
@@ -89,12 +99,16 @@ public sealed class JsonFileSettingsStore(string path) : ISettingsStore
         await _gate.WaitAsync(ct);
         try
         {
+            await using var turn = await TakeTurnAsync(ct);
             var root = await ReadRoot(ct);
             root[section] = JsonSerializer.SerializeToNode(value, SettingsJson.Options);
-            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
             var temp = Path + ".tmp";
             await File.WriteAllTextAsync(temp, root.ToJsonString(SettingsJson.Options), ct);
-            File.Move(temp, Path, overwrite: true);
+            await RetryAsync(() =>
+            {
+                File.Move(temp, Path, overwrite: true);
+                return Task.FromResult(true);
+            }, ct);
         }
         finally
         {
@@ -111,16 +125,41 @@ public sealed class JsonFileSettingsStore(string path) : ISettingsStore
                 return [];
             }
 
-            var text = await File.ReadAllTextAsync(Path, ct);
+            var text = await RetryAsync(() => File.ReadAllTextAsync(Path, ct), ct);
             return JsonNode.Parse(text, documentOptions: new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,
                 AllowTrailingCommas = true,
             }) as JsonObject ?? [];
         }
-        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is JsonException or FileNotFoundException)
         {
             return [];
+        }
+    }
+
+    /// <summary>Holds other programs' saves off until this one is done. Phones and browsers run one copy only.</summary>
+    private async Task<FileStream?> TakeTurnAsync(CancellationToken ct)
+    {
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!);
+        return OperatingSystem.IsBrowser() || OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()
+            ? null
+            : await RetryAsync(() => Task.FromResult(new FileStream(Path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)), ct);
+    }
+
+    /// <summary>Tries for about two seconds: the other program holds the file for a moment only.</summary>
+    private static async Task<T> RetryAsync<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await action();
+            }
+            catch (Exception e) when (attempt < 100 && e is (IOException or UnauthorizedAccessException) and not FileNotFoundException)
+            {
+                await Task.Delay(20, ct);
+            }
         }
     }
 }

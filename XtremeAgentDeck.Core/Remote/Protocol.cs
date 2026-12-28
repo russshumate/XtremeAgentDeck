@@ -139,6 +139,7 @@ public sealed record HostNotice(string Kind, string Text) : HostMessage
 [JsonDerivedType(typeof(DetailsRequest), "details?")]
 [JsonDerivedType(typeof(CommandRequest), "do")]
 [JsonDerivedType(typeof(Introduce), "hello")]
+[JsonDerivedType(typeof(QuitHub), "quit")]
 public abstract record CompanionMessage;
 
 /// <summary>The first message on every connection: what the device calls itself. While pairing, the name it is paired under.</summary>
@@ -296,6 +297,9 @@ public sealed record Approval(
 [JsonSerializable(typeof(CompanionMessage))]
 [JsonSerializable(typeof(HostCommand))]
 public sealed partial class ProtocolJson : JsonSerializerContext;
+
+/// <summary>Asks the Hub to close. Heard only at its local door: from any other device it does nothing.</summary>
+public sealed record QuitHub : CompanionMessage;
 
 /// <summary>The version of these messages. Raise it when a Hub and a Deck from before the change can't work together.</summary>
 public static class ProtocolVersion

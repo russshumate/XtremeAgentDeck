@@ -483,7 +483,7 @@
                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                          TextWrapping="WrapWholeWords"
                          AutomationProperties.AutomationId="FeedEmpty" />
-              <Button Command="{Binding OpenSettings}" Content="Open Settings" Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="FeedSettingsButton" />
+              <Button Command="{Binding OpenSettings}" Content="Open Settings" Visibility="{Binding HasConnections, Converter={StaticResource BoolToVisibility}}" AutomationProperties.AutomationId="FeedSettingsButton" />
             </StackPanel>
           </StackPanel>
         </ScrollViewer>

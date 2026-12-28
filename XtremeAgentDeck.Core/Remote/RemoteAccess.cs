@@ -1,8 +1,11 @@
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using XtremeAgentDeck.Core.Board;
 using XtremeAgentDeck.Core.Connections;
+using XtremeAgentDeck.Core.Settings;
 
-namespace XtremeAgentDeck.Services;
+namespace XtremeAgentDeck.Core.Remote;
 
 /// <summary>The Remote section of the settings: whether paired devices may connect to this host, and from where.</summary>
 /// <param name="Enabled">True when paired devices may connect. Off until you turn it on.</param>
@@ -50,13 +53,13 @@ public sealed record PairingView(string Link, string Code, string Addresses, str
 }
 
 /// <summary>One line of the audit log, as the Devices screen shows it.</summary>
-public sealed partial record ActivityRow(string Time, string Line, bool Succeeded)
+public sealed record ActivityRow(string Time, string Line, bool Succeeded)
 {
     public static ActivityRow From(AuditEntry entry) => new(entry.TimeText, entry.Line, entry.Succeeded);
 }
 
 /// <summary>A paired device in the list.</summary>
-public sealed partial record DeviceRow(string Id, string Name, string Detail, string Fingerprint)
+public sealed record DeviceRow(string Id, string Name, string Detail, string Fingerprint)
 {
     public string RevokeName => $"Remove {Name}";
 
@@ -71,9 +74,10 @@ public sealed partial record DeviceRow(string Id, string Name, string Detail, st
 /// The host's door for its companions: the server, its key, the paired devices and the pairing window. Closed until you
 /// turn it on in Settings; it then listens only on this computer, or on the local network if you choose so.
 /// </summary>
-public sealed class RemoteAccess
+public sealed class RemoteAccess : IAsyncDisposable
 {
-    private readonly HostRuntime _runtime;
+    private readonly HostEngine? _engine;
+    private readonly bool _isSample;
     private readonly ISettingsStore _settings;
     private readonly ISecretStore _secrets;
     private readonly TimeProvider _time;
@@ -87,9 +91,12 @@ public sealed class RemoteAccess
     private CancellationTokenSource? _relayStop;
     private DeviceKeys? _keys;
 
-    public RemoteAccess(HostRuntime runtime, ISettingsStore settings, ISecretStore secrets, TimeProvider time)
+    /// <param name="engine">The host's engine; null on a companion.</param>
+    /// <param name="isSample">True for the made-up sessions: paired devices are then kept in memory only.</param>
+    public RemoteAccess(HostEngine? engine, bool isSample, ISettingsStore settings, ISecretStore secrets, TimeProvider time)
     {
-        _runtime = runtime;
+        _engine = engine;
+        _isSample = isSample;
         _settings = settings;
         _secrets = secrets;
         _time = time;
@@ -99,7 +106,7 @@ public sealed class RemoteAccess
     public const int ActivityShown = 40;
 
     /// <summary>True on the host; a companion has no door of its own.</summary>
-    public bool IsAvailable => _runtime.IsHost;
+    public bool IsAvailable => _engine is not null;
 
     /// <summary>The server, once started up.</summary>
     public HostServer? Server => _server;
@@ -122,14 +129,14 @@ public sealed class RemoteAccess
 
             await LoadMaskingAsync(ct);
             var keys = _keys = await LoadKeysAsync(ct);
-            IDeviceStore store = _runtime.IsSample ? new InMemoryDeviceStore() : new JsonFileDeviceStore(AppData.PathOf("devices.json"));
+            IDeviceStore store = _isSample ? new InMemoryDeviceStore() : new JsonFileDeviceStore(AppData.PathOf("devices.json"));
             var devices = await DeviceRegistry.LoadAsync(store, _time, ct);
             var pairing = new PairingWindow(_time);
-            _server = new HostServer(_runtime.Engine!, keys, devices, pairing, _runtime.IsSample ? "Demo desktop" : HostName());
+            _server = new HostServer(_engine!, keys, devices, pairing, _isSample ? "Demo desktop" : HostName());
             devices.Changed += (_, _) => Notify();
             pairing.Changed += (_, _) => Notify();
             _server.ConnectionsChanged += (_, _) => Notify();
-            var audit = _runtime.Engine!.Audit;
+            var audit = _engine!.Audit;
             _activity = [.. (await audit.RecentAsync(ActivityShown, ct)).Select(ActivityRow.From)];
             audit.Appended += (_, entry) =>
             {
@@ -227,7 +234,7 @@ public sealed class RemoteAccess
     public async Task<MaskingSettings> LoadMaskingAsync(CancellationToken ct)
     {
         var masking = await _settings.LoadAsync(MaskingSettings.Section, new MaskingSettings(), ct);
-        if (_runtime.Engine is { } engine)
+        if (_engine is { } engine)
         {
             engine.Masker = new SecretMasker(masking);
         }
@@ -239,7 +246,7 @@ public sealed class RemoteAccess
     public async Task SaveMaskingAsync(MaskingSettings masking, CancellationToken ct)
     {
         await _settings.SaveAsync(MaskingSettings.Section, masking, ct);
-        if (_runtime.Engine is { } engine)
+        if (_engine is { } engine)
         {
             engine.Masker = new SecretMasker(masking);
         }
@@ -376,6 +383,24 @@ public sealed class RemoteAccess
         catch (System.Net.Sockets.SocketException e)
         {
             _error = $"Couldn't listen on port {_current.Port}: {e.Message}";
+        }
+    }
+
+    /// <summary>Closes the door and lets go of every device. What was set and paired stays saved.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            StopRelay();
+            if (_server is not null)
+            {
+                await _server.DisposeAsync();
+            }
+        }
+        finally
+        {
+            _gate.Release();
         }
     }
 
