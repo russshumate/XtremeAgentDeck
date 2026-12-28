@@ -56,13 +56,18 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     public bool IsSample => Runtime.IsSample && Hub.Sources.OfType<SampleFeedSource>().Any();
 
     /// <summary>Sample host only: a new ticket arrives, assigned to you, with the start rule's label.</summary>
-    public async ValueTask SimulateTicket(CancellationToken ct)
+    public async ValueTask SimulateTicket(CancellationToken ct) => await Arrive(summarize: false, ct);
+
+    /// <summary>Sample host only: a new ticket arrives with the summarize rule's label.</summary>
+    public async ValueTask SimulateSummaryTicket(CancellationToken ct) => await Arrive(summarize: true, ct);
+
+    private async ValueTask Arrive(bool summarize, CancellationToken ct)
     {
         if (Hub.Sources.OfType<SampleFeedSource>().FirstOrDefault() is { } samples)
         {
-            var item = samples.Arrive();
+            var item = samples.Arrive(summarize);
             Hub.RefreshSoon();
-            await Message.UpdateAsync(_ => $"{item.Key} arrived in the feed, labelled {TriggerRule.DefaultStartLabel}.", ct);
+            await Message.UpdateAsync(_ => $"{item.Key} arrived in the feed, labelled {item.Labels[0]}.", ct);
         }
     }
 

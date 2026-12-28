@@ -1145,6 +1145,13 @@ public partial record BoardModel(
         }
     }
 
+    /// <summary>Your go-ahead for a session that summarized new work: it carries on with the step it suggested.</summary>
+    public async ValueTask GoAhead(string id, CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new GoAheadCommand(id), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
     /// <summary>Stops the open session's agent.</summary>
     public async ValueTask InterruptSession(CancellationToken ct)
     {

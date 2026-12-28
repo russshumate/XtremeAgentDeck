@@ -149,6 +149,10 @@
                       Visibility="{Binding IsSample, Converter={StaticResource BoolToVisibility}}"
                       ToolTipService.ToolTip="Sample host only: a made-up ticket assigned to you arrives, labelled agent-ok"
                       AutomationProperties.AutomationId="SimulateTicketButton" />
+              <Button Command="{Binding SimulateSummaryTicket}" Content="Sample: a ticket to summarize arrives"
+                      Visibility="{Binding IsSample, Converter={StaticResource BoolToVisibility}}"
+                      ToolTipService.ToolTip="Sample host only: a made-up ticket assigned to you arrives, labelled summarize"
+                      AutomationProperties.AutomationId="SimulateSummaryButton" />
             </StackPanel>
           </Border>
         </StackPanel>

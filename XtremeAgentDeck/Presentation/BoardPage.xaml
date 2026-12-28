@@ -907,6 +907,18 @@
         </Button>
         <TextBlock Grid.Column="1" Text="Session details" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+        <Button Command="{Binding GoAhead}"
+                CommandParameter="{Binding Details.Card.Id}"
+                Style="{StaticResource AccentButtonStyle}"
+                Visibility="{Binding Details.Card.AwaitsGoAhead, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="It read and summarized this work; let it carry on with the step it suggested"
+                AutomationProperties.Name="Go ahead"
+                AutomationProperties.AutomationId="GoAheadButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE768;" FontSize="14" />
+            <TextBlock Text="Go ahead" />
+          </StackPanel>
+        </Button>
         <Button Command="{Binding ShelveCard}"
                 CommandParameter="{Binding Details.Card.Id}"
                 Visibility="{Binding OpenCardShelvable, Converter={StaticResource BoolToVisibility}}"

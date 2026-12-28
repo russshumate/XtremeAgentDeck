@@ -103,6 +103,9 @@ public sealed record SessionCard(
     /// <summary>True when a trigger started the session.</summary>
     public bool HasTrigger => Trigger.Length > 0;
 
+    /// <summary>True when the session read and summarized new work, and waits for your go-ahead to start on it.</summary>
+    public bool AwaitsGoAhead { get; init; }
+
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 

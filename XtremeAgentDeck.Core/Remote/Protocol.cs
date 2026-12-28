@@ -32,12 +32,13 @@ public sealed record CardData(
     string PauseNote = "",
     WorkReport Report = WorkReport.None,
     string ReportNote = "",
-    string Trigger = "")
+    string Trigger = "",
+    bool AwaitsGoAhead = false)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
         card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote,
-        card.Report, card.ReportNote, card.Trigger);
+        card.Report, card.ReportNote, card.Trigger, card.AwaitsGoAhead);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -55,6 +56,7 @@ public sealed record CardData(
         Report = Report,
         ReportNote = ReportNote ?? "",
         Trigger = Trigger ?? "",
+        AwaitsGoAhead = AwaitsGoAhead,
     };
 }
 
@@ -182,6 +184,7 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(PauseCommand), "pause")]
 [JsonDerivedType(typeof(ResumeCommand), "resume")]
 [JsonDerivedType(typeof(SaveTriggersCommand), "save-triggers")]
+[JsonDerivedType(typeof(GoAheadCommand), "go-ahead")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -259,6 +262,13 @@ public abstract record AutomationCommand : HostCommand;
 public sealed record SaveTriggersCommand(Automation.TriggerSettings Triggers) : AutomationCommand
 {
     public override string Summary => Triggers.IsOn ? "Saved the trigger rules (on)" : "Saved the trigger rules (off)";
+}
+
+/// <summary>Your go-ahead for work that was summarized first: the agent carries on with the step it suggested.</summary>
+public sealed record GoAheadCommand(string Session) : AutomationCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => "Gave the go-ahead";
 }
 
 /// <summary>How a command went, in one line for the person who sent it.</summary>

@@ -48,10 +48,16 @@ public sealed record AutopilotEvent(DateTimeOffset At, string Kind, string Key, 
 public sealed record StartedWork(
     string ItemId, string Key, string Title, string Url, NewWorkAction Mode, string Repository, string Folder, string Branch, DateTimeOffset At)
 {
+    /// <summary>When you said go ahead, for work that was summarized first.</summary>
+    public DateTimeOffset? GoAheadAt { get; init; }
+
+    /// <summary>True for a summary that waits for your go-ahead.</summary>
+    public bool AwaitsGoAhead => Mode == NewWorkAction.Summarize && GoAheadAt is null;
+
     /// <summary>What the card says about how it started.</summary>
-    public string TriggerText => Mode == NewWorkAction.Summarize
-        ? $"Summarizing {Name} for you"
-        : $"Started on its own from {Name}";
+    public string TriggerText => Mode != NewWorkAction.Summarize
+        ? $"Started on its own from {Name}"
+        : GoAheadAt is null ? $"Summarizing {Name} for you" : $"Working on {Name} after your go-ahead";
 
     private string Name => Key.Length > 0 ? Key : "a new item";
 }
@@ -270,11 +276,32 @@ public sealed class Autopilot : IHostAutomation
     public static NewSessionRequest RequestFor(FeedItem item, NewWorkAction action, string repository)
     {
         var work = WorkLink.TaskFor(item.KeyText.Length > 0 ? item.KeyText : item.Key, item.Title, item.Body, item.Url);
-        var task = $"{work}\n\nNo one is at the desk: you are working on this on your own. Work only in this branch. "
-            + "Don't push, deploy, send email or delete data; those always stop for approval.\n\n"
-            + WorkReports.Instructions;
-        return new NewSessionRequest(repository, task, WorkLink.BranchFor(item.Key, item.Title)) { Use = BranchUse.NewName };
+        var branch = WorkLink.BranchFor(item.Key, item.Title);
+        if (action == NewWorkAction.Summarize)
+        {
+            // Read only, in Claude Code's plan mode: nothing changes until you say go ahead.
+            var summarize = "Summarize" + work["Work on".Length..];
+            return new NewSessionRequest(repository, $"{summarize}\n\n{SummaryInstructions}", branch) { Use = BranchUse.NewName, ReadOnly = true };
+        }
+
+        var task = $"{work}\n\n{UnattendedRules}\n\n{WorkReports.Instructions}";
+        return new NewSessionRequest(repository, task, branch) { Use = BranchUse.NewName };
     }
+
+    /// <summary>What an unattended session may not do on its own.</summary>
+    public const string UnattendedRules =
+        "No one is at the desk: you are working on this on your own. Work only in this branch. "
+        + "Don't push, deploy, send email or delete data; those always stop for approval.";
+
+    /// <summary>What a summary session is asked to do: read, summarize, suggest, and wait.</summary>
+    public const string SummaryInstructions =
+        "No one is at the desk. Read this and the code it touches, without changing anything: no edits, no commits. "
+        + "Then write a short summary: what it asks, where it lands in the code, what could go wrong, and the next step you suggest. "
+        + "Then stop and wait for the go-ahead. End your summary with the line:\nReport: findings";
+
+    /// <summary>What a summary session is told when you say go ahead.</summary>
+    public const string GoAheadText =
+        "Go ahead with the next step you suggested; you may leave plan mode for it. " + UnattendedRules + "\n\n" + WorkReports.Instructions;
 
     /// <summary>True when a session on the board already works on the item: by its key, or by its link.</summary>
     private static bool HasSession(FeedItem item, IEnumerable<SessionCard> cards) =>
@@ -339,7 +366,9 @@ public sealed class Autopilot : IHostAutomation
             return cards;
         }
 
-        return [.. cards.Select(c => WorkOf(c) is { } work ? c with { Trigger = work.TriggerText } : c)];
+        return [.. cards.Select(c => WorkOf(c) is { } work
+            ? c with { Trigger = work.TriggerText, AwaitsGoAhead = work.AwaitsGoAhead && c.Status != SessionStatus.Working }
+            : c)];
     }
 
     /// <summary>Logs the report each session the autopilot started ends with, once.</summary>
@@ -394,8 +423,38 @@ public sealed class Autopilot : IHostAutomation
     public async ValueTask<CommandResult> ExecuteAsync(DeviceRef device, AutomationCommand command, CancellationToken ct) => command switch
     {
         SaveTriggersCommand save => await SaveTriggersAsync(save.Triggers, ct),
+        GoAheadCommand go => await GoAheadAsync(go.Session, ct),
         _ => CommandResult.Failed("The host doesn't know that command."),
     };
+
+    /// <summary>Your go-ahead for a summary: the agent carries on with the next step it suggested.</summary>
+    private async ValueTask<CommandResult> GoAheadAsync(string sessionId, CancellationToken ct)
+    {
+        if (_engine.Cards.FirstOrDefault(c => c.Id == sessionId) is not { } card)
+        {
+            return CommandResult.Failed("That session isn't on the host any more.");
+        }
+
+        if (WorkOf(card) is not { AwaitsGoAhead: true } work)
+        {
+            return CommandResult.Failed("That session isn't waiting for a go-ahead.");
+        }
+
+        var result = await _engine.Agents.ReplyAsync(card, GoAheadText, ct);
+        if (!result.Succeeded)
+        {
+            return result;
+        }
+
+        lock (_gate)
+        {
+            _memory = _memory with { Started = _memory.Started.Replace(work, work with { GoAheadAt = Time.GetUtcNow() }) };
+        }
+
+        await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Started, work.Key, work.Title, "You said go ahead after its summary."), ct);
+        _engine.Republish();
+        return CommandResult.Ok($"Go ahead: {result.Message}");
+    }
 
     private async ValueTask<CommandResult> SaveTriggersAsync(TriggerSettings wanted, CancellationToken ct)
     {

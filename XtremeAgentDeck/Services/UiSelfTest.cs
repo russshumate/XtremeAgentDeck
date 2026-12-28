@@ -197,6 +197,27 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("CardReport").Any(e => e.DataContext is CardView { ReportText: "Ready to ship" }), "its report");
         });
 
+        await Check("A ticket to summarize is read first, then waits for your go-ahead", async () =>
+        {
+            Invoke("AutopilotButton");
+            await WaitFor(() => One<Button>("ToggleTriggersButton").Command is { } toggle && toggle.CanExecute(null), "Autopilot");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are on", StringComparison.Ordinal), "triggers to be on");
+            Invoke("SimulateSummaryButton");
+            await WaitFor(() => One<ItemsControl>("RecentList").Items.Cast<AutopilotEvent>().Any(e => e.Kind == AutopilotEvent.Summarizing), "the autopilot to start reading it");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off again");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Find("CardReport").Any(e => e.DataContext is CardView { ReportText: "Findings to read", Trigger: "Summarizing DECK-62 for you" }), "its summary");
+            InvokeCard("Approvals inbox at phone width");
+            await WaitFor(() => IsShown("GoAheadButton") && One<Button>("GoAheadButton") is { Command: { } go } button && go.CanExecute(button.CommandParameter), "Go ahead in its details");
+            Invoke("GoAheadButton");
+            await WaitFor(() => Text("ActionMessage").StartsWith("Go ahead", StringComparison.Ordinal), "the go-ahead to be sent");
+            await WaitFor(() => !IsShown("GoAheadButton"), "Go ahead to leave once given");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
         await Check("Settings opens and goes back", async () =>
         {
             Invoke("SettingsButton");

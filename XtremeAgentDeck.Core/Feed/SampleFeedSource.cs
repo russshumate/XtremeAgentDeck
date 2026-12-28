@@ -21,17 +21,21 @@ public sealed class SampleFeedSource(TimeProvider time) : IFeedSource, ITicketDi
     /// A new sample ticket arrives, assigned to you, as if someone had just filed it: for showing triggers in a demo.
     /// It carries the start rule's label, so the sample rules pick it up when triggers are on.
     /// </summary>
-    public FeedItem Arrive()
+    /// <param name="summarize">True for a ticket labelled for the sample summarize rule instead.</param>
+    public FeedItem Arrive(bool summarize = false)
     {
         var n = _arrived.Count + 1;
         var key = $"DECK-{60 + n}";
-        var item = new FeedItem($"sample:{key}", Name, key, n == 1 ? "Show the daily spend in the header" : $"Sample ticket {n} that arrived just now", "Ana Ruiz", time.GetUtcNow(), FeedReasons.AssignedToYou)
+        var title = summarize ? "Approvals inbox at phone width" : n == 1 ? "Show the daily spend in the header" : $"Sample ticket {n} that arrived just now";
+        var item = new FeedItem($"sample:{key}", Name, key, title, "Ana Ruiz", time.GetUtcNow(), FeedReasons.AssignedToYou)
         {
             Url = Board.SampleSessionSource.TicketSite + key,
             Status = "To Do",
-            Body = "Show today's spend next to the limit, so you see it before it stops anything.",
+            Body = summarize
+                ? "Every permission prompt from every session in one list on the phone, answered with one tap."
+                : "Show today's spend next to the limit, so you see it before it stops anything.",
             IsMine = true,
-            Labels = [Automation.TriggerRule.DefaultStartLabel],
+            Labels = [summarize ? "summarize" : Automation.TriggerRule.DefaultStartLabel],
         };
         _arrived.Enqueue(item);
         return item;

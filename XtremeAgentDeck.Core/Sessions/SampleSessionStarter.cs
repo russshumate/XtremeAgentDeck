@@ -36,7 +36,11 @@ public sealed class SampleSessionStarter(SampleSessionSource samples, TimeProvid
             FirstPrompt = request.Task,
         });
 
-        if (request.Task.Contains(WorkReports.Instructions, StringComparison.Ordinal))
+        if (request.ReadOnly)
+        {
+            _ = Task.Delay(WorksFor, time).ContinueWith(_ => Summarize(id), TaskScheduler.Default);
+        }
+        else if (request.Task.Contains(WorkReports.Instructions, StringComparison.Ordinal))
         {
             _ = Task.Delay(WorksFor, time).ContinueWith(_ => Finish(id), TaskScheduler.Default);
         }
@@ -53,6 +57,22 @@ public sealed class SampleSessionStarter(SampleSessionSource samples, TimeProvid
             Status = SessionStatus.ReadyToReview,
             Detail = "The change is made and the tests pass.",
             Report = WorkReport.ReadyToShip,
+            LastActivity = time.GetUtcNow(),
+        });
+    }
+
+    /// <summary>The sample agent writes its summary and next step, then waits for your go-ahead.</summary>
+    private void Summarize(string id)
+    {
+        const string summary = "It asks for every permission prompt in one list on the phone. It lands in the approvals inbox and the "
+            + "notification code; the risk is ranking two at once. Next step: reuse the inbox list at phone width.";
+        samples.Say(id, MessageRole.Agent, summary + "\n\nReport: findings");
+        samples.Change(id, card => card with
+        {
+            Status = SessionStatus.NeedsYou,
+            Wait = WaitKind.TurnEnded,
+            Detail = summary,
+            Report = WorkReport.Findings,
             LastActivity = time.GetUtcNow(),
         });
     }
