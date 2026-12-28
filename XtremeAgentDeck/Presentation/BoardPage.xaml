@@ -10,8 +10,10 @@
   <Page.Resources>
     <converters:BoolToVisibilityConverter x:Key="BoolToVisibility" />
 
-    <!-- One session card. Click it (or press Enter on it) to open its details. -->
+    <!-- One session card. Click it (or press Enter on it) to open its details. A card whose work is done
+         offers Archive on its face, as a button laid over the card rather than inside it. -->
     <DataTemplate x:Key="CardTemplate">
+      <Grid>
       <Button HorizontalAlignment="Stretch"
               HorizontalContentAlignment="Stretch"
               VerticalContentAlignment="Stretch"
@@ -93,9 +95,27 @@
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
           </Grid>
+          <!-- Room for the Archive button below. -->
+          <Border Height="30" Visibility="{Binding OffersArchive, Converter={StaticResource BoolToVisibility}}" />
         </StackPanel>
       </Grid>
       </Button>
+      <Button HorizontalAlignment="Right"
+              VerticalAlignment="Bottom"
+              Margin="0,0,10,10"
+              Padding="10,3"
+              Visibility="{Binding OffersArchive, Converter={StaticResource BoolToVisibility}}"
+              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.ArchiveCard}"
+              CommandParameter="{Binding Id}"
+              ToolTipService.ToolTip="Take this session off the board. It comes back if it does anything new."
+              AutomationProperties.Name="Archive this session"
+              AutomationProperties.AutomationId="CardArchiveButton">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <FontIcon Glyph="&#xE7B8;" FontSize="12" />
+          <TextBlock Text="Archive" Style="{StaticResource CaptionTextBlockStyle}" />
+        </StackPanel>
+      </Button>
+      </Grid>
     </DataTemplate>
 
     <!-- A column's header: status dot, title and card count. -->

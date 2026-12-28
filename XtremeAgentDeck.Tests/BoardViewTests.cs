@@ -90,17 +90,17 @@ public class BoardViewTests
     [Test]
     public void A_card_that_changes_column_keeps_its_object_and_leaves_the_rest_alone()
     {
-        var board = Applied(Card("a"), Card("b"), Card("c", status: SessionStatus.Done, minutesAgo: 60));
+        var board = Applied(Card("a"), Card("b"), Card("c", status: SessionStatus.ReadyToArchive, minutesAgo: 60));
         var lane = board.Lanes[0];
         var working = lane.Columns.Single(c => c.Status == SessionStatus.Working);
         var needsYou = lane.Columns.Single(c => c.Status == SessionStatus.NeedsYou);
-        var done = lane.Columns.Single(c => c.Status == SessionStatus.Done);
+        var done = lane.Columns.Single(c => c.Status == SessionStatus.ReadyToArchive);
         var a = CardIn(board, "a");
         var b = CardIn(board, "b");
         var doneEvents = Record(done.Cards);
 
         board.Apply(BoardBuilder.BuildLanes(
-            [Card("a", status: SessionStatus.NeedsYou), Card("b"), Card("c", status: SessionStatus.Done, minutesAgo: 60)], Now));
+            [Card("a", status: SessionStatus.NeedsYou), Card("b"), Card("c", status: SessionStatus.ReadyToArchive, minutesAgo: 60)], Now));
 
         working.Cards.Should().ContainSingle().Which.Should().BeSameAs(b);
         needsYou.Cards.Should().ContainSingle().Which.Should().BeSameAs(a);
@@ -119,19 +119,19 @@ public class BoardViewTests
         working.PropertyChanged += (_, e) => counts.Add(e.PropertyName);
         lane.NonEmptyColumns.Should().Equal(working);
 
-        board.Apply(BoardBuilder.BuildLanes([Card("a"), Card("b", status: SessionStatus.Done)], Now));
+        board.Apply(BoardBuilder.BuildLanes([Card("a"), Card("b", status: SessionStatus.ReadyToArchive)], Now));
 
         working.Count.Should().Be(1);
         counts.Should().BeEmpty();
-        lane.NonEmptyColumns.Select(c => c.Status).Should().Equal(SessionStatus.Working, SessionStatus.Done);
+        lane.NonEmptyColumns.Select(c => c.Status).Should().Equal(SessionStatus.Working, SessionStatus.ReadyToArchive);
         lane.NonEmptyColumns[0].Should().BeSameAs(working);
         lane.CountsText.Should().Be("2 sessions");
 
-        board.Apply(BoardBuilder.BuildLanes([Card("b", status: SessionStatus.Done)], Now));
+        board.Apply(BoardBuilder.BuildLanes([Card("b", status: SessionStatus.ReadyToArchive)], Now));
 
         working.IsEmpty.Should().BeTrue();
         counts.Should().Contain(nameof(ColumnView.Count));
-        lane.NonEmptyColumns.Select(c => c.Status).Should().Equal(SessionStatus.Done);
+        lane.NonEmptyColumns.Select(c => c.Status).Should().Equal(SessionStatus.ReadyToArchive);
     }
 
     [Test]

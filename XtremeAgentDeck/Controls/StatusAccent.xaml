@@ -23,9 +23,9 @@
             <Setter Target="Fill.Background" Value="{ThemeResource StatusReadyToReviewBrush}" />
           </VisualState.Setters>
         </VisualState>
-        <VisualState x:Name="Done">
+        <VisualState x:Name="ReadyToArchive">
           <VisualState.Setters>
-            <Setter Target="Fill.Background" Value="{ThemeResource StatusDoneBrush}" />
+            <Setter Target="Fill.Background" Value="{ThemeResource StatusReadyToArchiveBrush}" />
           </VisualState.Setters>
         </VisualState>
       </VisualStateGroup>

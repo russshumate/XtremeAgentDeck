@@ -1,4 +1,5 @@
 using Windows.System;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
 
 namespace XtremeAgentDeck.Presentation;
@@ -77,7 +78,8 @@ public sealed partial class BoardPage : Page
         for (var i = 0; i < count; i++)
         {
             var child = VisualTreeHelper.GetChild(root, i);
-            if (child is Button { DataContext: CardView card } button && card.Id == id)
+            if (child is Button { DataContext: CardView card } button && card.Id == id
+                && AutomationProperties.GetAutomationId(button) != "CardArchiveButton")
             {
                 return button;
             }

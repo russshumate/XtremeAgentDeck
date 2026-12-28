@@ -96,7 +96,7 @@ public class MergedBranchTests
     {
         var transcript = new TranscriptSummary { Folder = _root, Branch = "feat/x" };
 
-        SessionRules.StatusOf(null, transcript, _ => true, (_, _) => true).Should().Be(SessionStatus.Done);
+        SessionRules.StatusOf(null, transcript, _ => true, (_, _) => true).Should().Be(SessionStatus.ReadyToArchive);
         SessionRules.StatusOf(null, transcript, _ => true, (_, _) => false).Should().Be(SessionStatus.ReadyToReview);
         SessionRules.StatusOf(null, transcript, _ => true).Should().Be(SessionStatus.ReadyToReview);
     }
@@ -122,7 +122,7 @@ public class MergedBranchTests
             new ClaudeCodeOptions { Home = home }, new FixedTime(Now), _ => false, new FakeMergeCheck("feat/merged"));
         var cards = await source.GetSessionsAsync(CancellationToken.None);
 
-        cards.Single(c => c.Id == "merged").Status.Should().Be(SessionStatus.Done);
+        cards.Single(c => c.Id == "merged").Status.Should().Be(SessionStatus.ReadyToArchive);
         cards.Single(c => c.Id == "open").Status.Should().Be(SessionStatus.ReadyToReview);
     }
 

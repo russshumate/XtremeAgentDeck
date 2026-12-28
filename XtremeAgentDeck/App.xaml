@@ -17,19 +17,19 @@
           <SolidColorBrush x:Key="StatusNeedsYouBrush" Color="#C25E00" />
           <SolidColorBrush x:Key="StatusWorkingBrush" Color="#005FB8" />
           <SolidColorBrush x:Key="StatusReadyToReviewBrush" Color="#8764B8" />
-          <SolidColorBrush x:Key="StatusDoneBrush" Color="#0F7B0F" />
+          <SolidColorBrush x:Key="StatusReadyToArchiveBrush" Color="#0F7B0F" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="StatusNeedsYouBrush" Color="#F7A35C" />
           <SolidColorBrush x:Key="StatusWorkingBrush" Color="#60CDFF" />
           <SolidColorBrush x:Key="StatusReadyToReviewBrush" Color="#C3A6FF" />
-          <SolidColorBrush x:Key="StatusDoneBrush" Color="#6CCB5F" />
+          <SolidColorBrush x:Key="StatusReadyToArchiveBrush" Color="#6CCB5F" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
           <SolidColorBrush x:Key="StatusNeedsYouBrush" Color="{ThemeResource SystemColorHighlightColor}" />
           <SolidColorBrush x:Key="StatusWorkingBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
           <SolidColorBrush x:Key="StatusReadyToReviewBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-          <SolidColorBrush x:Key="StatusDoneBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+          <SolidColorBrush x:Key="StatusReadyToArchiveBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 

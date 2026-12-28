@@ -7,7 +7,7 @@ public static class BoardBuilder
 {
     /// <summary>The columns in board order. <see cref="SessionStatus.NeedsYou"/> always comes first.</summary>
     public static IReadOnlyList<SessionStatus> ColumnOrder { get; } =
-        [SessionStatus.NeedsYou, SessionStatus.Working, SessionStatus.ReadyToReview, SessionStatus.Done];
+        [SessionStatus.NeedsYou, SessionStatus.Working, SessionStatus.ReadyToReview, SessionStatus.ReadyToArchive];
 
     /// <summary>The display title of a column.</summary>
     public static string TitleOf(SessionStatus status) => status switch
@@ -15,7 +15,7 @@ public static class BoardBuilder
         SessionStatus.NeedsYou => "Needs you",
         SessionStatus.Working => "Working",
         SessionStatus.ReadyToReview => "Ready to review",
-        SessionStatus.Done => "Done",
+        SessionStatus.ReadyToArchive => "Ready to archive",
         _ => status.ToString(),
     };
 

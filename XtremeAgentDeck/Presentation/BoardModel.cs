@@ -41,11 +41,14 @@ public partial record BoardModel(
     /// <summary>The scope the board shows.</summary>
     private IFeed<BoardScope> Scope => Feed.Combine(ScopeSettings, ActiveScope).Select(x => x.Item1.Find(x.Item2));
 
-    /// <summary>The sessions in the scope. Everything else on the screen derives from it.</summary>
+    /// <summary>
+    /// The sessions in the scope. Everything else on the screen derives from it. Work tied to a ticket the
+    /// feed shows as open is kept out of Ready to archive.
+    /// </summary>
     private IFeed<IImmutableList<SessionCard>> Sessions =>
-        Feed.Combine(AllSessions, Scope).Select(x => x.Item2.IsAll
-            ? x.Item1
-            : (IImmutableList<SessionCard>)x.Item1.Where(x.Item2.Includes).ToImmutableList());
+        Feed.Combine(AllSessions, Scope, FeedSnapshots).Select(x => (IImmutableList<SessionCard>)TicketLinks.Settle(
+            x.Item2.IsAll ? x.Item1 : x.Item1.Where(x.Item2.Includes),
+            x.Item3.Items));
 
     // ── The feed ────────────────────────────────────────────────────────────────
 
@@ -296,12 +299,12 @@ public partial record BoardModel(
     public async ValueTask CloseDetails(CancellationToken ct) =>
         await OpenCardId.UpdateAsync(_ => "", ct);
 
-    /// <summary>Takes the open card off the board and closes its details.</summary>
+    /// <summary>Takes a card off the board, and closes its details when they are open.</summary>
     public async ValueTask ArchiveCard(string id, CancellationToken ct)
     {
         await Archived.UpdateAsync(a => a is null ? null : SessionArchive.Archive(a, id, Time.GetUtcNow()), ct);
         await SaveArchive(ct);
-        if (!(await ShowArchived))
+        if (!(await ShowArchived) && await OpenCardId == id)
         {
             await CloseDetails(ct);
         }

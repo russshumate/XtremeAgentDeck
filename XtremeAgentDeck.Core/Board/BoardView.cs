@@ -167,6 +167,7 @@ public sealed class CardView(SessionCard card) : ObservableObject
     public string Folder => Card.Folder;
     public WaitKind Wait => Card.Wait;
     public bool IsArchived => Card.IsArchived;
+    public bool OffersArchive => Card.OffersArchive;
     public double Opacity => Card.Opacity;
     public bool IsUrgent => Card.IsUrgent;
     public bool HasWait => Card.HasWait;

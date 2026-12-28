@@ -79,6 +79,7 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
         {
             Url = $"{connection.Site}/browse/{issue.Key}",
             Status = issue.Status,
+            IsDone = issue.IsDone,
             Body = issue.Description,
         };
     }
@@ -88,7 +89,10 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
 }
 
 /// <summary>A ticket as the feed needs it.</summary>
-public sealed record JiraIssue(string Key, string Summary, string Status, string AssigneeId, string Assignee, string Reporter, DateTimeOffset Updated, string Description);
+/// <param name="IsDone">True when the ticket's status is in Jira's Done category.</param>
+public sealed record JiraIssue(
+    string Key, string Summary, string Status, string AssigneeId, string Assignee, string Reporter, DateTimeOffset Updated, string Description,
+    bool IsDone = false);
 
 /// <summary>Jira's search, and reading its answer.</summary>
 public static partial class JiraSearch
@@ -169,7 +173,9 @@ public static partial class JiraSearch
                 JiraClient.Text(assignee, "displayName"),
                 JiraClient.Text(reporter, "displayName"),
                 ParseTime(JiraClient.Text(fields, "updated")),
-                fields.TryGetProperty("description", out var description) ? AdfText(description) : ""));
+                fields.TryGetProperty("description", out var description) ? AdfText(description) : "",
+                status.ValueKind == JsonValueKind.Object && status.TryGetProperty("statusCategory", out var category)
+                    && JiraClient.Text(category, "key") == "done"));
         }
 
         return list;

@@ -67,7 +67,7 @@ The screenshots use made-up sample sessions (`--sample-sessions`).
 
    <img src="docs/images/how-3-details-phone.png" alt="The card details as a page on a narrow screen" width="320">
 
-4. When a finished session no longer needs a place on the board, archive it from its details. Sessions whose branch is merged have already moved to **Done** on their own.
+4. When a finished session no longer needs a place on the board, archive it from its details. Sessions whose branch is merged move to **Ready to archive** on their own, with an Archive button on the card. A session that left uncommitted changes, commits not merged or pushed, or an open ticket stays in **Ready to review**.
 
    ![The Archive button in the details of a finished session](docs/images/how-4-archive-button.png)
 

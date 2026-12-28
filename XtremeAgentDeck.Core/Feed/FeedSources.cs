@@ -23,6 +23,9 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     /// <summary>The item's state in its source, such as "In Progress".</summary>
     public string Status { get; init; } = "";
 
+    /// <summary>True when the item is finished in its source (a closed ticket); work tied to an open one isn't ready to archive.</summary>
+    public bool IsDone { get; init; }
+
     /// <summary>How long ago it changed, as short text ("4m", "2h").</summary>
     public string AgeText { get; init; } = "";
 
@@ -241,7 +244,9 @@ public sealed class FeedHub
     /// <summary>Yields the feed now, then each time it changes, until cancelled.</summary>
     public async IAsyncEnumerable<FeedSnapshot> WatchAsync([EnumeratorCancellation] CancellationToken ct)
     {
-        FeedSnapshot? last = null;
+        // What is known now comes first, so nothing waits for a slow source's first answer.
+        FeedSnapshot? last = Snapshot();
+        yield return last;
         while (!ct.IsCancellationRequested)
         {
             Task wake;

@@ -17,9 +17,9 @@ public class BoardNavigationTests
             Card("a-needs", "a", SessionStatus.NeedsYou, 5, WaitKind.Permission),
             Card("a-work1", "a", SessionStatus.Working, 1),
             Card("a-work2", "a", SessionStatus.Working, 2),
-            Card("a-done", "a", SessionStatus.Done, 60),
+            Card("a-done", "a", SessionStatus.ReadyToArchive, 60),
             Card("b-review", "b", SessionStatus.ReadyToReview, 30),
-            Card("b-done", "b", SessionStatus.Done, 90),
+            Card("b-done", "b", SessionStatus.ReadyToArchive, 90),
         ], Now, new HashSet<string>(folded)));
         return board;
     }

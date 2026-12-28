@@ -43,6 +43,9 @@ public sealed record SessionCard(
     /// <summary>True when the card was taken off the board (it shows only while archived cards are shown).</summary>
     public bool IsArchived { get; init; }
 
+    /// <summary>True when the card offers Archive on its face: its work is done and it is still on the board.</summary>
+    public bool OffersArchive => Status == SessionStatus.ReadyToArchive && !IsArchived;
+
     /// <summary>The card's opacity: archived cards are dimmed.</summary>
     public double Opacity => IsArchived ? 0.6 : 1.0;
 
