@@ -67,6 +67,22 @@
             <TextBlock Text="{Binding WaitText}" Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
           </StackPanel>
+          <!-- A card you paused: how long, and what it waits for. -->
+          <StackPanel Visibility="{Binding IsPaused, Converter={StaticResource BoolToVisibility}}" Spacing="2">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <FontIcon Glyph="&#xE769;" FontSize="11" Foreground="{ThemeResource StatusPausedBrush}" />
+              <TextBlock Text="{Binding PausedForText}" Style="{StaticResource CaptionTextBlockStyle}"
+                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold" />
+            </StackPanel>
+            <TextBlock Text="{Binding PauseNote}"
+                       Visibility="{Binding HasPauseNote, Converter={StaticResource BoolToVisibility}}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       FontStyle="Italic"
+                       TextWrapping="WrapWholeWords"
+                       MaxLines="2"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
           <TextBlock Text="{Binding Title}"
                      Style="{StaticResource BodyStrongTextBlockStyle}"
                      TextWrapping="WrapWholeWords"
@@ -631,7 +647,50 @@
           </StackPanel>
         </Button>
       </Grid>
-      <controls:SessionDetailsView Grid.Row="1" DataContext="{Binding Details}" />
+      <Grid Grid.Row="1" RowDefinitions="Auto,*">
+        <!-- Put the session on hold, or take it off hold. -->
+        <StackPanel Spacing="8" Padding="20,0,20,8">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                Visibility="{Binding Details.CanPause, Converter={StaticResource BoolToVisibility}}">
+            <TextBox PlaceholderText="Waiting for… (optional)"
+                     Text="{Binding PauseNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     AutomationProperties.Name="What the session waits for"
+                     AutomationProperties.AutomationId="PauseNoteBox" />
+            <Button Grid.Column="1"
+                    Command="{Binding PauseCard}"
+                    CommandParameter="{Binding Details.Card.Id}"
+                    ToolTipService.ToolTip="Put this session on hold. It stays in Paused until you resume it or send it new work."
+                    AutomationProperties.Name="Pause this session"
+                    AutomationProperties.AutomationId="PauseButton">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE769;" FontSize="14" />
+                <TextBlock Text="Pause" />
+              </StackPanel>
+            </Button>
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                Visibility="{Binding Details.CanResume, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text="{Binding Details.PauseText}"
+                       Style="{StaticResource BodyTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="WrapWholeWords"
+                       VerticalAlignment="Center"
+                       AutomationProperties.AutomationId="PauseText" />
+            <Button Grid.Column="1"
+                    Command="{Binding ResumeCard}"
+                    CommandParameter="{Binding Details.Card.Id}"
+                    ToolTipService.ToolTip="Take this session off hold"
+                    AutomationProperties.Name="Resume this session"
+                    AutomationProperties.AutomationId="ResumeButton">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE768;" FontSize="14" />
+                <TextBlock Text="Resume" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+        <controls:SessionDetailsView Grid.Row="1" DataContext="{Binding Details}" />
+      </Grid>
     </Grid>
 
     <!-- A new session: a repository, a task, and a branch and worktree of its own. -->

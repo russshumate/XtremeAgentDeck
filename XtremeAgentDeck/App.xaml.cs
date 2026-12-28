@@ -76,6 +76,9 @@ public partial class App : Application
                     services.AddSingleton<IArchiveStore>(sp => sp.GetRequiredService<ISessionSource>() is SampleSessionSource
                         ? JsonFileArchiveStore.ForCurrentUser("sample-archive.json")
                         : JsonFileArchiveStore.ForCurrentUser());
+                    services.AddSingleton<IPauseStore>(sp => sp.GetRequiredService<ISessionSource>() is SampleSessionSource
+                        ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
+                        : JsonFilePauseStore.ForCurrentUser());
                     services.AddSingleton<ISessionStarter>(_ => new SessionStarter(
                         new ClaudeCodeLauncher(),
                         isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()));

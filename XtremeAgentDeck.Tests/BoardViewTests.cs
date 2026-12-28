@@ -106,7 +106,7 @@ public class BoardViewTests
         needsYou.Cards.Should().ContainSingle().Which.Should().BeSameAs(a);
         a.Status.Should().Be(SessionStatus.NeedsYou);
         doneEvents.Should().BeEmpty();
-        lane.Columns.Should().HaveCount(4);
+        lane.Columns.Should().HaveCount(5);
     }
 
     [Test]

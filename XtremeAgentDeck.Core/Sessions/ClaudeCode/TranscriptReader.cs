@@ -11,6 +11,9 @@ public sealed record TranscriptSummary
     public string? Title { get; init; }
     public string? FirstPrompt { get; init; }
     public string? LastPrompt { get; init; }
+
+    /// <summary>When you last typed a prompt to the session (not a tool result or a system note).</summary>
+    public DateTimeOffset? LastPromptAt { get; init; }
     public string? Folder { get; init; }
     public string? Branch { get; init; }
     public DateTimeOffset? LastActivity { get; init; }
@@ -129,6 +132,11 @@ public static class TranscriptReader
             }
 
             var isMeta = o.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True;
+            if (!isMeta && IsTypedPrompt(content) && DateTimeOffset.TryParse(Str(o, "timestamp"), out var promptAt)
+                && (s.LastPromptAt is null || promptAt > s.LastPromptAt))
+            {
+                s = s with { LastPromptAt = promptAt };
+            }
             if (fromHead && s.FirstPrompt is null && !isMeta && content.ValueKind == JsonValueKind.String)
             {
                 s = s with { FirstPrompt = content.GetString() };
@@ -162,6 +170,12 @@ public static class TranscriptReader
 
         return s;
     }
+
+    /// <summary>True when a user message is something you typed: text, not the results of tool calls.</summary>
+    private static bool IsTypedPrompt(JsonElement content) =>
+        content.ValueKind == JsonValueKind.String
+        || (content.ValueKind == JsonValueKind.Array && content.EnumerateArray().Any(p => Str(p, "type") == "text")
+            && !content.EnumerateArray().Any(p => Str(p, "type") == "tool_result"));
 
     /// <summary>The first question of an AskUserQuestion call, if the input has one.</summary>
     private static string? QuestionOf(JsonElement input) =>

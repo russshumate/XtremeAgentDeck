@@ -37,6 +37,24 @@ public sealed record SessionCard(
     /// <summary>A short name for the source, such as its ticket key.</summary>
     public string SourceText => WorkLink.NameOf(SourceLink);
 
+    /// <summary>When you last sent the session a prompt, when known; new work after a pause ends the pause.</summary>
+    public DateTimeOffset? LastPromptAt { get; init; }
+
+    /// <summary>When you paused the session; null when it isn't paused.</summary>
+    public DateTimeOffset? PausedAt { get; init; }
+
+    /// <summary>What a paused session waits for, in your words.</summary>
+    public string PauseNote { get; init; } = "";
+
+    /// <summary>How long it has been paused, as text ("Paused for 2h"); blank when it isn't paused.</summary>
+    public string PausedForText { get; init; } = "";
+
+    /// <summary>True when you put the session on hold.</summary>
+    public bool IsPaused => PausedAt is not null;
+
+    /// <summary>True when the paused card says what it waits for.</summary>
+    public bool HasPauseNote => IsPaused && PauseNote.Length > 0;
+
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 

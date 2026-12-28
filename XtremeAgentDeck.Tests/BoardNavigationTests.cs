@@ -62,7 +62,10 @@ public class BoardNavigationTests
     {
         var board = Board();
 
-        BoardNavigation.Next(board, "b-review", MoveDirection.Up).Should().Be(Working(board).Second);
+        // Ready to review is one column from Ready to archive and two from Working (Paused sits between).
+        BoardNavigation.Next(board, "b-review", MoveDirection.Up).Should().Be("a-done");
+        BoardNavigation.Next(board, "a-work2", MoveDirection.Down).Should().Be("b-review");
+        BoardNavigation.Next(board, "a-needs", MoveDirection.Down).Should().Be("b-review", "the nearest column with cards");
     }
 
     [Test]

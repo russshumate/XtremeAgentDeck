@@ -71,6 +71,8 @@ The screenshots use made-up sample sessions (`--sample-sessions`).
 
    ![The Archive button in the details of a finished session](docs/images/how-4-archive-button.png)
 
+   Work that waits on something outside the agent (an answer to an email, a design review) can be **paused** from its details, with a note on what it waits for. It stays in **Paused**, showing how long, until you resume it or send it new work, and the board remembers it after a restart.
+
 5. Archived cards leave the board, and the archive button shows them again, dimmed, so you can put one back.
 
    ![The board showing an archived card, dimmed](docs/images/how-5-archived-shown.png)

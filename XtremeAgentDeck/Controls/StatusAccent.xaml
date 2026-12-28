@@ -18,6 +18,11 @@
             <Setter Target="Fill.Background" Value="{ThemeResource StatusWorkingBrush}" />
           </VisualState.Setters>
         </VisualState>
+        <VisualState x:Name="Paused">
+          <VisualState.Setters>
+            <Setter Target="Fill.Background" Value="{ThemeResource StatusPausedBrush}" />
+          </VisualState.Setters>
+        </VisualState>
         <VisualState x:Name="ReadyToReview">
           <VisualState.Setters>
             <Setter Target="Fill.Background" Value="{ThemeResource StatusReadyToReviewBrush}" />

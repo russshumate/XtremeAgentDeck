@@ -9,6 +9,9 @@ public enum SessionStatus
     /// <summary>The agent is working, or queued for a free slot.</summary>
     Working,
 
+    /// <summary>On hold by your choice: waiting on something outside the agent, such as an answer to an email.</summary>
+    Paused,
+
     /// <summary>The agent has finished and its work is waiting for a review: unmerged commits, uncommitted changes or an open ticket.</summary>
     ReadyToReview,
 

@@ -13,7 +13,7 @@ public class BoardBuilderTests
         var columns = BoardBuilder.Build([], Now);
 
         columns.Select(c => c.Status).Should().Equal(
-            SessionStatus.NeedsYou, SessionStatus.Working, SessionStatus.ReadyToReview, SessionStatus.ReadyToArchive);
+            SessionStatus.NeedsYou, SessionStatus.Working, SessionStatus.Paused, SessionStatus.ReadyToReview, SessionStatus.ReadyToArchive);
         columns.Should().OnlyContain(c => c.IsEmpty);
         columns[0].Title.Should().Be("Needs you");
     }
@@ -33,7 +33,7 @@ public class BoardBuilderTests
         var columns = BoardBuilder.Build(
             [Card("older", SessionStatus.ReadyToArchive, 300), Card("newer", SessionStatus.ReadyToArchive, 10)], Now);
 
-        columns[3].Cards.Select(c => c.Id).Should().Equal("newer", "older");
+        columns[4].Cards.Select(c => c.Id).Should().Equal("newer", "older");
     }
 
     [Test]
