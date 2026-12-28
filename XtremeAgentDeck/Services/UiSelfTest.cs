@@ -79,18 +79,21 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
-        await Check("The Feed column lists the open tickets that have no session, with filters", async () =>
+        await Check("The Feed column lists the open tickets that have no session and the mail that needs you, with filters", async () =>
         {
-            // Two of the seven sample tickets have sessions on the board (DECK-23 by its branch, DECK-26 by its link).
-            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 5, "the five tickets waiting to be started");
-            Same(Text("FeedCount"), "5", "in the Feed's count");
-            Same(One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().Any(i => i.Key is "DECK-23" or "DECK-26"), false, "tickets with a session in the Feed");
+            // Two of the seven sample tickets have sessions on the board (DECK-23 by its branch, DECK-26 by its link);
+            // the two sample emails need you.
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 7, "five tickets and two emails");
+            Same(Text("FeedCount"), "7", "in the Feed's count");
+            var items = One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().ToList();
+            Same(items.Any(i => i.Key is "DECK-23" or "DECK-26"), false, "tickets with a session in the Feed");
+            Same(items.Count(i => i.Source == "Outlook"), 2, "emails in the Feed");
             Invoke("FeedFilterMine");
-            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 2, "the two tickets assigned to you");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 4, "the two tickets assigned to you and the two emails");
             Invoke("FeedFilterChanged");
-            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 3, "the three that changed this week");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 5, "the five that changed this week");
             Invoke("FeedFilterAll");
-            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 5, "every waiting ticket again");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 7, "everything waiting again");
         });
 
         await Check("The approvals inbox lists the waiting steps, most urgent first", async () =>
@@ -111,6 +114,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("SettingsBackButton").Any(), "Settings");
             // The back command arrives with the page's DataContext, a moment after the button appears.
             await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings to be ready");
+            await WaitFor(() => IsShown("OutlookConnection") && IsShown("SignInOutlookButton"), "the Outlook connection, ready to sign in");
+            Expect(Text("OutlookStatus"), "Not connected");
             Invoke("SettingsBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });

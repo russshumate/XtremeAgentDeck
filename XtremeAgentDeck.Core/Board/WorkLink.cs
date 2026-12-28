@@ -52,6 +52,9 @@ public static partial class WorkLink
     private static partial Regex SourceLine();
 
     /// <summary>A short name for a link: its last path segment, such as a ticket key.</summary>
+    /// <remarks>A link to a message in a mail site ("outlook.office.com", "mail.example.com") is named "Email".</remarks>
     public static string NameOf(Uri? link) =>
-        link is null ? "" : link.Segments.LastOrDefault()?.Trim('/') is { Length: > 0 } last ? Uri.UnescapeDataString(last) : link.Host;
+        link is null ? ""
+        : link.Host.StartsWith("outlook.", StringComparison.OrdinalIgnoreCase) || link.Host.StartsWith("mail.", StringComparison.OrdinalIgnoreCase) ? "Email"
+        : link.Segments.LastOrDefault()?.Trim('/') is { Length: > 0 } last ? Uri.UnescapeDataString(last) : link.Host;
 }

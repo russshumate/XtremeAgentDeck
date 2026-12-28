@@ -62,11 +62,15 @@ public sealed record FeedQuery(BoardScope Scope)
     /// <summary>Everything, with no scope.</summary>
     public static FeedQuery All { get; } = new(BoardScope.All);
 
-    /// <summary>True when the item belongs to the scope: its key, or a key its title mentions.</summary>
+    /// <summary>
+    /// True when the item belongs to the scope: its key, or a key its title mentions. An item with no key (an
+    /// email, a message) also belongs when its title names the scope.
+    /// </summary>
     public bool Includes(FeedItem item) =>
         Scope.IsAll
         || (item.Key.Length > 0 && Scope.IncludesTicket(item.Key))
-        || Scope.MentionsKey(item.Title);
+        || Scope.MentionsKey(item.Title)
+        || (item.Key.Length == 0 && Scope.Name.Length > 2 && item.Title.Contains(Scope.Name, StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>What one fetch from a source brought back.</summary>

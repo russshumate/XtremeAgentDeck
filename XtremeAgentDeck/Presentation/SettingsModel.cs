@@ -21,6 +21,7 @@ public sealed record ConnectionRow(bool IsConnected, string Title, string Status
 /// </summary>
 public partial record SettingsModel(
     ConnectionService Connections,
+    OutlookConnection Outlook,
     ISettingsStore Settings,
     ScopeSelection Scopes,
     FeedHub Hub,
@@ -261,6 +262,78 @@ public partial record SettingsModel(
             + (synced is { } at ? $"  ·  last synced {at.ToLocalTime():HH:mm}" : "");
         var projects = connection.Projects.IsEmpty ? "Every project" : string.Join(", ", connection.Projects);
         return new ConnectionRow(true, "Jira", status, connection.Site, connection.Email, projects);
+    }
+
+    // ── Outlook ─────────────────────────────────────────────────────────────────
+
+    /// <summary>The Outlook row as it stands.</summary>
+    public IState<ConnectionRow> OutlookRow => State.Async(this, LoadOutlookRow);
+
+    /// <summary>The application (client) ID of the app registration to sign in with.</summary>
+    public IState<string> OutlookClientId => State<string>.Value(this, () => "");
+
+    /// <summary>The directory to sign in to; "common" for any account.</summary>
+    public IState<string> OutlookTenant => State<string>.Value(this, () => "common");
+
+    /// <summary>Senders whose mail needs you, as typed.</summary>
+    public IState<string> OutlookSenders => State<string>.Value(this, () => "");
+
+    /// <summary>Words in a subject that make mail need you, as typed.</summary>
+    public IState<string> OutlookKeywords => State<string>.Value(this, () => "");
+
+    /// <summary>How signing in goes: the code to type and where, then the result.</summary>
+    public IState<string> OutlookMessage => State<string>.Value(this, () => "");
+
+    /// <summary>
+    /// Signs in with Microsoft: shows a code to type on Microsoft's page, waits for you to finish there, then keeps
+    /// the sign-in in the secure store. The app never sees your password.
+    /// </summary>
+    public async ValueTask SignInOutlook(CancellationToken ct)
+    {
+        await OutlookMessage.UpdateAsync(_ => "Asking Microsoft for a code…", ct);
+        var (prompt, message) = await Outlook.StartSignInAsync(await OutlookClientId, await OutlookTenant, ct);
+        await OutlookMessage.UpdateAsync(_ => message, ct);
+        if (prompt is null)
+        {
+            return;
+        }
+
+        var result = await Outlook.FinishSignInAsync(prompt, ct);
+        await OutlookMessage.UpdateAsync(_ => result.Message, ct);
+        await RefreshOutlook(ct);
+    }
+
+    /// <summary>Saves which senders and words make mail need you.</summary>
+    public async ValueTask SaveOutlookRules(CancellationToken ct)
+    {
+        await Outlook.SaveRulesAsync(await OutlookSenders, await OutlookKeywords, ct);
+        await OutlookMessage.UpdateAsync(_ => "Saved the rules.", ct);
+    }
+
+    /// <summary>Signs out and removes the sign-in from the secure store.</summary>
+    public async ValueTask DisconnectOutlook(CancellationToken ct)
+    {
+        await Outlook.DisconnectAsync(ct);
+        await OutlookMessage.UpdateAsync(_ => "Signed out. The sign-in was removed from the secure store.", ct);
+        await RefreshOutlook(ct);
+    }
+
+    private async ValueTask RefreshOutlook(CancellationToken ct)
+    {
+        var row = await LoadOutlookRow(ct);
+        await OutlookRow.UpdateAsync(_ => row, ct);
+    }
+
+    private async ValueTask<ConnectionRow> LoadOutlookRow(CancellationToken ct)
+    {
+        var saved = await Outlook.LoadAsync(ct);
+        await OutlookClientId.UpdateAsync(_ => saved.ClientId, ct);
+        await OutlookTenant.UpdateAsync(_ => saved.Tenant, ct);
+        await OutlookSenders.UpdateAsync(_ => string.Join(", ", saved.Senders), ct);
+        await OutlookKeywords.UpdateAsync(_ => string.Join(", ", saved.Keywords), ct);
+        return saved.IsSignedIn
+            ? new ConnectionRow(true, "Outlook", $"Signed in as {saved.Account}", "", saved.Account, "")
+            : new ConnectionRow(false, "Outlook", "Not connected", "", "", "");
     }
 
     // ── Board ───────────────────────────────────────────────────────────────────
