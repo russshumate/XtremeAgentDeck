@@ -250,6 +250,12 @@ public sealed class HostEngine
         return line.Length > 160 ? line[..157] + "…" : line;
     }
 
+    /// <summary>
+    /// This run of the host. Board versions count from the start of a run, so a companion that comes back to another
+    /// run starts over with the whole board.
+    /// </summary>
+    public string RunId { get; } = Guid.NewGuid().ToString("N");
+
     /// <summary>The board's current version: it goes up by one with every change.</summary>
     public long Version
     {

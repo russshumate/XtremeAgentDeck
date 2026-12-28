@@ -234,6 +234,8 @@ To try it on one machine, run a second copy as a companion with its own data fol
 XtremeAgentDeck --companion --data-dir <another folder> --pair "<the invite link>"
 ```
 
+**A separate Deck on the same machine.** The host also opens a door only this computer can use, on a port of its own choosing, and writes how to reach it to `hub.json` in its data folder, a file only you can read. A second copy started with `XtremeAgentDeck --local-hub` uses it: no pairing, full control and nothing masked, as on the host itself. It waits when the host isn't running, connects again after a restart, and says so when the two are versions that don't fit together. With `--data-dir`, give both copies the same folder.
+
 ### Checking the screens
 
 `XtremeAgentDeck --sample-sessions --ui-test ui.xml` runs the app's own UI checks on the sample board (columns, folding, search, details, the feed, the inbox, Settings, light and dark, the narrow layout), writes a JUnit report with a screenshot of each failure, and exits with 1 if any fails. CI runs them on every push.

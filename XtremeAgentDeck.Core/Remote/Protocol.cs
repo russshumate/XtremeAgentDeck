@@ -111,6 +111,12 @@ public sealed record HostStatus(bool Away, bool CanAnswer) : HostMessage;
 /// <param name="DeviceId">The id the host knows this device by.</param>
 public sealed record Welcome(string HostName, string DeviceId) : HostMessage
 {
+    /// <summary>The run of the host that answers (<see cref="HostEngine.RunId"/>); blank from a host that doesn't say.</summary>
+    public string Run { get; init; } = "";
+
+    /// <summary>The <see cref="ProtocolVersion"/> the host speaks; 0 when it doesn't say.</summary>
+    public int Protocol { get; init; }
+
     /// <summary>True when the device may only look: its owner shared a read-only view.</summary>
     public bool ReadOnly { get; init; }
 
@@ -136,7 +142,11 @@ public sealed record HostNotice(string Kind, string Text) : HostMessage
 public abstract record CompanionMessage;
 
 /// <summary>The first message on every connection: what the device calls itself. While pairing, the name it is paired under.</summary>
-public sealed record Introduce(string Name, string Platform) : CompanionMessage;
+public sealed record Introduce(string Name, string Platform) : CompanionMessage
+{
+    /// <summary>The <see cref="ProtocolVersion"/> the companion speaks; 0 when it doesn't say.</summary>
+    public int Protocol { get; init; }
+}
 
 /// <summary>Start sending the board: the changes since <paramref name="SinceVersion"/> if the host still has them, else the whole board.</summary>
 public sealed record Subscribe(long SinceVersion) : CompanionMessage;
@@ -286,6 +296,12 @@ public sealed record Approval(
 [JsonSerializable(typeof(CompanionMessage))]
 [JsonSerializable(typeof(HostCommand))]
 public sealed partial class ProtocolJson : JsonSerializerContext;
+
+/// <summary>The version of these messages. Raise it when a Hub and a Deck from before the change can't work together.</summary>
+public static class ProtocolVersion
+{
+    public const int Current = 1;
+}
 
 /// <summary>Writes and reads protocol messages.</summary>
 public static class ProtocolCodec

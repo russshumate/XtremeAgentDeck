@@ -185,8 +185,8 @@ public sealed class HostServer : IAsyncDisposable
 
             connection.Device = device.Ref;
             ConnectionsChanged?.Invoke(this, EventArgs.Empty);
-            await connection.SendAsync(new Welcome(HostName, device.Id) { ReadOnly = device.Access == DeviceAccess.ReadOnly, SharedScope = device.ScopeName });
-            await RunAsync(connection);
+            await connection.SendAsync(new Welcome(HostName, device.Id) { Run = _engine.RunId, ReadOnly = device.Access == DeviceAccess.ReadOnly, SharedScope = device.ScopeName });
+            await CompanionService.RunAsync(_engine, device.Ref, connection.Channel, connection.CloseAsync, connection.Token);
         }
         catch (CryptographicException)
         {
@@ -207,40 +207,6 @@ public sealed class HostServer : IAsyncDisposable
                 // Last seen: when it left, too.
                 await Devices.TouchAsync(left.Id, CancellationToken.None);
                 ConnectionsChanged?.Invoke(this, EventArgs.Empty);
-            }
-        }
-    }
-
-    private async Task RunAsync(Connection connection)
-    {
-        var device = connection.Device!;
-        Task? pump = null;
-        while (await ReceiveAsync(connection) is { } message)
-        {
-            switch (message)
-            {
-                case Subscribe subscribe when pump is null:
-                    pump = Task.Run(async () =>
-                    {
-                        await foreach (var update in _engine.WatchAsync(device, subscribe.SinceVersion, connection.Token))
-                        {
-                            await connection.SendAsync(update);
-                        }
-                    }, connection.Token);
-
-                    // A pump that fails closes the connection, so the companion reconnects rather than wait forever.
-                    _ = pump.ContinueWith(_ => connection.CloseAsync(), TaskContinuationOptions.OnlyOnFaulted);
-                    break;
-
-                case DetailsRequest request:
-                    var details = await _engine.GetDetailsAsync(device, request.SessionId, connection.Token);
-                    await connection.SendAsync(new DetailsReply(request.RequestId, details is null ? null : DetailsData.From(details)));
-                    break;
-
-                case CommandRequest request:
-                    var result = await _engine.ExecuteAsync(device, request.Command, connection.Token);
-                    await connection.SendAsync(_engine.For(device, new CommandReply(request.RequestId, result)));
-                    break;
             }
         }
     }
