@@ -144,7 +144,11 @@ public partial class App : Application
                     services.AddSingleton<ISettingsStore>(_ => IsSampleMode() && !IsCompanionMode()
                         ? new InMemorySettingsStore()
                         : new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath));
-                    services.AddSingleton<ISecretStore>(_ => IsSampleMode() ? new InMemorySecretStore() : SecretStores.ForThisMachine());
+                    // Phones keep the companion's device key in the app's private storage, so a paired phone stays paired.
+                    services.AddSingleton<ISecretStore>(_ =>
+                        OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? new AppFileSecretStore(AppData.PathOf("device-secrets.json"))
+                        : IsSampleMode() ? new InMemorySecretStore()
+                        : SecretStores.ForThisMachine());
                     services.AddSingleton(_ => new JiraClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
                     services.AddSingleton<ConnectionService>();
 
