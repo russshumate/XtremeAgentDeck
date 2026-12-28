@@ -212,13 +212,16 @@ public partial class App : Application
         return new SampleSessionSource(time);
     }
 
-    /// <summary>Connects the companion to its host; with --pair &lt;link&gt; (an invite opened from the host's screen), pairs first.</summary>
+    /// <summary>
+    /// Connects the companion to its host; with --pair &lt;link&gt; (an invite opened from the host's screen), pairs first,
+    /// under the name given with --device-name if there is one.
+    /// </summary>
     private static async Task StartCompanionAsync(CompanionConnection companion, string? invite)
     {
         await companion.InitializeAsync(CancellationToken.None);
         if (invite is not null)
         {
-            await companion.PairAsync(invite, "", "", CancellationToken.None);
+            await companion.PairAsync(invite, "", ArgumentAfter("--device-name") ?? "", CancellationToken.None);
         }
     }
 
