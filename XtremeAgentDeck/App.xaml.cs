@@ -148,6 +148,7 @@ public partial class App : Application
                     {
                         services.AddSingleton<IFeedSource>(sp => new SampleFeedSource(sp.GetRequiredService<TimeProvider>()));
                         services.AddSingleton<IFeedSource>(sp => new SampleMailSource(sp.GetRequiredService<TimeProvider>()));
+                        services.AddSingleton<IFeedSource>(sp => new SampleTeamSource(sp.GetRequiredService<TimeProvider>()));
                     }
                     else
                     {
@@ -155,6 +156,7 @@ public partial class App : Application
                             sp.GetRequiredService<ConnectionService>(), sp.GetRequiredService<JiraClient>()));
                         services.AddSingleton<IFeedSource>(sp => new OutlookFeedSource(
                             sp.GetRequiredService<OutlookConnection>(), sp.GetRequiredService<GraphMailClient>(), sp.GetRequiredService<TimeProvider>()));
+                        services.AddSingleton<IFeedSource>(sp => new TeamFeedSource(sp.GetRequiredService<ISettingsStore>()));
                     }
 
                     services.AddSingleton<ScopeSelection>();

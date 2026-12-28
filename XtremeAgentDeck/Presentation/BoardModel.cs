@@ -118,8 +118,9 @@ public partial record BoardModel(
         {
             var scoped = (x.Item2.IsAll ? x.Item1 : x.Item1.Where(x.Item2.Includes)).ToList();
             Hub.WantTickets(TicketBook.KeysOf(scoped));
+            // A teammate's reply to the conversation a session was started from brings it back to Needs you.
             return (IImmutableList<SessionCard>)SessionPauses.Apply(
-                TicketBook.Attach(TicketLinks.Settle(scoped, x.Item3.Items), x.Item3),
+                TicketBook.Attach(TeamReplies.Raise(TicketLinks.Settle(scoped, x.Item3.Items), x.Item3.Items), x.Item3),
                 x.Item4 ?? SessionPauses.Empty);
         });
 

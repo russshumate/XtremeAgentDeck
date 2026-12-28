@@ -269,6 +269,28 @@ public partial record SettingsModel(
         return new ConnectionRow(true, "Jira", status, connection.Site, connection.Email, projects);
     }
 
+    // ── Teammates' agents ──────────────────────────────────────────────────────
+
+    /// <summary>The folder shared with teammates, where their agents leave messages.</summary>
+    public IState<string> TeamFolder => State.Async(this, async ct => (await Settings.LoadAsync(TeamSettings.Section, new TeamSettings(), ct)).Folder);
+
+    /// <summary>Your name there.</summary>
+    public IState<string> TeamMe => State.Async(this, async ct => (await Settings.LoadAsync(TeamSettings.Section, new TeamSettings(), ct)).Me);
+
+    public IState<string> TeamMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Saves the shared folder and your name, and reads it at once.</summary>
+    public async ValueTask SaveTeam(CancellationToken ct)
+    {
+        var folder = (await TeamFolder ?? "").Trim();
+        var me = (await TeamMe ?? "").Trim();
+        await Settings.SaveAsync(TeamSettings.Section, new TeamSettings(folder, me), ct);
+        Hub.RefreshSoon();
+        await TeamMessage.UpdateAsync(_ => folder.Length == 0 || me.Length == 0
+            ? "Saved. Enter both the folder and your name to see teammates' messages."
+            : Directory.Exists(folder) ? "Saved. Messages for you show in the feed." : $"Saved, but {folder} isn't there yet.", ct);
+    }
+
     // ── Outlook ─────────────────────────────────────────────────────────────────
 
     /// <summary>The Outlook row as it stands.</summary>

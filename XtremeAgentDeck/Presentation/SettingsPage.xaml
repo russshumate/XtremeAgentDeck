@@ -315,7 +315,37 @@
             </StackPanel>
           </Border>
 
-          <TextBlock Text="GitHub and teammates' agents get a row here as their feeds arrive."
+          <Border Style="{StaticResource SectionCard}" AutomationProperties.AutomationId="TeamConnection">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <FontIcon Glyph="&#xE716;" FontSize="20" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="Teammates' agents" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="Hand-offs, questions and bug reports from teammates' agents, in a folder you share with them (synced, or in a repository): one file per conversation. Whoever wrote last waits on the other."
+                         Style="{StaticResource CaptionTextBlockStyle}"
+                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                         TextWrapping="WrapWholeWords" />
+              <TextBox Header="Shared folder"
+                       PlaceholderText="A folder you and your teammates share"
+                       Text="{Binding TeamFolder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Shared folder for teammates' messages"
+                       AutomationProperties.AutomationId="TeamFolderBox" />
+              <TextBox Header="Your name there"
+                       PlaceholderText="As teammates' agents address you"
+                       Text="{Binding TeamMe, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Your name for teammates' messages"
+                       AutomationProperties.AutomationId="TeamMeBox" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding SaveTeam}" Style="{StaticResource AccentButtonStyle}" Content="Save"
+                        AutomationProperties.Name="Save the teammates' messages folder"
+                        AutomationProperties.AutomationId="SaveTeamButton" />
+              </StackPanel>
+              <TextBlock Text="{Binding TeamMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="TeamMessage" />
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="GitHub gets a row here when its feed arrives."
                      Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
