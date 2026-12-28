@@ -77,11 +77,36 @@ public sealed class HostEngine
     private ImmutableList<string> _order = [];
     private long _version;
 
-    public HostEngine(ISessionSource source, ISessionStarter starter, IAgentControl? agents = null)
+    public HostEngine(ISessionSource source, ISessionStarter starter, IAgentControl? agents = null, IAuditLog? audit = null, TimeProvider? time = null)
     {
         _source = source;
         _starter = starter;
         _agents = agents ?? new NoAgentControl();
+        Audit = audit ?? new InMemoryAuditLog();
+        Time = time ?? TimeProvider.System;
+    }
+
+    /// <summary>The log of every command a companion sent, and of pairing and revoking devices.</summary>
+    public IAuditLog Audit { get; }
+
+    public TimeProvider Time { get; }
+
+    /// <summary>Adds a line to the audit log, masked like anything shown remotely.</summary>
+    public ValueTask LogAsync(DeviceRef device, string action, SessionCard? session = null, string detail = "", bool succeeded = true) =>
+        Audit.AppendAsync(new AuditEntry(
+            Time.GetUtcNow(),
+            device.Id,
+            device.Name,
+            action,
+            session?.Id ?? "",
+            Masker.Mask(session?.Title ?? ""),
+            Shorten(Masker.Mask(detail)),
+            succeeded), CancellationToken.None);
+
+    private static string Shorten(string text)
+    {
+        var line = string.Join(" ", text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return line.Length > 160 ? line[..157] + "…" : line;
     }
 
     /// <summary>The board's current version: it goes up by one with every change.</summary>
@@ -239,8 +264,41 @@ public sealed class HostEngine
         return device.IsLocal ? details : Masker.Mask(DetailsData.From(details)).ToDetails();
     }
 
-    /// <summary>Does what a companion asks.</summary>
+    /// <summary>Does what a companion asks, and logs it.</summary>
     public async ValueTask<CommandResult> ExecuteAsync(DeviceRef device, HostCommand command, CancellationToken ct)
+    {
+        SessionCard? logged = null;
+        if (command.SessionId is { } sid)
+        {
+            lock (_gate)
+            {
+                logged = _cards.TryGetValue(sid, out var data) ? data.ToCard() : null;
+            }
+        }
+
+        CommandResult result;
+        try
+        {
+            result = await RunAsync(device, command, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            result = CommandResult.Failed($"The host couldn't do that: {e.Message}");
+        }
+
+        var detail = command switch
+        {
+            ReplyCommand r => r.Text,
+            SteerCommand s => s.Text,
+            StartCommand s => $"{s.Task} in {s.Repository}",
+            DecideCommand d => d.Message ?? "",
+            _ => "",
+        };
+        await LogAsync(device, command.Summary, logged, detail, result.Succeeded);
+        return result;
+    }
+
+    private async ValueTask<CommandResult> RunAsync(DeviceRef device, HostCommand command, CancellationToken ct)
     {
         SessionCard? session = null;
         if (command.SessionId is { } id)

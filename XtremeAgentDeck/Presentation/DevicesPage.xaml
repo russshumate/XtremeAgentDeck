@@ -153,6 +153,32 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </StackPanel>
+
+        <!-- The audit log: every remote action, newest first. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="ActivitySection">
+          <TextBlock Text="Activity" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Style="{StaticResource Secondary}"
+                     Text="Every command from a device, and every device paired or removed, is logged on this desktop with secrets hidden." />
+          <TextBlock Text="Nothing yet." Style="{StaticResource Secondary}"
+                     Visibility="{Binding View.HasNoActivity, Converter={StaticResource BoolToVisibility}}" />
+          <Border Style="{StaticResource SectionCard}" Visibility="{Binding View.HasActivity, Converter={StaticResource BoolToVisibility}}">
+            <ItemsControl ItemsSource="{Binding View.Activity}" IsTabStop="False" AutomationProperties.AutomationId="ActivityList">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="6" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid ColumnDefinitions="120,*" ColumnSpacing="12">
+                    <TextBlock Text="{Binding Time}" Style="{StaticResource Secondary}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Line}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
   </Grid>

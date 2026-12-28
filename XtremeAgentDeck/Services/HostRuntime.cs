@@ -50,7 +50,8 @@ public sealed class HostRuntime
     /// <summary>The host: an engine over this desktop's agents, and the local link for its own companion.</summary>
     public static HostRuntime ForHost(ISessionSource agents, ISessionStarter starter, IAgentControl? control, bool isSample)
     {
-        var engine = new HostEngine(agents, starter, control);
+        IAuditLog audit = isSample ? new InMemoryAuditLog() : new JsonLinesAuditLog(AppData.PathOf("audit.jsonl"));
+        var engine = new HostEngine(agents, starter, control, audit);
         var runtime = new HostRuntime(new LocalHostLink(engine), engine, isSample);
         _ = Task.Run(() => engine.RunAsync(runtime.Stopping));
         return runtime;

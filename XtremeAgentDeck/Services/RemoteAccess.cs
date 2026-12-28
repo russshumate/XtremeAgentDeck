@@ -23,8 +23,13 @@ public sealed record RemoteView(
     string StatusText,
     string HostFingerprint,
     PairingView? Pairing,
-    ImmutableList<DeviceRow> Devices)
+    ImmutableList<DeviceRow> Devices,
+    ImmutableList<ActivityRow> Activity)
 {
+    public bool HasActivity => !Activity.IsEmpty;
+
+    public bool HasNoActivity => Activity.IsEmpty;
+
     public bool IsPairing => Pairing is not null;
 
     public bool IsNotPairing => Pairing is null;
@@ -36,6 +41,12 @@ public sealed record RemoteView(
 
 /// <summary>The pairing code on screen.</summary>
 public sealed record PairingView(string Link, string Code, string Addresses, string ExpiresText);
+
+/// <summary>One line of the audit log, as the Devices screen shows it.</summary>
+public sealed partial record ActivityRow(string Time, string Line, bool Succeeded)
+{
+    public static ActivityRow From(AuditEntry entry) => new(entry.TimeText, entry.Line, entry.Succeeded);
+}
 
 /// <summary>A paired device in the list.</summary>
 public sealed partial record DeviceRow(string Id, string Name, string Detail, string Fingerprint)
@@ -64,6 +75,7 @@ public sealed class RemoteAccess
     private HostServer? _server;
     private RemoteSettings _current = new();
     private string _error = "";
+    private ImmutableList<ActivityRow> _activity = [];
 
     public RemoteAccess(HostRuntime runtime, ISettingsStore settings, ISecretStore secrets, TimeProvider time)
     {
@@ -72,6 +84,9 @@ public sealed class RemoteAccess
         _secrets = secrets;
         _time = time;
     }
+
+    /// <summary>How many lines of the audit log the Devices screen shows.</summary>
+    public const int ActivityShown = 40;
 
     /// <summary>True on the host; a companion has no door of its own.</summary>
     public bool IsAvailable => _runtime.IsHost;
@@ -104,6 +119,13 @@ public sealed class RemoteAccess
             devices.Changed += (_, _) => Notify();
             pairing.Changed += (_, _) => Notify();
             _server.ConnectionsChanged += (_, _) => Notify();
+            var audit = _runtime.Engine!.Audit;
+            _activity = [.. (await audit.RecentAsync(ActivityShown, ct)).Select(ActivityRow.From)];
+            audit.Appended += (_, entry) =>
+            {
+                _activity = [.. _activity.Insert(0, ActivityRow.From(entry)).Take(ActivityShown)];
+                Notify();
+            };
             _current = await _settings.LoadAsync(RemoteSettings.Section, new RemoteSettings(), ct);
             ApplyLocked();
         }
@@ -236,7 +258,7 @@ public sealed class RemoteAccess
     {
         if (_server is null)
         {
-            return new RemoteView(IsAvailable, false, false, IsAvailable ? "Starting…" : "Only the host has devices.", "", null, []);
+            return new RemoteView(IsAvailable, false, false, IsAvailable ? "Starting…" : "Only the host has devices.", "", null, [], []);
         }
 
         var connected = _server.ConnectedDeviceIds.ToHashSet();
@@ -258,7 +280,7 @@ public sealed class RemoteAccess
                 $"Works for one device, for {Math.Max(0, (int)left.TotalMinutes)}:{Math.Max(0, left.Seconds):00} more");
         }
 
-        return new RemoteView(true, _current.Enabled, _current.LocalNetwork, status, DeviceKeys.FingerprintOf(_server.PublicKey), pairing, devices);
+        return new RemoteView(true, _current.Enabled, _current.LocalNetwork, status, DeviceKeys.FingerprintOf(_server.PublicKey), pairing, devices, _activity);
     }
 
     private void ApplyLocked()

@@ -91,7 +91,13 @@ public sealed class HostServer : IAsyncDisposable
     /// </summary>
     public async Task<bool> RevokeAsync(string deviceId, CancellationToken ct)
     {
+        var device = Devices.FindById(deviceId);
         var removed = await Devices.RemoveAsync(deviceId, ct);
+        if (device is not null)
+        {
+            await _engine.LogAsync(device.Ref, "Removed from the host");
+        }
+
         foreach (var connection in _connections.Values.Where(c => c.Device?.Id == deviceId).ToList())
         {
             try
@@ -168,6 +174,7 @@ public sealed class HostServer : IAsyncDisposable
                 }
 
                 device = await Devices.AddAsync(channel.PeerPublicKey, intro.Name, intro.Platform, connection.Token);
+                await _engine.LogAsync(device.Ref, "Paired", detail: $"{device.Platform}, key {device.Fingerprint}");
             }
             else
             {
