@@ -211,6 +211,12 @@
                        Text="{Binding JiraProjects, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                        AutomationProperties.Name="Jira projects to watch"
                        AutomationProperties.AutomationId="JiraProjectsBox" />
+              <TextBox Header="Project for reports"
+                       PlaceholderText="Where Report an issue files tickets, such as DECK. Blank for the first project watched."
+                       Visibility="{Binding Jira.IsConnected, Converter={StaticResource BoolToVisibility}}"
+                       Text="{Binding JiraReportProject, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Jira project for reports"
+                       AutomationProperties.AutomationId="JiraReportProjectBox" />
 
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Command="{Binding ConnectJira}"
@@ -245,9 +251,154 @@
             </StackPanel>
           </Border>
 
-          <TextBlock Text="GitHub, Outlook and teammates' agents get a row here as their feeds arrive."
-                     Style="{StaticResource CaptionTextBlockStyle}"
-                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+          <Border Style="{StaticResource SectionCard}" AutomationProperties.AutomationId="OutlookConnection">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <FontIcon Glyph="&#xE715;" FontSize="20" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1">
+                  <TextBlock Text="{Binding OutlookRow.Title}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                  <TextBlock Text="{Binding OutlookRow.Status}"
+                             Style="{StaticResource CaptionTextBlockStyle}"
+                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                             AutomationProperties.AutomationId="OutlookStatus" />
+                </StackPanel>
+              </Grid>
+              <TextBlock Text="Only mail that needs you comes into the feed: flagged for follow-up, unread and addressed to you, or matching a rule below. Sign in with Microsoft on its own page; the app never sees your password."
+                         Style="{StaticResource CaptionTextBlockStyle}"
+                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                         TextWrapping="WrapWholeWords" />
+              <StackPanel Spacing="8" Visibility="{Binding OutlookRow.IsDisconnected, Converter={StaticResource BoolToVisibility}}">
+                <TextBox Header="Application (client) ID"
+                         PlaceholderText="From an app registration in Microsoft Entra, with public client flows allowed"
+                         Text="{Binding OutlookClientId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Outlook application ID"
+                         AutomationProperties.AutomationId="OutlookClientIdBox" />
+                <TextBox Header="Directory"
+                         PlaceholderText="common, organizations, consumers, or your tenant ID"
+                         Text="{Binding OutlookTenant, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Outlook directory"
+                         AutomationProperties.AutomationId="OutlookTenantBox" />
+              </StackPanel>
+              <TextBox Header="Senders whose mail needs you"
+                       PlaceholderText="Addresses or domains, such as boss@example.com, @client.example"
+                       Text="{Binding OutlookSenders, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Outlook senders"
+                       AutomationProperties.AutomationId="OutlookSendersBox" />
+              <TextBox Header="Words in a subject that need you"
+                       PlaceholderText="Such as urgent, invoice"
+                       Text="{Binding OutlookKeywords, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Outlook keywords"
+                       AutomationProperties.AutomationId="OutlookKeywordsBox" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding SignInOutlook}"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Visibility="{Binding OutlookRow.IsDisconnected, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.Name="Sign in with Microsoft"
+                        AutomationProperties.AutomationId="SignInOutlookButton"
+                        Content="Sign in with Microsoft" />
+                <Button Command="{Binding SaveOutlookRules}"
+                        AutomationProperties.Name="Save the Outlook rules"
+                        AutomationProperties.AutomationId="SaveOutlookRulesButton"
+                        Content="Save rules" />
+                <Button Command="{Binding DisconnectOutlook}"
+                        Visibility="{Binding OutlookRow.IsConnected, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.Name="Sign out of Outlook"
+                        AutomationProperties.AutomationId="DisconnectOutlookButton"
+                        Content="Sign out" />
+              </StackPanel>
+              <TextBlock Text="{Binding OutlookMessage}"
+                         Style="{StaticResource BodyTextBlockStyle}"
+                         TextWrapping="Wrap"
+                         IsTextSelectionEnabled="True"
+                         AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="OutlookMessage" />
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource SectionCard}" AutomationProperties.AutomationId="TeamConnection">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <FontIcon Glyph="&#xE716;" FontSize="20" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="Teammates' agents" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+              </Grid>
+              <TextBlock Text="Hand-offs, questions and bug reports from teammates' agents, in a folder you share with them (synced, or in a repository): one file per conversation. Whoever wrote last waits on the other."
+                         Style="{StaticResource CaptionTextBlockStyle}"
+                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                         TextWrapping="WrapWholeWords" />
+              <TextBox Header="Shared folder"
+                       PlaceholderText="A folder you and your teammates share"
+                       Text="{Binding TeamFolder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Shared folder for teammates' messages"
+                       AutomationProperties.AutomationId="TeamFolderBox" />
+              <TextBox Header="Your name there"
+                       PlaceholderText="As teammates' agents address you"
+                       Text="{Binding TeamMe, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Your name for teammates' messages"
+                       AutomationProperties.AutomationId="TeamMeBox" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding SaveTeam}" Style="{StaticResource AccentButtonStyle}" Content="Save"
+                        AutomationProperties.Name="Save the teammates' messages folder"
+                        AutomationProperties.AutomationId="SaveTeamButton" />
+              </StackPanel>
+              <TextBlock Text="{Binding TeamMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="TeamMessage" />
+            </StackPanel>
+          </Border>
+
+          <Border Style="{StaticResource SectionCard}" AutomationProperties.AutomationId="GitHubConnection">
+            <StackPanel Spacing="14">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <FontIcon Glyph="&#xE943;" FontSize="20" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1">
+                  <TextBlock Text="{Binding GitHubRow.Title}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                  <TextBlock Text="{Binding GitHubRow.Status}"
+                             Style="{StaticResource CaptionTextBlockStyle}"
+                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                             AutomationProperties.AutomationId="GitHubStatus" />
+                </StackPanel>
+              </Grid>
+              <StackPanel Spacing="4" Visibility="{Binding GitHubRow.IsDisconnected, Converter={StaticResource BoolToVisibility}}">
+                <PasswordBox Header="Token"
+                             PlaceholderText="Paste a token"
+                             Password="{Binding GitHubToken, Mode=TwoWay}"
+                             AutomationProperties.Name="GitHub token"
+                             AutomationProperties.AutomationId="GitHubTokenBox" />
+                <TextBlock Text="Create a fine-grained token at github.com, under Settings, then Developer settings, for the repositories below, with Issues and Pull requests: read (and write, to comment, assign, label and close from here). It stays on this desktop."
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="WrapWholeWords" />
+              </StackPanel>
+              <TextBox Header="Repositories to watch"
+                       PlaceholderText="owner/name, such as octo-org/storefront. Blank for every repository you're in."
+                       Text="{Binding GitHubRepositories, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="GitHub repositories to watch"
+                       AutomationProperties.AutomationId="GitHubRepositoriesBox" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding ConnectGitHub}"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Visibility="{Binding GitHubRow.IsDisconnected, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.Name="Connect GitHub"
+                        AutomationProperties.AutomationId="ConnectGitHubButton"
+                        Content="Connect" />
+                <Button Command="{Binding SaveGitHubRepositories}"
+                        Visibility="{Binding GitHubRow.IsConnected, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.Name="Save the GitHub repositories"
+                        AutomationProperties.AutomationId="SaveGitHubRepositoriesButton"
+                        Content="Save repositories" />
+                <Button Command="{Binding DisconnectGitHub}"
+                        Visibility="{Binding GitHubRow.IsConnected, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.Name="Disconnect GitHub"
+                        AutomationProperties.AutomationId="DisconnectGitHubButton"
+                        Content="Disconnect" />
+              </StackPanel>
+              <TextBlock Text="{Binding GitHubMessage}"
+                         Style="{StaticResource BodyTextBlockStyle}"
+                         TextWrapping="Wrap"
+                         IsTextSelectionEnabled="True"
+                         AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="GitHubMessage" />
+            </StackPanel>
+          </Border>
         </StackPanel>
 
         <!-- Board: how the board looks and what it shows. -->

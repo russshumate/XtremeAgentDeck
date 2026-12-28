@@ -1,0 +1,102 @@
+{
+ "value": [
+  {
+   "id": "AAMk1",
+   "subject": "Can you review the contract?",
+   "from": {
+    "emailAddress": {
+     "name": "Kim Tan",
+     "address": "kim@client.example"
+    }
+   },
+   "toRecipients": [
+    {
+     "emailAddress": {
+      "name": "Ana Ruiz",
+      "address": "ana@example.com"
+     }
+    }
+   ],
+   "receivedDateTime": "2026-05-01T09:30:00Z",
+   "isRead": false,
+   "flag": {
+    "flagStatus": "notFlagged"
+   },
+   "webLink": "https://outlook.office365.com/owa/?ItemID=AAMk1&exvsurl=1&viewmodel=ReadMessageItem",
+   "bodyPreview": "Please look at section 4 before Friday."
+  },
+  {
+   "id": "AAMk2",
+   "subject": "Lunch menu",
+   "from": {
+    "emailAddress": {
+     "name": "Office",
+     "address": "office@example.com"
+    }
+   },
+   "toRecipients": [
+    {
+     "emailAddress": {
+      "name": "Everyone",
+      "address": "all@example.com"
+     }
+    }
+   ],
+   "receivedDateTime": "2026-05-01T08:00:00Z",
+   "isRead": false,
+   "flag": {
+    "flagStatus": "notFlagged"
+   },
+   "webLink": "https://outlook.office365.com/owa/?ItemID=AAMk2",
+   "bodyPreview": "Soup and salad."
+  },
+  {
+   "id": "AAMk3",
+   "subject": "URGENT: build is red",
+   "from": {
+    "emailAddress": {
+     "name": "CI",
+     "address": "ci@example.com"
+    }
+   },
+   "toRecipients": [
+    {
+     "emailAddress": {
+      "address": "team@example.com"
+     }
+    }
+   ],
+   "receivedDateTime": "2026-05-01T07:00:00Z",
+   "isRead": true,
+   "flag": {
+    "flagStatus": "notFlagged"
+   },
+   "webLink": "https://outlook.office365.com/owa/?ItemID=AAMk3",
+   "bodyPreview": "main failed."
+  },
+  {
+   "id": "AAMk4",
+   "subject": "Already read, to you",
+   "from": {
+    "emailAddress": {
+     "name": "Sam",
+     "address": "sam@example.com"
+    }
+   },
+   "toRecipients": [
+    {
+     "emailAddress": {
+      "address": "ana@example.com"
+     }
+    }
+   ],
+   "receivedDateTime": "2026-05-01T06:00:00Z",
+   "isRead": true,
+   "flag": {
+    "flagStatus": "notFlagged"
+   },
+   "webLink": "",
+   "bodyPreview": ""
+  }
+ ]
+}

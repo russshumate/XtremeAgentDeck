@@ -1,0 +1,58 @@
+{
+ "total_count": 3,
+ "items": [
+  {
+   "html_url": "https://github.com/octo-org/storefront/issues/12",
+   "repository_url": "https://api.github.com/repos/octo-org/storefront",
+   "number": 12,
+   "title": "Show delivery dates",
+   "body": "Customers want dates.",
+   "state": "open",
+   "user": {
+    "login": "kim"
+   },
+   "assignees": [
+    {
+     "login": "ana"
+    }
+   ],
+   "labels": [
+    {
+     "name": "enhancement"
+    }
+   ],
+   "updated_at": "2026-05-01T09:30:00Z"
+  },
+  {
+   "html_url": "https://github.com/octo-org/storefront/pull/14",
+   "repository_url": "https://api.github.com/repos/octo-org/storefront",
+   "number": 14,
+   "title": "Faster search",
+   "body": "",
+   "state": "open",
+   "user": {
+    "login": "sam"
+   },
+   "assignees": [],
+   "labels": [],
+   "updated_at": "2026-05-01T08:00:00Z",
+   "pull_request": {
+    "url": "x"
+   }
+  },
+  {
+   "html_url": "https://github.com/octo-org/storefront/issues/9",
+   "repository_url": "https://api.github.com/repos/octo-org/storefront",
+   "number": 9,
+   "title": "Old bug",
+   "body": "Fixed.",
+   "state": "closed",
+   "user": {
+    "login": "lee"
+   },
+   "assignees": [],
+   "labels": [],
+   "updated_at": "2026-04-30T08:00:00Z"
+  }
+ ]
+}

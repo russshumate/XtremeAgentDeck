@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using XtremeAgentDeck.Core.Testing;
 
 namespace XtremeAgentDeck.Services;
@@ -58,6 +59,17 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => VisibleCards().Count == 12, "the whole board again");
         });
 
+        await Check("Cards show their tickets, and search finds them by key and status", async () =>
+        {
+            await WaitFor(() => Find("CardTicketLink").Count() == 10, "a ticket on each of the ten cards with one");
+            One<TextBox>("SearchBox").Text = "in review";
+            await WaitFor(() => VisibleCards().Count == 2, "the two cards whose tickets are in review");
+            One<TextBox>("SearchBox").Text = "DECK-29";
+            await WaitFor(() => VisibleCards().Count == 1, "the card for DECK-29");
+            One<TextBox>("SearchBox").Text = "";
+            await WaitFor(() => VisibleCards().Count == 12, "the whole board again");
+        });
+
         await Check("A card's details open beside the board, with a reply box", async () =>
         {
             InvokeCard("Keep tokens in the system's secure store");
@@ -67,10 +79,77 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
-        await Check("The feed shows the sample items", () =>
+        await Check("A card opens in Claude Desktop, and one it can't take is offered a terminal", async () =>
         {
-            Same(One<ItemsControl>("FeedItems").Items.Count, 4, "feed items");
-            return Task.CompletedTask;
+            Press(Find("CardOpenButton").OfType<Button>().First(b => ((CardView)b.DataContext).Title == "Arrow keys move between cards"));
+            await WaitFor(() => Text("StopAllMessage").StartsWith("Opened", StringComparison.Ordinal), "the session to open");
+            Press(Find("CardOpenButton").OfType<Button>().First(b => ((CardView)b.DataContext).Title == "Publish the roadmap page"));
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("ResumeInTerminalButton"), "its details, offering a terminal");
+            Invoke("ResumeInTerminalButton");
+            await WaitFor(() => !IsShown("ResumeInTerminalButton"), "the terminal to be used");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
+        await Check("The Feed column lists open tickets with no session, mail that needs you and teammates' messages, with filters", async () =>
+        {
+            // Two of the seven sample tickets have sessions on the board (DECK-23 by its branch, DECK-26 by its link);
+            // the two sample emails need you; two of the three teammates' conversations are your turn; one of the two
+            // GitHub issues is assigned to you.
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 12, "five tickets, two emails, three conversations and two issues");
+            Same(Text("FeedCount"), "12", "in the Feed's count");
+            var items = One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().ToList();
+            Same(items.Any(i => i.Key is "DECK-23" or "DECK-26"), false, "tickets with a session in the Feed");
+            Same(items.Count(i => i.Source == "Outlook"), 2, "emails in the Feed");
+            Same(items.Count(i => i.Source == "Team" && i.Status == "Your turn"), 2, "conversations waiting on you");
+            Invoke("FeedFilterMine");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 7, "what is yours: two tickets, two emails, two conversations, one issue");
+            Invoke("FeedFilterChanged");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 10, "the ten that changed this week");
+            Invoke("FeedFilterAll");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 12, "everything waiting again");
+        });
+
+        await Check("The search box, a source and Unread only narrow the Feed", async () =>
+        {
+            One<TextBox>("SearchBox").Text = "relay";
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().All(i => FeedSearch.Matches(i, "relay"))
+                && One<ItemsControl>("FeedItems").Items.Count == 1, "the one feed item about the relay");
+            One<TextBox>("SearchBox").Text = "";
+            Press(Find("FeedSourceButton").OfType<Button>().First(b => b.DataContext is FeedSourceChoice { Name: "Outlook" }));
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 2, "the two emails");
+            Press(Find("FeedSourceButton").OfType<Button>().First(b => b.DataContext is FeedSourceChoice { Name: FeedSourceChoice.AllName }));
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 12, "every source again");
+            One<CheckBox>("FeedUnreadOnly").IsChecked = true;
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count is > 0 and < 12
+                && One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().All(i => i.IsUnread), "only the unread items");
+            One<CheckBox>("FeedUnreadOnly").IsChecked = false;
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 12, "everything again");
+        });
+
+        await Check("A feed item can be acted on where it appears: moved in its source, and dismissed here", async () =>
+        {
+            Press(Find("FeedActButton").OfType<Button>().First(b => b.DataContext is FeedItem { Key: "DECK-44" }));
+            await WaitFor(() => IsShown("ActPanel") && Find("ActStatusButton").Any(), "the actions for DECK-44");
+            Press(Find("ActStatusButton").OfType<Button>().First(b => b.DataContext is "In Progress"));
+            await WaitFor(() => Text("ActMessage").StartsWith("Moved DECK-44 to In Progress", StringComparison.Ordinal), "the ticket to move");
+            Invoke("DismissButton");
+            await WaitFor(() => !IsShown("ActPanel"), "the panel to close");
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 11, "the dismissed ticket out of the Feed");
+        });
+
+        await Check("A card on the Shelf stays off the board, says when it needs you, and comes back with one click", async () =>
+        {
+            Press(Find("CardShelveButton").OfType<Button>().First(b => b.DataContext is CardView { Title: "Publish the relay image" }));
+            await WaitFor(() => VisibleCards().Count == 11, "the card off the board");
+            Expect(Text("ShelfText"), "Shelf (1 · 1 needs you)");
+            Expect(Text("BoardSummary"), "3 needs you");
+            Invoke("ShelfButton");
+            await WaitFor(() => IsShown("ShelfPanel") && IsShown("ShelfNeedsYou"), "the Shelf, showing it needs you");
+            Invoke("ShelfPutBackButton");
+            await WaitFor(() => IsShown("ShelfEmpty"), "the Shelf to empty");
+            Invoke("CloseShelfButton");
+            await WaitFor(() => VisibleCards().Count == 12, "the card back on the board");
         });
 
         await Check("The approvals inbox lists the waiting steps, most urgent first", async () =>
@@ -91,6 +170,17 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("SettingsBackButton").Any(), "Settings");
             // The back command arrives with the page's DataContext, a moment after the button appears.
             await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings to be ready");
+            await WaitFor(() => IsShown("OutlookConnection") && IsShown("SignInOutlookButton"), "the Outlook connection, ready to sign in");
+            Expect(Text("OutlookStatus"), "Not connected");
+            Same(IsShown("TeamFolderBox") && IsShown("SaveTeamButton"), true, "the teammates' messages folder in Settings");
+            Expect(Text("GitHubStatus"), "Not connected");
+            // Devices: a code for one of your own devices, or a read-only one for a teammate.
+            Invoke("OpenDevicesButton");
+            await WaitFor(() => IsShown("StartViewerPairingButton") && One<Button>("StartViewerPairingButton").Command is { } c && c.CanExecute(null), "Devices, ready");
+            Expect(Text("SharedScopeText"), "Shares every session");
+            await WaitFor(() => One<Button>("DevicesBackButton").Command is { } back && back.CanExecute(null), "Devices to be ready to go back");
+            Invoke("DevicesBackButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings again");
             Invoke("SettingsBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
@@ -103,6 +193,21 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => root.ActualTheme != before, "the theme to switch");
             Invoke("ThemeToggleButton");
             await WaitFor(() => root.ActualTheme == before, "the theme to switch back");
+        });
+
+        await Check("Report an issue files a ticket that shows in the Feed", async () =>
+        {
+            Invoke("ReportButton");
+            await WaitFor(() => IsShown("ReportPanel"), "the report form");
+            Expect(Text("ReportIncluded"), "Also sent: version", "log lines, masked");
+            One<TextBox>("ReportSummaryBox").Text = "The feed flickers when it refreshes";
+            One<TextBox>("ReportTextBox").Text = "It happens every minute.";
+            Invoke("FileReportButton");
+            await WaitFor(() => Text("ReportMessage").StartsWith("Filed DECK-50", StringComparison.Ordinal), "the ticket to be filed");
+            Invoke("CloseReportButton");
+            await WaitFor(() => !IsShown("ReportPanel"), "the report form to close");
+            // The Feed steps aside while the side panel is open; with it closed, the new ticket is there to start.
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().Any(i => i.Key == "DECK-50"), "the new ticket in the Feed");
         });
 
         await Check("A narrow window stacks the board", async () =>
@@ -153,27 +258,32 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
     private string Text(string automationId) => One<TextBlock>(automationId).Text ?? "";
 
-    private void Invoke(string automationId) => Press(One<Button>(automationId));
+    private void Invoke(string automationId) => Press(One<ButtonBase>(automationId));
 
     private void InvokeCard(string title) =>
         Press(VisibleCards().FirstOrDefault(b => AutomationProperties.GetName(b) == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
 
-    private static void Press(Button button)
+    private static void Press(ButtonBase button)
     {
+        if (button is RadioButton radio)
+        {
+            radio.IsChecked = true;
+        }
+
         if (button.Command is { } command)
         {
             command.Execute(button.CommandParameter);
         }
-        else
+        else if (button is Button plain)
         {
-            new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button).Invoke();
+            new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(plain).Invoke();
         }
     }
 
-    // A card is one button; the Archive button on a Ready to archive card shares its data, so it is left out.
+    // A card is one button; the Open and Archive buttons laid over it share its data, so they are left out.
     private List<Button> VisibleCards() =>
         [.. All(window.Content!).OfType<Button>().Where(b => b.DataContext is CardView && IsVisible(b) && b.ActualHeight > 0
-            && AutomationProperties.GetAutomationId(b) != "CardArchiveButton")];
+            && AutomationProperties.GetAutomationId(b) is not ("CardArchiveButton" or "CardOpenButton" or "CardShelveButton"))];
 
     private static IEnumerable<DependencyObject> All(DependencyObject root)
     {

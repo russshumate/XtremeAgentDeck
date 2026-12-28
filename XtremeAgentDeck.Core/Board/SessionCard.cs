@@ -40,6 +40,30 @@ public sealed record SessionCard(
     /// <summary>A short name for the source, such as its ticket key.</summary>
     public string SourceText => WorkLink.NameOf(SourceLink);
 
+    /// <summary>The tickets the session works on, with where each stands; filled in on the board from the feed.</summary>
+    public TicketList Tickets { get; init; } = TicketList.Empty;
+
+    /// <summary>True when the card shows its tickets.</summary>
+    public bool HasTickets => !Tickets.IsEmpty;
+
+    /// <summary>True when the card links to its source but that isn't a ticket it can show (an email, a page).</summary>
+    public bool ShowsSourceOnly => HasSource && !HasTickets;
+
+    /// <summary>Where the session was started, as the agent tool records it, such as "claude-desktop" or "cli".</summary>
+    public string Origin { get; init; } = "";
+
+    /// <summary>The version of the agent tool that wrote the session, when it says ("2.1.358").</summary>
+    public string ToolVersion { get; init; } = "";
+
+    /// <summary>Why the session's files couldn't be read, when they couldn't; blank when they could.</summary>
+    public string ReadProblem { get; init; } = "";
+
+    /// <summary>True when the card shows that its session couldn't be read.</summary>
+    public bool HasReadProblem => ReadProblem.Length > 0;
+
+    /// <summary>The line the card shows when its session couldn't be read.</summary>
+    public string ReadProblemText => HasReadProblem ? $"Couldn't read this session: {ReadProblem}." : "";
+
     /// <summary>When you last sent the session a prompt, when known; new work after a pause ends the pause.</summary>
     public DateTimeOffset? LastPromptAt { get; init; }
 

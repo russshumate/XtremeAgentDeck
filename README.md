@@ -75,6 +75,8 @@ The board at the top, the search and the feed shots show the app at work on its 
 
    ![A paused card with its note, and Resume in its details](docs/images/paused-card.png)
 
+   Sessions meant to run for weeks (one that watches something, say) go on the **Shelf** instead: off the board, still running, and staying there whatever they do, unlike an archived card, which comes back when its session does something new. The Shelf button counts them and says how many need you, and one click puts a session back. The Shelf is remembered after a restart, on the device that keeps it.
+
 5. Archived cards leave the board, and the archive button shows them again, dimmed, so you can put one back.
 
    ![The board showing an archived card, dimmed](docs/images/how-5-archived-shown.png)
@@ -99,7 +101,11 @@ The board at the top, the search and the feed shots show the app at work on its 
 
     ![Settings with the empty Jira connection form](docs/images/settings-connections.png)
 
-Search narrows the board to the sessions that match, in every column at once.
+Every card says which tickets its session works on, however it was started: the key from its Source link, from its branch name (`agent/shop-41-…`) or from its title, with the ticket's status and epic and a link to it. A key found only in a branch or title shows once the feed's sources know the ticket, so a branch like `fix-3-typos` shows nothing. Search finds a card by its ticket's key, status or epic.
+
+**Open** (on a card, or in its details with Ctrl+O) brings the session up in Claude Desktop, ready to type, whether it is running or ended, with `claude --desktop --resume` from the session's folder (Claude Code 2.1.285 or later, and a Claude subscription). A session still running in a terminal stays there. When Claude Desktop can't take a session, its details say why and offer **Resume in a terminal** instead.
+
+Search narrows the board to the sessions that match, in every column at once, and the Feed to the items that match, with the same rule. Under the Feed's filters, a button per source shows only that source's items, and **Unread only** shows what changed since you last looked at it (acting on an item or starting work on it marks it seen; **Mark all read** clears them all). What you have seen is kept on this device.
 
 The board works from the keyboard: Tab to a card, the arrow keys move between cards and columns (and on into the next project), Enter opens a card, Escape closes it, Ctrl+F or / jumps to the search box, and Ctrl+N starts a new session.
 
@@ -173,7 +179,9 @@ The solution:
 | `XtremeAgentDeck.Tests` | Unit tests for `XtremeAgentDeck.Core` |
 | `XtremeAgentDeck.Relay` | The optional [relay](docs/relay.md) that passes encrypted messages between a host and companions on other networks |
 
-On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead.
+On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead, or `--claude-home <folder>` to read another Claude Code data folder.
+
+The board reads files Claude Code writes for itself, which are not a published format and can change with any update. The reader is checked against recorded files from several Claude Code versions (`XtremeAgentDeck.Tests/Recorded/claude-code`), skips record types it doesn't know, and falls back to what it can still read. A session whose file can't be read at all still gets a card, saying **Couldn't read this session** and why. When a Claude Code newer than the checked versions shows up, the header says so.
 
 To focus the board on one part of your work, describe it in `scopes.json` in the app's data folder (`%LOCALAPPDATA%\XtremeAgentDeck` on Windows, `~/.local/share/XtremeAgentDeck` on Linux, `~/Library/Application Support/XtremeAgentDeck` on macOS), or point `--scopes <file>` or `XTREMEAGENTDECK_SCOPES` at another file. A session belongs to a scope when it works in one of the scope's repositories (worktrees included), or when its title, first prompt or branch mentions one of its ticket keys. A picker in the header switches between the scopes and all sessions, and the board remembers the choice.
 
@@ -188,15 +196,23 @@ To focus the board on one part of your work, describe it in `scopes.json` in the
 
 ### The feed
 
-The feed sits beside the board on wide screens (the **Feed** button hides it) and is a tab of its own on phones. It lists everything that feeds your work in the board's scope, newest first: each item shows its source, why it is there (assigned to you, or changed), who and when, its status, and a link back. With Jira connected it shows the open tickets assigned to you and the tickets you watch that changed in the last week, read about once a minute; in a scope with ticket keys, only those projects. The footer says how each source is doing.
+The **Feed** is the board's first column on wide screens (the **Feed** button hides it) and a tab of its own on phones. It holds the open work waiting to be started in the board's scope, from every source, newest first: each item shows its source, why it is there (assigned to you, changed, or open), who and when, its status, and a link back. With Jira connected it shows every open ticket in the scope's projects (or the connection's), whoever has it, with no cap, and the tickets you watch that changed in the last week, read about once a minute; with no project to go by, only the open tickets assigned to you. **Mine** and **Changed** narrow the column to what is assigned to you or changed this week. Once a ticket has a session on the board it leaves the Feed, and the session's card takes its place (archiving the session gives it back). The footer says how each source is doing.
+
+**Act** (the … button on an item) acts on it where it appears, and every action goes back to its source: comment on a ticket or issue, reply to a teammate (it becomes their turn), assign it to you, move a ticket to another status, label or close an issue, close a conversation. **Dismiss** takes an item out of the feed until it changes, and **Snooze** until later; those stay on this device. Outlook mail can be dismissed and snoozed; replying to mail is left to Outlook.
 
 **Start work** on an item opens New session already filled in: the item's text as the task, a branch named after its key (`agent/shop-41-show-delivery-dates`), and the scope's repository. The task ends with a `Source:` link, so the session's card links back to the ticket.
 
 Starting a ticket twice doesn't make a second copy of the work. When the ticket already has a session, the form shows it with **Go to it**. When a branch for the ticket already exists (yours, or one a teammate pushed to origin), the form offers **Start on that branch**, in its worktree if it has one; a second branch is made only when you ask for one. Once the agent starts, the ticket moves to In Progress in Jira, and the form says if that didn't work.
 
+**GitHub** brings in, for the repositories you choose, the open issues assigned to you, the ones that mention you, pull requests you are asked to review, and issues you are part of that changed this week. Connect it with a fine-grained token (kept in the secure store, never sent to companions). Start work on an issue names the branch after it (`agent/storefront-12-…`) and links back, and an issue's repository ties it to the scope whose repository has that name.
+
+**Teammates' agents** leave hand-offs, questions and bug reports in a folder you share with them (synced, or in a repository), one JSON file per conversation: `subject`, `kind` (`handoff`, `question`, `bug-report`, `fyi`), `from`, `to`, `closed`, and `messages` (each `from`, `at`, `text`). The feed shows the open ones you are in, tagged with who sent them and whose turn it is: whoever wrote last waits on the other. A session started from a conversation links back to it, and when a teammate replies, its card comes back to **Needs you**. Set the folder and your name in Settings > Connections.
+
+**Report an issue** (the bug button in the header) files a problem with the app as a ticket in the app's own project: your words, the app's version, the screen and its last log lines, all masked like anything that leaves the desktop. The ticket shows in the Feed, so an agent can pick it up. Choose the project in Settings > Connections > Jira (**Project for reports**); blank uses the first project watched.
+
 ### Settings and connections
 
-**Settings** (the gear in the header) holds every setting, in sections. **Connections** lists the services the app reads from, starting with Jira (the one thing it writes there: a ticket you start work on moves to In Progress): enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.
+**Settings** (the gear in the header) holds every setting, in sections. **Connections** lists the services the app reads from, starting with Jira (the one thing it writes there: a ticket you start work on moves to In Progress): enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Outlook** brings in only mail that needs you: flagged for follow-up, unread and addressed to you (not just copied), or matching your rules (senders or domains, and words in a subject). You sign in with Microsoft on Microsoft's own page with a code the app shows (the device code flow), so the app never sees your password; the sign-in it keeps goes to the secure store. It needs the application (client) ID of an app registration in Microsoft Entra with public client flows allowed and the delegated `Mail.Read` and `User.Read` permissions. In a scope, mail shows when its subject names the scope or one of its ticket keys. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.
 
 ### Companions: the board from another device
 
@@ -209,6 +225,8 @@ The app on your desktop is the **host**. To see its board on a laptop, a phone o
 From then on the companion connects on its own and shows the host's board. Everything between them is end-to-end encrypted, secrets in session text are hidden before they leave the desktop (`[hidden: API key]`), and every remote action is logged on the desktop. **Remove** a device in Settings > Devices to cut it off at once.
 
 From a companion (or the desktop) you can **reply** to a session, **steer** or **stop** one, start a new one, approve or deny steps in the **Inbox**, and stop every agent at once with **Stop all**. To reach Claude Code sessions, install the deck's hooks once (Settings > Answering from companions); turn on **Away** before you leave, and a session that stops waits for your answer from wherever you are. Notifications tell you when a session needs you, a step waits for your yes, or work finished, with quiet hours in Settings. A session paused from any device is paused on every device: the desktop keeps the list.
+
+**A teammate's read-only view.** Settings > Devices > **Show a code for a teammate (read-only)** pairs another person's companion so it can watch: it sees the board and session details live, only for the scope the board shows when you make the code, and can never answer, approve, steer, start or stop anything. The host enforces that, whatever the companion sends. Decisions waiting and notifications are not sent to it, every look it takes is in the activity log, secrets are masked as for any device, and **Remove** cuts it off at once.
 
 To try it on one machine, run a second copy as a companion with its own data folder:
 

@@ -25,12 +25,15 @@ public sealed record CardData(
     bool IsArchived = false,
     int ProcessId = 0,
     DateTimeOffset? LastPromptAt = null,
+    string ToolVersion = "",
+    string ReadProblem = "",
+    string Origin = "",
     DateTimeOffset? PausedAt = null,
     string PauseNote = "")
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
-        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.PausedAt, card.PauseNote);
+        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -40,6 +43,9 @@ public sealed record CardData(
         IsArchived = IsArchived,
         ProcessId = ProcessId,
         LastPromptAt = LastPromptAt,
+        ToolVersion = ToolVersion ?? "",
+        ReadProblem = ReadProblem ?? "",
+        Origin = Origin ?? "",
         PausedAt = PausedAt,
         PauseNote = PauseNote,
     };
@@ -103,7 +109,14 @@ public sealed record HostStatus(bool Away, bool CanAnswer) : HostMessage;
 /// <summary>The host's answer to <see cref="Introduce"/>: the connection is open.</summary>
 /// <param name="HostName">The host's name, to show on the companion.</param>
 /// <param name="DeviceId">The id the host knows this device by.</param>
-public sealed record Welcome(string HostName, string DeviceId) : HostMessage;
+public sealed record Welcome(string HostName, string DeviceId) : HostMessage
+{
+    /// <summary>True when the device may only look: its owner shared a read-only view.</summary>
+    public bool ReadOnly { get; init; }
+
+    /// <summary>The scope its owner shared with it; blank for every session.</summary>
+    public string SharedScope { get; init; } = "";
+}
 
 /// <summary>Something the companion should show once: the device was revoked, the host is stopping.</summary>
 public sealed record HostNotice(string Kind, string Text) : HostMessage

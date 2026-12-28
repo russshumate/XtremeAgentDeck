@@ -356,14 +356,31 @@ public sealed class ClaudeCodeLauncher(string command = "claude") : IAgentLaunch
         }
     }
 
-    /// <summary>How the agent is started on this system. The prompt is passed as one argument, never through a shell's parsing.</summary>
-    public ProcessStartInfo StartInfo(string folder, string prompt, string? resume = null)
+    /// <summary>Opens a session again in a terminal, ready to type, with no new prompt.</summary>
+    public string? Resume(string folder, string sessionId)
+    {
+        try
+        {
+            using var process = Process.Start(StartInfo(folder, null, sessionId));
+            return process is null ? "the terminal didn't start" : null;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return $"couldn't run {command} ({e.Message})";
+        }
+    }
+
+    /// <summary>
+    /// How the agent is started on this system. The prompt is passed as one argument, never through a shell's
+    /// parsing; with no prompt, the agent waits for you to type.
+    /// </summary>
+    public ProcessStartInfo StartInfo(string folder, string? prompt, string? resume = null)
     {
         var resumeArgs = resume is null ? [] : new[] { "--resume", resume };
         if (OperatingSystem.IsMacOS())
         {
             // Terminal runs a shell line, so quote every part of it.
-            var line = $"cd {ShellQuote(folder)} && {ShellQuote(command)} {string.Concat(resumeArgs.Select(a => ShellQuote(a) + " "))}{ShellQuote(prompt)}";
+            var line = $"cd {ShellQuote(folder)} && {ShellQuote(command)} {string.Concat(resumeArgs.Select(a => ShellQuote(a) + " "))}{(prompt is null ? "" : ShellQuote(prompt))}".TrimEnd();
             var script = $"tell application \"Terminal\" to do script \"{line.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
             var mac = new ProcessStartInfo("osascript") { UseShellExecute = false };
             mac.ArgumentList.Add("-e");
@@ -383,7 +400,11 @@ public sealed class ClaudeCodeLauncher(string command = "claude") : IAgentLaunch
                 linux.ArgumentList.Add(arg);
             }
 
-            linux.ArgumentList.Add(prompt);
+            if (prompt is not null)
+            {
+                linux.ArgumentList.Add(prompt);
+            }
+
             return linux;
         }
 
@@ -393,7 +414,8 @@ public sealed class ClaudeCodeLauncher(string command = "claude") : IAgentLaunch
         var program = FindOnPath(command) ?? command;
         var viaCmd = program.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) || program.EndsWith(".bat", StringComparison.OrdinalIgnoreCase);
         var before = string.Concat(resumeArgs.Select(a => WindowsQuote(a) + " "));
-        return new ProcessStartInfo(program, before + WindowsQuote(viaCmd ? ForCmd(prompt) : prompt))
+        var last = prompt is null ? "" : WindowsQuote(viaCmd ? ForCmd(prompt) : prompt);
+        return new ProcessStartInfo(program, (before + last).TrimEnd())
         {
             UseShellExecute = true,
             WorkingDirectory = folder,

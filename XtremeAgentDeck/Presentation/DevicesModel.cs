@@ -4,8 +4,21 @@ namespace XtremeAgentDeck.Presentation;
 /// The host's Devices screen: whether paired devices may connect and from where, the pairing code, and every paired
 /// device with when it was last seen.
 /// </summary>
-public partial record DevicesModel(RemoteAccess Remote, INavigator Navigator)
+public partial record DevicesModel(RemoteAccess Remote, INavigator Navigator, ScopeSelection Scopes)
 {
+    /// <summary>What a teammate's read-only view would share: the scope the board shows now.</summary>
+    public IFeed<string> SharedScopeText => Feed.AsyncEnumerable(Scopes.WatchAsync).Select(name =>
+        string.IsNullOrEmpty(name) || name == BoardScope.AllName
+            ? "Shares every session. To share only one project, pick its scope on the board first."
+            : $"Shares only {name}, the scope the board shows now.");
+
+    /// <summary>Shows a pairing code for a teammate: read-only, seeing only the scope the board shows now.</summary>
+    public async ValueTask StartViewerPairing(CancellationToken ct)
+    {
+        var settings = await Scopes.LoadAsync(ct);
+        await Remote.OpenPairingAsync(DeviceAccess.ReadOnly, settings.Current, ct);
+    }
+
     /// <summary>Everything on the screen, renewed on every change.</summary>
     public IFeed<RemoteView> View => Feed.AsyncEnumerable(Remote.WatchAsync);
 

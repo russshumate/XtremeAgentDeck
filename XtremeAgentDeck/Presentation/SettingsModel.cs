@@ -21,6 +21,8 @@ public sealed record ConnectionRow(bool IsConnected, string Title, string Status
 /// </summary>
 public partial record SettingsModel(
     ConnectionService Connections,
+    OutlookConnection Outlook,
+    GitHubConnection GitHub,
     ISettingsStore Settings,
     ScopeSelection Scopes,
     FeedHub Hub,
@@ -192,6 +194,9 @@ public partial record SettingsModel(
     /// <summary>The projects (spaces) to watch, as typed: "SHOP, BILL".</summary>
     public IState<string> JiraProjects => State<string>.Value(this, () => "");
 
+    /// <summary>The project that problems reported from the app are filed in, as typed; blank for the first watched.</summary>
+    public IState<string> JiraReportProject => State<string>.Value(this, () => "");
+
     /// <summary>How the last action on the Jira row went.</summary>
     public IState<string> JiraMessage => State<string>.Value(this, () => "");
 
@@ -225,8 +230,9 @@ public partial record SettingsModel(
     public async ValueTask SaveJiraProjects(CancellationToken ct)
     {
         await Connections.SaveJiraProjectsAsync(await JiraProjects, ct);
+        await Connections.SaveJiraReportProjectAsync(await JiraReportProject, ct);
         Hub.RefreshSoon();
-        await JiraMessage.UpdateAsync(_ => "Saved the projects to watch.", ct);
+        await JiraMessage.UpdateAsync(_ => "Saved the projects to watch, and the one for reports.", ct);
         await RefreshJira(ct);
     }
 
@@ -256,11 +262,167 @@ public partial record SettingsModel(
         await JiraSite.UpdateAsync(_ => connection.Site, ct);
         await JiraEmail.UpdateAsync(_ => connection.Email, ct);
         await JiraProjects.UpdateAsync(_ => string.Join(", ", connection.Projects), ct);
+        await JiraReportProject.UpdateAsync(_ => connection.ReportProject, ct);
         var synced = Hub.Snapshot().Sources.FirstOrDefault(s => s.Id == "jira")?.LastFetched;
         var status = $"Connected as {connection.AccountName}"
             + (synced is { } at ? $"  ·  last synced {at.ToLocalTime():HH:mm}" : "");
         var projects = connection.Projects.IsEmpty ? "Every project" : string.Join(", ", connection.Projects);
         return new ConnectionRow(true, "Jira", status, connection.Site, connection.Email, projects);
+    }
+
+    // ── GitHub ──────────────────────────────────────────────────────────────────
+
+    /// <summary>The GitHub row as it stands.</summary>
+    public IState<ConnectionRow> GitHubRow => State.Async(this, LoadGitHubRow);
+
+    /// <summary>
+    /// The token typed in the form. It only passes through here on its way to the secure store, is cleared once
+    /// connected, and is never shown again.
+    /// </summary>
+    public IState<string> GitHubToken => State<string>.Value(this, () => "");
+
+    /// <summary>The repositories to watch, as typed: "owner/name, owner/other".</summary>
+    public IState<string> GitHubRepositories => State<string>.Value(this, () => "");
+
+    public IState<string> GitHubMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Checks the token with GitHub, then keeps it in the secure store.</summary>
+    public async ValueTask ConnectGitHub(CancellationToken ct)
+    {
+        await GitHubMessage.UpdateAsync(_ => "Connecting…", ct);
+        var result = await GitHub.ConnectAsync(await GitHubToken, await GitHubRepositories, ct);
+        if (result.Succeeded)
+        {
+            await GitHubToken.UpdateAsync(_ => "", ct);
+        }
+
+        await GitHubMessage.UpdateAsync(_ => result.Message, ct);
+        await RefreshGitHub(ct);
+    }
+
+    /// <summary>Saves the repositories to watch.</summary>
+    public async ValueTask SaveGitHubRepositories(CancellationToken ct)
+    {
+        await GitHub.SaveRepositoriesAsync(await GitHubRepositories, ct);
+        await GitHubMessage.UpdateAsync(_ => "Saved the repositories to watch.", ct);
+        await RefreshGitHub(ct);
+    }
+
+    /// <summary>Forgets the account and removes the token from the secure store.</summary>
+    public async ValueTask DisconnectGitHub(CancellationToken ct)
+    {
+        await GitHub.DisconnectAsync(ct);
+        await GitHubMessage.UpdateAsync(_ => "Disconnected. The token was removed from the secure store.", ct);
+        await RefreshGitHub(ct);
+    }
+
+    private async ValueTask RefreshGitHub(CancellationToken ct)
+    {
+        var row = await LoadGitHubRow(ct);
+        await GitHubRow.UpdateAsync(_ => row, ct);
+    }
+
+    private async ValueTask<ConnectionRow> LoadGitHubRow(CancellationToken ct)
+    {
+        var saved = await GitHub.LoadAsync(ct);
+        await GitHubRepositories.UpdateAsync(_ => string.Join(", ", saved.Repositories), ct);
+        return saved.IsConnected
+            ? new ConnectionRow(true, "GitHub", $"Connected as {saved.Login}", "", "", string.Join(", ", saved.Repositories))
+            : new ConnectionRow(false, "GitHub", "Not connected", "", "", "");
+    }
+
+    // ── Teammates' agents ──────────────────────────────────────────────────────
+
+    /// <summary>The folder shared with teammates, where their agents leave messages.</summary>
+    public IState<string> TeamFolder => State.Async(this, async ct => (await Settings.LoadAsync(TeamSettings.Section, new TeamSettings(), ct)).Folder);
+
+    /// <summary>Your name there.</summary>
+    public IState<string> TeamMe => State.Async(this, async ct => (await Settings.LoadAsync(TeamSettings.Section, new TeamSettings(), ct)).Me);
+
+    public IState<string> TeamMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Saves the shared folder and your name, and reads it at once.</summary>
+    public async ValueTask SaveTeam(CancellationToken ct)
+    {
+        var folder = (await TeamFolder ?? "").Trim();
+        var me = (await TeamMe ?? "").Trim();
+        await Settings.SaveAsync(TeamSettings.Section, new TeamSettings(folder, me), ct);
+        Hub.RefreshSoon();
+        await TeamMessage.UpdateAsync(_ => folder.Length == 0 || me.Length == 0
+            ? "Saved. Enter both the folder and your name to see teammates' messages."
+            : Directory.Exists(folder) ? "Saved. Messages for you show in the feed." : $"Saved, but {folder} isn't there yet.", ct);
+    }
+
+    // ── Outlook ─────────────────────────────────────────────────────────────────
+
+    /// <summary>The Outlook row as it stands.</summary>
+    public IState<ConnectionRow> OutlookRow => State.Async(this, LoadOutlookRow);
+
+    /// <summary>The application (client) ID of the app registration to sign in with.</summary>
+    public IState<string> OutlookClientId => State<string>.Value(this, () => "");
+
+    /// <summary>The directory to sign in to; "common" for any account.</summary>
+    public IState<string> OutlookTenant => State<string>.Value(this, () => "common");
+
+    /// <summary>Senders whose mail needs you, as typed.</summary>
+    public IState<string> OutlookSenders => State<string>.Value(this, () => "");
+
+    /// <summary>Words in a subject that make mail need you, as typed.</summary>
+    public IState<string> OutlookKeywords => State<string>.Value(this, () => "");
+
+    /// <summary>How signing in goes: the code to type and where, then the result.</summary>
+    public IState<string> OutlookMessage => State<string>.Value(this, () => "");
+
+    /// <summary>
+    /// Signs in with Microsoft: shows a code to type on Microsoft's page, waits for you to finish there, then keeps
+    /// the sign-in in the secure store. The app never sees your password.
+    /// </summary>
+    public async ValueTask SignInOutlook(CancellationToken ct)
+    {
+        await OutlookMessage.UpdateAsync(_ => "Asking Microsoft for a code…", ct);
+        var (prompt, message) = await Outlook.StartSignInAsync(await OutlookClientId, await OutlookTenant, ct);
+        await OutlookMessage.UpdateAsync(_ => message, ct);
+        if (prompt is null)
+        {
+            return;
+        }
+
+        var result = await Outlook.FinishSignInAsync(prompt, ct);
+        await OutlookMessage.UpdateAsync(_ => result.Message, ct);
+        await RefreshOutlook(ct);
+    }
+
+    /// <summary>Saves which senders and words make mail need you.</summary>
+    public async ValueTask SaveOutlookRules(CancellationToken ct)
+    {
+        await Outlook.SaveRulesAsync(await OutlookSenders, await OutlookKeywords, ct);
+        await OutlookMessage.UpdateAsync(_ => "Saved the rules.", ct);
+    }
+
+    /// <summary>Signs out and removes the sign-in from the secure store.</summary>
+    public async ValueTask DisconnectOutlook(CancellationToken ct)
+    {
+        await Outlook.DisconnectAsync(ct);
+        await OutlookMessage.UpdateAsync(_ => "Signed out. The sign-in was removed from the secure store.", ct);
+        await RefreshOutlook(ct);
+    }
+
+    private async ValueTask RefreshOutlook(CancellationToken ct)
+    {
+        var row = await LoadOutlookRow(ct);
+        await OutlookRow.UpdateAsync(_ => row, ct);
+    }
+
+    private async ValueTask<ConnectionRow> LoadOutlookRow(CancellationToken ct)
+    {
+        var saved = await Outlook.LoadAsync(ct);
+        await OutlookClientId.UpdateAsync(_ => saved.ClientId, ct);
+        await OutlookTenant.UpdateAsync(_ => saved.Tenant, ct);
+        await OutlookSenders.UpdateAsync(_ => string.Join(", ", saved.Senders), ct);
+        await OutlookKeywords.UpdateAsync(_ => string.Join(", ", saved.Keywords), ct);
+        return saved.IsSignedIn
+            ? new ConnectionRow(true, "Outlook", $"Signed in as {saved.Account}", "", saved.Account, "")
+            : new ConnectionRow(false, "Outlook", "Not connected", "", "", "");
     }
 
     // ── Board ───────────────────────────────────────────────────────────────────

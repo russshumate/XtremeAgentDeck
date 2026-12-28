@@ -1,0 +1,28 @@
+{
+ "value": [
+  {
+   "id": "AAMk9",
+   "subject": "Invoice 42",
+   "from": {
+    "emailAddress": {
+     "name": "Billing",
+     "address": "billing@vendor.example"
+    }
+   },
+   "toRecipients": [
+    {
+     "emailAddress": {
+      "address": "ana@example.com"
+     }
+    }
+   ],
+   "receivedDateTime": "2026-04-28T10:00:00Z",
+   "isRead": true,
+   "flag": {
+    "flagStatus": "flagged"
+   },
+   "webLink": "https://outlook.office365.com/owa/?ItemID=AAMk9",
+   "bodyPreview": "Due in 30 days."
+  }
+ ]
+}

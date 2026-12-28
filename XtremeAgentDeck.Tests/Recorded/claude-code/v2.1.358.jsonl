@@ -1,0 +1,18 @@
+{"type":"bridge-session","bridgeSessionId":"b-1","lastSequenceNum":3,"sessionId":"v21-session"}
+{"type":"mode","mode":"default","sessionId":"v21-session"}
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-20T10:00:00.000Z","sessionId":"v21-session","content":"Show delivery dates"}
+{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"C:\\code\\shop","sessionId":"v21-session","version":"2.1.358","gitBranch":"agent/shop-41-delivery-dates","type":"user","message":{"role":"user","content":"Show delivery dates at checkout (SHOP-41)"},"uuid":"user-2026-12-20T10:00:01.000Z","timestamp":"2026-12-20T10:00:01.000Z","entrypoint":"claude-desktop","promptId":"p1","permissionMode":"default"}
+{"type":"attachment","attachment":{"type":"skill_listing"},"cwd":"C:\\code\\shop","sessionId":"v21-session","version":"2.1.358","timestamp":"2026-12-20T10:00:02.000Z","uuid":"a1"}
+{"type":"api-request","id":"r1","sessionId":"v21-session","timestamp":"2026-12-20T10:00:03.000Z","version":"2.1.358"}
+{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"C:\\code\\shop","sessionId":"v21-session","version":"2.1.358","gitBranch":"agent/shop-41-delivery-dates","type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"\u2026"},{"type":"text","text":"I'll read the checkout page first."}]},"uuid":"assistant-2026-12-20T10:00:05.000Z","timestamp":"2026-12-20T10:00:05.000Z","requestId":"req-1"}
+{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"C:\\code\\shop","sessionId":"v21-session","version":"2.1.358","gitBranch":"agent/shop-41-delivery-dates","type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu-1","name":"Read","input":{"file_path":"src/checkout.ts"}}]},"uuid":"assistant-2026-12-20T10:00:06.000Z","timestamp":"2026-12-20T10:00:06.000Z"}
+{"type":"call-started","toolUseId":"tu-1","name":"Read","sessionId":"v21-session","timestamp":"2026-12-20T10:00:06.500Z"}
+{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"C:\\code\\shop","sessionId":"v21-session","version":"2.1.358","gitBranch":"agent/shop-41-delivery-dates","type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-1","content":"\u2026"}]},"uuid":"user-2026-12-20T10:00:07.000Z","timestamp":"2026-12-20T10:00:07.000Z","toolUseResult":{"type":"text"}}
+{"type":"file-history-snapshot","messageId":"m1","snapshot":{},"isSnapshotUpdate":false}
+{"type":"system","subtype":"stop_hook_summary","content":"","cwd":"C:\\code\\shop","sessionId":"v21-session","version":"2.1.358","timestamp":"2026-12-20T10:01:00.000Z","uuid":"sy1","level":"info"}
+{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"C:\\code\\shop","sessionId":"v21-session","version":"2.1.358","gitBranch":"agent/shop-41-delivery-dates","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The dates show at checkout. Want me to open a pull request?"}]},"uuid":"assistant-2026-12-20T10:02:00.000Z","timestamp":"2026-12-20T10:02:00.000Z"}
+{"type":"custom-title","customTitle":"Delivery dates at checkout","sessionId":"v21-session"}
+{"type":"agent-name","agentName":"delivery-dates","sessionId":"v21-session"}
+{"type":"last-prompt","lastPrompt":"Show delivery dates at checkout (SHOP-41)","leafUuid":"x","sessionId":"v21-session"}
+{"type":"pr-link","prNumber":7,"prRepository":"example/shop","prUrl":"https://example.com/pr/7","sessionId":"v21-session","timestamp":"2026-12-20T10:02:30.000Z"}
+{"type":"cost-state","totalCostUSD":0.1,"sessionId":"v21-session"}

@@ -9,20 +9,121 @@ using XtremeAgentDeck.Core.Connections;
 namespace XtremeAgentDeck.Core.Feed;
 
 /// <summary>
-/// Jira Cloud as a feed: the open tickets assigned to you, and the tickets you watch that changed lately.
-/// In a scope with ticket keys only those projects are read; otherwise the projects the connection watches,
-/// or every project. Its one write: when you start work on a ticket, it moves the ticket to In Progress.
+/// Jira Cloud as a feed. In a scope with ticket keys (or a connection that names its projects) it reads every
+/// open ticket in those projects, whoever has it, and the tickets you watch that changed lately; with no
+/// project to go by, only the open tickets assigned to you and the watched ones that changed. Its one write:
+/// when you start work on a ticket, it moves the ticket to In Progress.
 /// </summary>
-public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker
+public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker, ITicketDirectory, IIssueFiler, IFeedActions
 {
-    /// <summary>How many tickets one fetch reads at most, over as many pages as that takes.</summary>
-    public const int MaxTickets = 500;
+    /// <summary>A ticket can take a comment, be assigned to you, move along its workflow, or be closed.</summary>
+    public async ValueTask<FeedItemActions> ActionsForAsync(FeedItem item, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn || !TicketKey().IsMatch(item.Key))
+        {
+            return FeedItemActions.None;
+        }
+
+        try
+        {
+            var moves = await client.TransitionsAsync(signIn.Connection, signIn.Token, item.Key, ct);
+            return new FeedItemActions("Comment", CanAssign: !item.IsMine, CanClose: moves.Any(m => m.IsDone), CanLabel: false,
+                [.. moves.Select(m => m.Status).Where(s => !s.Equals(item.Status, StringComparison.OrdinalIgnoreCase)).Distinct()]);
+        }
+        catch (JiraException)
+        {
+            return new FeedItemActions("Comment", !item.IsMine, false, false, []);
+        }
+    }
+
+    public async ValueTask<FeedActionResult> ActAsync(FeedItem item, FeedActionRequest request, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn)
+        {
+            return new FeedActionResult(false, "Jira isn't connected.");
+        }
+
+        if (!TicketKey().IsMatch(item.Key))
+        {
+            return new FeedActionResult(false, $"\u201C{item.Key}\u201D isn't a Jira ticket key.");
+        }
+
+        var (connection, token) = signIn;
+        try
+        {
+            switch (request.Kind)
+            {
+                case FeedActionKind.Comment when !string.IsNullOrWhiteSpace(request.Text):
+                    await client.CommentAsync(connection, token, item.Key, request.Text.Trim(), ct);
+                    return new FeedActionResult(true, $"Commented on {item.Key}.");
+                case FeedActionKind.AssignToMe:
+                    await client.AssignAsync(connection, token, item.Key, connection.AccountId, ct);
+                    return new FeedActionResult(true, $"{item.Key} is assigned to you.");
+                case FeedActionKind.SetStatus or FeedActionKind.Close:
+                    var moves = await client.TransitionsAsync(connection, token, item.Key, ct);
+                    var move = request.Kind == FeedActionKind.Close
+                        ? moves.FirstOrDefault(m => m.IsDone)
+                        : moves.FirstOrDefault(m => m.Status.Equals(request.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (move is null)
+                    {
+                        return new FeedActionResult(false, $"{item.Key} can't move to {(request.Kind == FeedActionKind.Close ? "a finished status" : request.Text)} from where it is.");
+                    }
+
+                    await client.TransitionAsync(connection, token, item.Key, move.Id, ct);
+                    return new FeedActionResult(true, $"Moved {item.Key} to {move.Status}.");
+                default:
+                    return new FeedActionResult(false, request.Kind == FeedActionKind.Comment ? "Write the comment first." : "Jira tickets can't do that from here.");
+            }
+        }
+        catch (JiraException e)
+        {
+            return new FeedActionResult(false, $"Couldn't change {item.Key}: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Files a problem reported from the app as a Bug (or a Task, where the project has no Bug type) in the
+    /// project chosen for reports, labelled so it can be found again.
+    /// </summary>
+    public async ValueTask<IssueFiled> FileAsync(IssueReport report, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn)
+        {
+            return new IssueFiled(false, "Connect Jira in Settings to report problems as tickets.");
+        }
+
+        var project = signIn.Connection.ReportProjectOrFirst;
+        if (!ProjectKey().IsMatch(project))
+        {
+            return new IssueFiled(false, "Choose the project for reports in Settings > Connections > Jira.");
+        }
+
+        try
+        {
+            var key = await client.CreateIssueAsync(signIn.Connection, signIn.Token, project, report, ct);
+            return new IssueFiled(true, $"Filed {key}. It shows in the feed, ready to start work on.", key, $"{signIn.Connection.Site}/browse/{key}");
+        }
+        catch (JiraException e)
+        {
+            return new IssueFiled(false, $"Couldn't file the ticket: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// How many tickets one fetch reads at most, newest change first, over as many pages as that takes: a guard
+    /// against a large project costing Jira dozens of requests at every poll. The feed shows the most recently
+    /// changed open tickets; the rest stay in Jira.
+    /// </summary>
+    public const int MaxTickets = 1_000;
+
+    /// <summary>The clock, to tell which tickets changed lately.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 
     public string Id => "jira";
 
     public string Name => "Jira";
 
-    public TimeSpan PollInterval { get; init; } = TimeSpan.FromMinutes(1);
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromMinutes(2);
 
     /// <summary>How far back a watched ticket's change still shows.</summary>
     public int ChangedWithinDays { get; init; } = 7;
@@ -38,7 +139,8 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
         {
             var jql = Jql(ProjectsFor(query, signIn.Connection), ChangedWithinDays);
             var items = await client.SearchAsync(signIn.Connection, signIn.Token, jql, MaxTickets, ct);
-            return new FeedFetch([.. items.Select(issue => ToItem(issue, signIn.Connection))]);
+            var now = Time.GetUtcNow();
+            return new FeedFetch([.. items.Select(issue => ToItem(issue, signIn.Connection, now, ChangedWithinDays))]);
         }
         catch (JiraException e)
         {
@@ -76,6 +178,98 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
     [GeneratedRegex("^[A-Z][A-Z0-9_]+-[0-9]+$")]
     private static partial Regex TicketKey();
 
+    /// <summary>
+    /// Looks the cards' tickets up: key, title, status, and the epic each belongs to (its parent when that is an
+    /// epic, or its parent's parent, as for a sub-task). Keys of projects this site doesn't have are left out.
+    /// </summary>
+    public async ValueTask<IReadOnlyList<TicketRef>> LookupAsync(IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn)
+        {
+            return [];
+        }
+
+        var valid = keys.Select(k => k.ToUpperInvariant()).Where(k => TicketKey().IsMatch(k)).Distinct().ToList();
+        var found = await LookupAllAsync(signIn.Connection, signIn.Token, valid, ct);
+
+        // A ticket whose parent isn't an epic (a sub-task under a task): its epic is the parent's parent.
+        var parents = found.Values.Where(t => t.ParentKey.Length > 0 && !t.ParentIsEpic).Select(t => t.ParentKey)
+            .Where(k => !found.ContainsKey(k)).Distinct().ToList();
+        var above = parents.Count > 0 ? await LookupAllAsync(signIn.Connection, signIn.Token, parents, ct) : [];
+
+        return [.. found.Values.Select(t =>
+        {
+            var (epicKey, epicTitle) = t.ParentIsEpic
+                ? (t.ParentKey, t.ParentTitle)
+                : (above.TryGetValue(t.ParentKey, out var p) || found.TryGetValue(t.ParentKey, out p)) && p.ParentIsEpic
+                    ? (p.ParentKey, p.ParentTitle)
+                    : ("", "");
+            return new TicketRef(t.Key)
+            {
+                Title = t.Summary,
+                Status = t.Status,
+                IsDone = t.IsDone,
+                Url = $"{signIn.Connection.Site}/browse/{t.Key}",
+                EpicKey = epicKey,
+                EpicTitle = epicTitle,
+            };
+        })];
+    }
+
+    private async Task<Dictionary<string, JiraTicket>> LookupAllAsync(JiraConnection connection, string token, List<string> keys, CancellationToken ct)
+    {
+        var found = new Dictionary<string, JiraTicket>(StringComparer.OrdinalIgnoreCase);
+        foreach (var batch in keys.Chunk(JiraSearch.PageSize))
+        {
+            try
+            {
+                foreach (var t in await client.LookupAsync(connection, token, batch, ct))
+                {
+                    found[t.Key] = t;
+                }
+            }
+            catch (JiraException e) when (e.Status == System.Net.HttpStatusCode.BadRequest)
+            {
+                // Jira refuses the whole search when one key's project, or one key, doesn't exist: ask project by
+                // project, and within a project that is refused, key by key, so one bad key costs only itself.
+                foreach (var project in batch.GroupBy(k => k[..k.LastIndexOf('-')]))
+                {
+                    if (!await TryLookupAsync(connection, token, [.. project], found, ct) && project.Count() > 1)
+                    {
+                        foreach (var key in project)
+                        {
+                            await TryLookupAsync(connection, token, [key], found, ct);
+                        }
+                    }
+                }
+            }
+            catch (JiraException)
+            {
+                // Jira is unreachable now: the cards keep their keys, and ask again later.
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Looks the keys up into <paramref name="found"/>; false when Jira refused them (no such project or ticket).</summary>
+    private async Task<bool> TryLookupAsync(JiraConnection connection, string token, List<string> keys, Dictionary<string, JiraTicket> found, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var t in await client.LookupAsync(connection, token, keys, ct))
+            {
+                found[t.Key] = t;
+            }
+
+            return true;
+        }
+        catch (JiraException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The projects to read: the scope's ticket keys when it has some, otherwise the connection's.</summary>
     public static ImmutableList<string> ProjectsFor(FeedQuery query, JiraConnection connection) =>
         query.Scope.KeyPrefixes.IsEmpty
@@ -83,21 +277,27 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
             : JiraConnection.ParseProjects(string.Join(',', query.Scope.KeyPrefixes));
 
     /// <summary>
-    /// The search: open tickets assigned to you, and tickets you watch that changed in the last days.
-    /// Project keys are checked before they get here, so nothing typed can change the query.
+    /// The search. In projects: every open ticket, and the tickets you watch that changed in the last days.
+    /// With no project: the open tickets assigned to you, and the watched ones that changed, so a site with
+    /// many projects isn't read whole. Project keys are checked before they get here, so nothing typed can
+    /// change the query.
     /// </summary>
     public static string Jql(IReadOnlyCollection<string> projects, int changedWithinDays)
     {
-        var mine = $"((assignee = currentUser() AND statusCategory != Done) OR (watcher = currentUser() AND updated >= -{changedWithinDays}d))";
+        var watched = $"(watcher = currentUser() AND updated >= -{changedWithinDays}d)";
         var safe = projects.Where(p => ProjectKey().IsMatch(p)).ToList();
-        var inProjects = safe.Count > 0 ? $"project in ({string.Join(", ", safe)}) AND " : "";
-        return $"{inProjects}{mine} ORDER BY updated DESC";
+        return safe.Count > 0
+            ? $"project in ({string.Join(", ", safe)}) AND (statusCategory != Done OR {watched}) ORDER BY updated DESC"
+            : $"((assignee = currentUser() AND statusCategory != Done) OR {watched}) ORDER BY updated DESC";
     }
 
-    /// <summary>One ticket as a feed item.</summary>
-    public static FeedItem ToItem(JiraIssue issue, JiraConnection connection)
+    /// <summary>
+    /// One ticket as a feed item. Why it is there: assigned to you; changed in the last days; or simply open.
+    /// </summary>
+    public static FeedItem ToItem(JiraIssue issue, JiraConnection connection, DateTimeOffset now, int changedWithinDays = 7)
     {
         var assignedToYou = connection.AccountId.Length > 0 && issue.AssigneeId == connection.AccountId;
+        var changed = now - issue.Updated <= TimeSpan.FromDays(changedWithinDays);
         return new FeedItem(
             $"jira:{issue.Key}",
             "Jira",
@@ -105,8 +305,9 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
             issue.Summary,
             issue.Assignee.Length > 0 ? issue.Assignee : issue.Reporter.Length > 0 ? issue.Reporter : "Unassigned",
             issue.Updated,
-            assignedToYou ? "Assigned to you" : "Changed")
+            assignedToYou ? FeedReasons.AssignedToYou : changed ? FeedReasons.Changed : FeedReasons.Open)
         {
+            IsMine = assignedToYou,
             Url = $"{connection.Site}/browse/{issue.Key}",
             Status = issue.Status,
             IsDone = issue.IsDone,
@@ -123,6 +324,9 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
 public sealed record JiraIssue(
     string Key, string Summary, string Status, string AssigneeId, string Assignee, string Reporter, DateTimeOffset Updated, string Description,
     bool IsDone = false);
+
+/// <summary>A ticket looked up for a card, with its parent.</summary>
+public sealed record JiraTicket(string Key, string Summary, string Status, bool IsDone, string ParentKey, string ParentTitle, bool ParentIsEpic);
 
 /// <summary>Jira's search, and reading its answer.</summary>
 public static partial class JiraSearch
@@ -161,6 +365,62 @@ public static partial class JiraSearch
         }
 
         return all;
+    }
+
+    /// <summary>The fields a lookup asks for.</summary>
+    public static readonly string[] LookupFields = ["summary", "status", "parent", "issuetype"];
+
+    /// <summary>Looks tickets up by key (checked before they get here), with their parents.</summary>
+    public static async Task<IReadOnlyList<JiraTicket>> LookupAsync(
+        this JiraClient client, JiraConnection connection, string token, IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        if (keys.Count == 0)
+        {
+            return [];
+        }
+
+        using var request = JiraClient.Request(HttpMethod.Post, connection, token, "/rest/api/3/search/jql");
+        request.Content = JsonContent.Create(new { jql = $"key in ({string.Join(", ", keys)})", fields = LookupFields, maxResults = keys.Count });
+        using var json = await client.SendAsync(request, connection, ct);
+        return ReadTickets(json.RootElement);
+    }
+
+    /// <summary>The tickets in a lookup answer, each with its parent and whether that parent is an epic.</summary>
+    public static IReadOnlyList<JiraTicket> ReadTickets(JsonElement root)
+    {
+        if (!root.TryGetProperty("issues", out var issues) || issues.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var list = new List<JiraTicket>();
+        foreach (var issue in issues.EnumerateArray())
+        {
+            var key = JiraClient.Text(issue, "key");
+            if (key.Length == 0 || !issue.TryGetProperty("fields", out var fields))
+            {
+                continue;
+            }
+
+            fields.TryGetProperty("status", out var status);
+            fields.TryGetProperty("parent", out var parent);
+            var parentFields = parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty("fields", out var pf) ? pf : default;
+            var parentType = parentFields.ValueKind == JsonValueKind.Object && parentFields.TryGetProperty("issuetype", out var pt) ? pt : default;
+            var parentIsEpic = parentType.ValueKind == JsonValueKind.Object
+                && ((parentType.TryGetProperty("hierarchyLevel", out var level) && level.TryGetInt32(out var l) && l >= 1)
+                    || JiraClient.Text(parentType, "name").Equals("Epic", StringComparison.OrdinalIgnoreCase));
+            list.Add(new JiraTicket(
+                key,
+                JiraClient.Text(fields, "summary"),
+                JiraClient.Text(status, "name"),
+                status.ValueKind == JsonValueKind.Object && status.TryGetProperty("statusCategory", out var category)
+                    && JiraClient.Text(category, "key") == "done",
+                JiraClient.Text(parent, "key"),
+                JiraClient.Text(parentFields, "summary"),
+                parentIsEpic));
+        }
+
+        return list;
     }
 
     /// <summary>The token for the next page, or null when this was the last page.</summary>
@@ -298,6 +558,68 @@ public static partial class JiraSearch
     private static partial Regex MultipleBlankLines();
 }
 
+/// <summary>Creating a ticket.</summary>
+public static class JiraIssues
+{
+    /// <summary>The label on tickets filed from the app.</summary>
+    public const string ReportLabel = "reported-from-app";
+
+    /// <summary>Creates the ticket for a report and returns its key: a Bug, or a Task where Jira refuses a Bug.</summary>
+    public static async Task<string> CreateIssueAsync(
+        this JiraClient client, JiraConnection connection, string token, string project, IssueReport report, CancellationToken ct)
+    {
+        try
+        {
+            return await CreateAsync(client, connection, token, project, report, "Bug", ct);
+        }
+        catch (JiraException e) when (e.Status == System.Net.HttpStatusCode.BadRequest)
+        {
+            return await CreateAsync(client, connection, token, project, report, "Task", ct);
+        }
+    }
+
+    private static async Task<string> CreateAsync(
+        JiraClient client, JiraConnection connection, string token, string project, IssueReport report, string type, CancellationToken ct)
+    {
+        using var post = JiraClient.Request(HttpMethod.Post, connection, token, "/rest/api/3/issue");
+        post.Content = JsonContent.Create(new
+        {
+            fields = new
+            {
+                project = new { key = project },
+                summary = report.Title.Length > 250 ? report.Title[..250] : report.Title,
+                issuetype = new { name = type },
+                labels = new[] { ReportLabel },
+                description = Description(report),
+            },
+        });
+        using var json = await client.SendAsync(post, connection, ct);
+        return JiraClient.Text(json.RootElement, "key") is { Length: > 0 } key ? key : throw new JiraException("Jira didn't say which ticket it made.");
+    }
+
+    /// <summary>The ticket's text, in Atlassian Document Format: what happened, then the app's version, the screen and the log.</summary>
+    public static object Description(IssueReport report)
+    {
+        static object Paragraph(string text) => new { type = "paragraph", content = new object[] { new { type = "text", text } } };
+        var blocks = new List<object>();
+        foreach (var para in report.WhatHappened.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            blocks.Add(Paragraph(para));
+        }
+
+        blocks.Add(new { type = "heading", attrs = new { level = 3 }, content = new object[] { new { type = "text", text = "Where" } } });
+        blocks.Add(Paragraph($"Version {report.AppVersion}. Screen: {report.Screen}."));
+        if (!report.LogLines.IsEmpty)
+        {
+            blocks.Add(new { type = "heading", attrs = new { level = 3 }, content = new object[] { new { type = "text", text = "Recent log (masked)" } } });
+            blocks.Add(new { type = "codeBlock", content = new object[] { new { type = "text", text = string.Join("\n", report.LogLines) } } });
+        }
+
+        blocks.Add(Paragraph("Reported from inside XtremeAgentDeck."));
+        return new { type = "doc", version = 1, content = blocks };
+    }
+}
+
 /// <summary>Moving a ticket through its workflow.</summary>
 public static class JiraTransitions
 {
@@ -333,6 +655,54 @@ public static class JiraTransitions
         post.Content = JsonContent.Create(new { transition = new { id } });
         await client.SendNoContentAsync(post, connection, ct);
         return $"Moved {key} to {name}.";
+    }
+
+    /// <summary>One way a ticket can move from where it is: the transition and the status it leads to.</summary>
+    public sealed record Move(string Id, string Status, bool IsDone);
+
+    /// <summary>The ways the ticket can move from where it is.</summary>
+    public static async Task<IReadOnlyList<Move>> TransitionsAsync(this JiraClient client, JiraConnection connection, string token, string key, CancellationToken ct)
+    {
+        using var list = JiraClient.Request(HttpMethod.Get, connection, token, $"/rest/api/3/issue/{key}/transitions");
+        using var json = await client.SendAsync(list, connection, ct);
+        return ReadMoves(json.RootElement);
+    }
+
+    /// <summary>The moves in a transitions answer.</summary>
+    public static IReadOnlyList<Move> ReadMoves(JsonElement root) =>
+        !root.TryGetProperty("transitions", out var transitions) || transitions.ValueKind != JsonValueKind.Array
+            ? []
+            : [.. transitions.EnumerateArray().Select(t =>
+            {
+                t.TryGetProperty("to", out var to);
+                to.TryGetProperty("statusCategory", out var category);
+                return new Move(JiraClient.Text(t, "id"), JiraClient.Text(to, "name"), JiraClient.Text(category, "key") == "done");
+            }).Where(m => m.Id.Length > 0 && m.Status.Length > 0)];
+
+    /// <summary>Takes a transition.</summary>
+    public static async Task TransitionAsync(this JiraClient client, JiraConnection connection, string token, string key, string transitionId, CancellationToken ct)
+    {
+        using var post = JiraClient.Request(HttpMethod.Post, connection, token, $"/rest/api/3/issue/{key}/transitions");
+        post.Content = JsonContent.Create(new { transition = new { id = transitionId } });
+        await client.SendNoContentAsync(post, connection, ct);
+    }
+
+    /// <summary>Adds a comment, as plain paragraphs.</summary>
+    public static async Task CommentAsync(this JiraClient client, JiraConnection connection, string token, string key, string text, CancellationToken ct)
+    {
+        using var post = JiraClient.Request(HttpMethod.Post, connection, token, $"/rest/api/3/issue/{key}/comment");
+        var paragraphs = text.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(p => (object)new { type = "paragraph", content = new object[] { new { type = "text", text = p } } });
+        post.Content = JsonContent.Create(new { body = new { type = "doc", version = 1, content = paragraphs.ToArray() } });
+        using var _ = await client.SendAsync(post, connection, ct);
+    }
+
+    /// <summary>Assigns the ticket to an account.</summary>
+    public static async Task AssignAsync(this JiraClient client, JiraConnection connection, string token, string key, string accountId, CancellationToken ct)
+    {
+        using var put = JiraClient.Request(HttpMethod.Put, connection, token, $"/rest/api/3/issue/{key}/assignee");
+        put.Content = JsonContent.Create(new { accountId });
+        await client.SendNoContentAsync(put, connection, ct);
     }
 
     /// <summary>

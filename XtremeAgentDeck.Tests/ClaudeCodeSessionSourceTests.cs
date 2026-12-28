@@ -104,6 +104,35 @@ public class ClaudeCodeSessionSourceTests
     }
 
     [Test]
+    public async Task A_file_that_cant_be_read_shows_as_such_on_the_board()
+    {
+        WriteTranscript("C:\\code\\shop", "good", "main", User("Typo fix", 60), Assistant("Fixed.", 40));
+        var bad = Path.Combine(_home, "projects", "C--code-shop", "broken.jsonl");
+        File.WriteAllLines(bad, ["not json", "{\"kind\":\"turn\"}"]);
+        File.SetLastWriteTimeUtc(bad, Now.UtcDateTime.AddMinutes(-5));
+
+        var cards = await Source(running: []).GetSessionsAsync(CancellationToken.None);
+
+        cards.Single(c => c.Id == "good").HasReadProblem.Should().BeFalse();
+        var broken = cards.Single(c => c.Id == "broken");
+        broken.HasReadProblem.Should().BeTrue();
+        broken.Status.Should().Be(SessionStatus.ReadyToReview, "it needs a look, not an archive");
+        broken.ReadProblemText.Should().StartWith("Couldn't read this session: ");
+        broken.LastActivity.Should().Be(Now.AddMinutes(-5), "with no times inside, the file's own time dates it");
+    }
+
+    [Test]
+    public async Task A_card_carries_the_claude_code_version()
+    {
+        WriteTranscript("C:\\code\\shop", "versioned", "main", User("Typo fix", 60).Replace("{\"type\":", "{\"version\":\"2.1.358\",\"type\":"));
+
+        var card = (await Source(running: []).GetSessionsAsync(CancellationToken.None)).Single();
+
+        card.ToolVersion.Should().Be("2.1.358");
+        CardData.From(card).ToCard().ToolVersion.Should().Be("2.1.358", "it travels to companions");
+    }
+
+    [Test]
     public async Task Old_ended_sessions_stay_off_the_board()
     {
         var path = WriteTranscript("C:\\code\\shop", "old", "main", User("Long ago", 60), Assistant("Ok.", 59));
