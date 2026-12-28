@@ -15,8 +15,8 @@ namespace XtremeAgentDeck.Core.Feed;
 /// </summary>
 public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource
 {
-    /// <summary>How many tickets one fetch reads at most.</summary>
-    public const int MaxTickets = 50;
+    /// <summary>How many tickets one fetch reads at most, over as many pages as that takes.</summary>
+    public const int MaxTickets = 500;
 
     public string Id => "jira";
 
@@ -96,14 +96,49 @@ public static partial class JiraSearch
     /// <summary>The fields a search asks for.</summary>
     public static readonly string[] Fields = ["summary", "status", "assignee", "reporter", "updated", "description"];
 
-    /// <summary>Searches with JQL (the enhanced search, POST /rest/api/3/search/jql) and reads the tickets.</summary>
+    /// <summary>The most tickets one page of a search asks for; Jira returns at most 100 a page.</summary>
+    public const int PageSize = 100;
+
+    /// <summary>
+    /// Searches with JQL (the enhanced search, POST /rest/api/3/search/jql) and reads the tickets, page by
+    /// page, until Jira says it was the last page or <paramref name="max"/> tickets have been read.
+    /// </summary>
     public static async Task<IReadOnlyList<JiraIssue>> SearchAsync(
         this JiraClient client, JiraConnection connection, string token, string jql, int max, CancellationToken ct)
     {
-        using var request = JiraClient.Request(HttpMethod.Post, connection, token, "/rest/api/3/search/jql");
-        request.Content = JsonContent.Create(new { jql, fields = Fields, maxResults = max });
-        using var json = await client.SendAsync(request, connection, ct);
-        return ReadIssues(json.RootElement);
+        var all = new List<JiraIssue>();
+        string? pageToken = null;
+        while (all.Count < max)
+        {
+            using var request = JiraClient.Request(HttpMethod.Post, connection, token, "/rest/api/3/search/jql");
+            var maxResults = Math.Min(PageSize, max - all.Count);
+            request.Content = pageToken is null
+                ? JsonContent.Create(new { jql, fields = Fields, maxResults })
+                : JsonContent.Create(new { jql, fields = Fields, maxResults, nextPageToken = pageToken });
+            using var json = await client.SendAsync(request, connection, ct);
+
+            var page = ReadIssues(json.RootElement);
+            all.AddRange(page.Take(max - all.Count));
+            pageToken = NextPage(json.RootElement);
+            if (pageToken is null || page.Count == 0)
+            {
+                break;
+            }
+        }
+
+        return all;
+    }
+
+    /// <summary>The token for the next page, or null when this was the last page.</summary>
+    public static string? NextPage(JsonElement root)
+    {
+        if (root.TryGetProperty("isLast", out var isLast) && isLast.ValueKind == JsonValueKind.True)
+        {
+            return null;
+        }
+
+        var token = JiraClient.Text(root, "nextPageToken");
+        return token.Length > 0 ? token : null;
     }
 
     /// <summary>The tickets in a search answer. Anything missing reads as blank.</summary>

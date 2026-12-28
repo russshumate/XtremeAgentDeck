@@ -63,7 +63,7 @@ public class JiraFeedSourceTests
 
         using var body = JsonDocument.Parse(handler.Bodies.Last());
         body.RootElement.GetProperty("jql").GetString().Should().StartWith("project in (SHOP, OPS) AND ");
-        body.RootElement.GetProperty("maxResults").GetInt32().Should().Be(JiraFeedSource.MaxTickets);
+        body.RootElement.GetProperty("maxResults").GetInt32().Should().Be(JiraSearch.PageSize);
         body.RootElement.GetProperty("fields").EnumerateArray().Select(f => f.GetString()).Should().Contain(["summary", "updated", "description"]);
     }
 
@@ -75,6 +75,52 @@ public class JiraFeedSourceTests
         await source.FetchAsync(FeedQuery.All, CancellationToken.None);
 
         JsonDocument.Parse(handler.Bodies.Last()).RootElement.GetProperty("jql").GetString().Should().StartWith("project in (BILL) AND ");
+    }
+
+    [Test]
+    public async Task Reads_every_page_until_jira_says_it_was_the_last()
+    {
+        var pages = new Queue<string>([Page(1, 100, "page-2"), Page(101, 100, "page-3"), Page(201, 27, null)]);
+        var (source, handler) = await Connected(request => pages.Dequeue());
+
+        var fetch = await source.FetchAsync(FeedQuery.All, CancellationToken.None);
+
+        fetch.Items.Should().HaveCount(227);
+        fetch.Items.Select(i => i.Key).Should().OnlyHaveUniqueItems().And.StartWith("SHOP-1").And.EndWith("SHOP-227");
+        var searches = handler.Bodies.Where(b => b.Contains("\"jql\"")).Select(b => JsonDocument.Parse(b).RootElement).ToList();
+        searches.Should().HaveCount(3);
+        searches[0].TryGetProperty("nextPageToken", out _).Should().BeFalse();
+        searches[1].GetProperty("nextPageToken").GetString().Should().Be("page-2");
+        searches[2].GetProperty("nextPageToken").GetString().Should().Be("page-3");
+    }
+
+    [Test]
+    public async Task Stops_at_the_most_tickets_one_fetch_reads()
+    {
+        var next = 1;
+        var (source, handler) = await Connected(request =>
+        {
+            var page = Page(next, 100, $"after-{next}");
+            next += 100;
+            return page;
+        });
+
+        var fetch = await source.FetchAsync(FeedQuery.All, CancellationToken.None);
+
+        fetch.Items.Should().HaveCount(JiraFeedSource.MaxTickets);
+        handler.Bodies.Count(b => b.Contains("\"jql\"")).Should().Be(JiraFeedSource.MaxTickets / JiraSearch.PageSize);
+    }
+
+    private static string Page(int first, int count, string? nextPageToken)
+    {
+        var issues = Enumerable.Range(first, count).Select(n => new
+        {
+            key = $"SHOP-{n}",
+            fields = new { summary = $"Ticket {n}", status = new { name = "To Do" }, updated = "2026-05-01T09:30:00.000+0000" },
+        });
+        return nextPageToken is null
+            ? JsonSerializer.Serialize(new { issues, isLast = true })
+            : JsonSerializer.Serialize(new { issues, nextPageToken, isLast = false });
     }
 
     [Test]
@@ -146,11 +192,15 @@ public class JiraFeedSourceTests
     private static ConnectionService Service(FakeHandler handler) =>
         new(new InMemorySettingsStore(), new InMemorySecretStore(), new JiraClient(new HttpClient(handler)));
 
-    private static async Task<(JiraFeedSource, FakeHandler)> Connected(string searchBody, string projects = "", HttpStatusCode status = HttpStatusCode.OK)
+    private static Task<(JiraFeedSource, FakeHandler)> Connected(string searchBody, string projects = "", HttpStatusCode status = HttpStatusCode.OK) =>
+        Connected(_ => searchBody, projects, status);
+
+    private static async Task<(JiraFeedSource, FakeHandler)> Connected(
+        Func<HttpRequestMessage, string> search, string projects = "", HttpStatusCode status = HttpStatusCode.OK)
     {
         var handler = new FakeHandler(request => request.RequestUri!.AbsolutePath.EndsWith("/myself")
             ? (HttpStatusCode.OK, Myself)
-            : (status, searchBody));
+            : (status, search(request)));
         var service = Service(handler);
         var result = await service.ConnectJiraAsync("example", "ana@example.com", "not-a-real-token", projects, CancellationToken.None);
         result.Succeeded.Should().BeTrue();
