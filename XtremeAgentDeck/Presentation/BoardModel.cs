@@ -21,8 +21,81 @@ public partial record BoardModel(
     CompanionConnection Companion,
     DeckNotifications Notices,
     ISessionOpener Opener,
-    IFeedHiddenStore HiddenStore)
+    IFeedHiddenStore HiddenStore,
+    IShelfStore ShelfStore)
 {
+    // ── The Shelf ───────────────────────────────────────────────────────────────
+
+    /// <summary>The sessions on the Shelf, remembered between runs: off the board, still running, whatever they do.</summary>
+    public IState<IImmutableDictionary<string, DateTimeOffset>> Shelf => State.Async(this, async ct => await ShelfStore.LoadAsync(ct));
+
+    /// <summary>True while the Shelf shows in the side panel.</summary>
+    public IState<bool> ShelfOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>The cards on the Shelf, those that need you first.</summary>
+    private IFeed<IImmutableList<SessionCard>> Shelved =>
+        Feed.Combine(Marked, Shelf).Select(x => (IImmutableList<SessionCard>)SessionShelf.OnShelf(x.Item1, x.Item2 ?? SessionShelf.Empty));
+
+    /// <summary>The Shelf's list.</summary>
+    public IListFeed<SessionCard> ShelfCards => Shelved.AsListFeed();
+
+    /// <summary>The Shelf button: how many are on it, and how many need you.</summary>
+    public IFeed<string> ShelfText => Shelved.Select(s => SessionShelf.ButtonText(s));
+
+    /// <summary>True when the Shelf is empty.</summary>
+    public IFeed<bool> ShelfIsEmpty => Shelved.Select(s => s.Count == 0);
+
+    /// <summary>True when the open card is on the Shelf.</summary>
+    public IFeed<bool> OpenCardShelved => Feed.Combine(Shelf, OpenCardId).Select(x => x.Item1 is { } s && x.Item2 is { Length: > 0 } id && s.ContainsKey(id));
+
+    /// <summary>True when the open card is on the board, so it can be shelved.</summary>
+    public IFeed<bool> OpenCardShelvable => OpenCardShelved.Select(s => !s);
+
+    /// <summary>Shows the Shelf, or hides it.</summary>
+    public async ValueTask ToggleShelf(CancellationToken ct)
+    {
+        var open = !(await ShelfOpen);
+        if (open)
+        {
+            await CloseDetails(ct);
+            await NewSessionOpen.UpdateAsync(_ => false, ct);
+            await InboxOpen.UpdateAsync(_ => false, ct);
+            await ReportOpen.UpdateAsync(_ => false, ct);
+            await ActOpen.UpdateAsync(_ => false, ct);
+        }
+
+        await ShelfOpen.UpdateAsync(_ => open, ct);
+    }
+
+    /// <summary>Puts a session on the Shelf: off the board, still running, until you put it back.</summary>
+    public async ValueTask ShelveCard(string id, CancellationToken ct)
+    {
+        await Shelf.UpdateAsync(s => SessionShelf.Shelve(s ?? SessionShelf.Empty, id, Time.GetUtcNow()), ct);
+        await SaveShelf(ct);
+        if (await OpenCardId == id)
+        {
+            await CloseDetails(ct);
+        }
+
+        await StopAllMessage.UpdateAsync(_ => "On the Shelf. It keeps running; the Shelf says when it needs you.", ct);
+    }
+
+    /// <summary>Puts a session back on the board, in the column its state says.</summary>
+    public async ValueTask PutBackCard(string id, CancellationToken ct)
+    {
+        await Shelf.UpdateAsync(s => SessionShelf.PutBack(s ?? SessionShelf.Empty, id), ct);
+        await SaveShelf(ct);
+        await StopAllMessage.UpdateAsync(_ => "Back on the board.", ct);
+    }
+
+    private async ValueTask SaveShelf(CancellationToken ct)
+    {
+        if (await Shelf is { } shelf)
+        {
+            await ShelfStore.SaveAsync(SessionShelf.Prune(shelf, await AllSessions ?? ImmutableList<SessionCard>.Empty, Time.GetUtcNow()), ct);
+        }
+    }
+
     // ── Acting on a feed item ───────────────────────────────────────────────────
 
     /// <summary>The feed items dismissed or snoozed here, remembered between runs.</summary>
@@ -56,6 +129,7 @@ public partial record BoardModel(
         await NewSessionOpen.UpdateAsync(_ => false, ct);
         await InboxOpen.UpdateAsync(_ => false, ct);
         await ReportOpen.UpdateAsync(_ => false, ct);
+        await ShelfOpen.UpdateAsync(_ => false, ct);
         await ActingOn.UpdateAsync(_ => item, ct);
         await ActText.UpdateAsync(_ => "", ct);
         await ActMessage.UpdateAsync(_ => "", ct);
@@ -405,8 +479,10 @@ public partial record BoardModel(
         Feed.Combine(Sessions, Archived).Select(x => (IImmutableList<SessionCard>)SessionArchive.Mark(x.Item1, x.Item2));
 
     /// <summary>The sessions on the board: archived ones only while they are shown.</summary>
+    /// <remarks>Sessions on the Shelf never show on the board.</remarks>
     private IFeed<IImmutableList<SessionCard>> Visible =>
-        Feed.Combine(Marked, ShowArchived).Select(x => (IImmutableList<SessionCard>)SessionArchive.Visible(x.Item1, x.Item2));
+        Feed.Combine(Marked, ShowArchived, Shelf).Select(x => (IImmutableList<SessionCard>)SessionShelf.OffShelf(
+            SessionArchive.Visible(x.Item1, x.Item2), x.Item3 ?? SessionShelf.Empty));
 
     /// <summary>The label of the archive button: how many sessions are archived.</summary>
     public IFeed<string> ArchivedText => Feed.Combine(Marked, ShowArchived).Select(x =>
@@ -469,12 +545,14 @@ public partial record BoardModel(
                 : null!);
 
     /// <summary>True while a card's details are open.</summary>
+    /// <remarks>A card on the Shelf can be opened from there.</remarks>
     public IFeed<bool> IsDetailsOpen =>
-        Feed.Combine(Visible, OpenCardId).Select(x => x.Item2.Length > 0 && x.Item1.Any(c => c.Id == x.Item2));
+        Feed.Combine(Visible, Shelved, OpenCardId).Select(x => x.Item3.Length > 0 && (x.Item1.Any(c => c.Id == x.Item3) || x.Item2.Any(c => c.Id == x.Item3)));
 
     /// <summary>Opens a card's details.</summary>
     public async ValueTask OpenCard(string id, CancellationToken ct)
     {
+        await ShelfOpen.UpdateAsync(_ => false, ct);
         await ReportOpen.UpdateAsync(_ => false, ct);
         await ActOpen.UpdateAsync(_ => false, ct);
         await NewSessionOpen.UpdateAsync(_ => false, ct);
@@ -484,7 +562,7 @@ public partial record BoardModel(
 
     /// <summary>True while the side panel shows something: a card's details, a new session, the inbox or a report.</summary>
     public IFeed<bool> IsSidePanelOpen =>
-        Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen, ActOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5);
+        Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6);
 
     // ── Reporting a problem ─────────────────────────────────────────────────────
 
@@ -513,6 +591,7 @@ public partial record BoardModel(
     public async ValueTask OpenReport(CancellationToken ct)
     {
         var report = await BuildReport(ct);
+        await ShelfOpen.UpdateAsync(_ => false, ct);
         await ActOpen.UpdateAsync(_ => false, ct);
         await CloseDetails(ct);
         await NewSessionOpen.UpdateAsync(_ => false, ct);
@@ -668,6 +747,7 @@ public partial record BoardModel(
         var open = !(await InboxOpen);
         if (open)
         {
+            await ShelfOpen.UpdateAsync(_ => false, ct);
             await ReportOpen.UpdateAsync(_ => false, ct);
             await ActOpen.UpdateAsync(_ => false, ct);
             await NewSessionOpen.UpdateAsync(_ => false, ct);
@@ -758,6 +838,8 @@ public partial record BoardModel(
         await CloseDetails(ct);
         await ForgetTicket(ct);
         await ReportOpen.UpdateAsync(_ => false, ct);
+        await ShelfOpen.UpdateAsync(_ => false, ct);
+        await ActOpen.UpdateAsync(_ => false, ct);
         await NewSessionMessage.UpdateAsync(_ => "", ct);
         await NewSessionOpen.UpdateAsync(_ => true, ct);
     }
@@ -842,6 +924,7 @@ public partial record BoardModel(
         await CloseDetails(ct);
         await ForgetTicket(ct);
         await StartedFrom.UpdateAsync(_ => item, ct);
+        await ShelfOpen.UpdateAsync(_ => false, ct);
         await ReportOpen.UpdateAsync(_ => false, ct);
         await ActOpen.UpdateAsync(_ => false, ct);
         await NewSessionMessage.UpdateAsync(_ => "", ct);

@@ -75,6 +75,8 @@ The board at the top, the search and the feed shots show the app at work on its 
 
    ![A paused card with its note, and Resume in its details](docs/images/paused-card.png)
 
+   Sessions meant to run for weeks (one that watches something, say) go on the **Shelf** instead: off the board, still running, and staying there whatever they do, unlike an archived card, which comes back when its session does something new. The Shelf button counts them and says how many need you, and one click puts a session back. The Shelf is remembered after a restart, on the device that keeps it.
+
 5. Archived cards leave the board, and the archive button shows them again, dimmed, so you can put one back.
 
    ![The board showing an archived card, dimmed](docs/images/how-5-archived-shown.png)

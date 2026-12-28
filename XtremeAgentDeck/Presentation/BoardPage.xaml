@@ -38,7 +38,7 @@
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        TextTrimming="CharacterEllipsis" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,26,0">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,50,0">
             <TextBlock Text="Archived"
                        Visibility="{Binding IsArchived, Converter={StaticResource BoolToVisibility}}"
                        Style="{StaticResource CaptionTextBlockStyle}"
@@ -159,11 +159,20 @@
         </StackPanel>
       </Grid>
       </Button>
-      <!-- Open the session in Claude Desktop, ready to type. -->
-      <Button HorizontalAlignment="Right"
-              VerticalAlignment="Top"
-              Margin="0,6,6,0"
-              Padding="5,3"
+      <!-- Put the session on the Shelf, or open it in Claude Desktop, ready to type. -->
+      <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" Orientation="Horizontal" Spacing="0">
+      <Button Padding="5,3"
+              MinWidth="0" MinHeight="0"
+              Background="Transparent"
+              BorderThickness="0"
+              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.ShelveCard}"
+              CommandParameter="{Binding Id}"
+              ToolTipService.ToolTip="Put it on the Shelf: off the board, still running, until you put it back"
+              AutomationProperties.Name="Put on the Shelf"
+              AutomationProperties.AutomationId="CardShelveButton">
+        <FontIcon Glyph="&#xE8F1;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+      </Button>
+      <Button Padding="5,3"
               MinWidth="0" MinHeight="0"
               Background="Transparent"
               BorderThickness="0"
@@ -175,6 +184,7 @@
               AutomationProperties.AutomationId="CardOpenButton">
         <FontIcon Glyph="&#xE8A7;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
       </Button>
+      </StackPanel>
       <Button HorizontalAlignment="Right"
               VerticalAlignment="Bottom"
               Margin="0,0,10,10"
@@ -589,6 +599,16 @@
                        AutomationProperties.AutomationId="ArchivedText" />
           </StackPanel>
         </Button>
+        <Button Command="{Binding ToggleShelf}"
+                ToolTipService.ToolTip="The Shelf: long-running sessions kept off the board, and which of them need you"
+                AutomationProperties.Name="Shelf"
+                AutomationProperties.AutomationId="ShelfButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE8F1;" FontSize="16" />
+            <TextBlock Text="{Binding ShelfText}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
+                       AutomationProperties.AutomationId="ShelfText" />
+          </StackPanel>
+        </Button>
         <Button Command="{Binding UnfoldAll}"
                 ToolTipService.ToolTip="Unfold every project"
                 AutomationProperties.Name="Unfold every project"
@@ -818,6 +838,28 @@
         </Button>
         <TextBlock Grid.Column="1" Text="Session details" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+        <Button Command="{Binding ShelveCard}"
+                CommandParameter="{Binding Details.Card.Id}"
+                Visibility="{Binding OpenCardShelvable, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Put it on the Shelf: off the board, still running, until you put it back"
+                AutomationProperties.Name="Put on the Shelf"
+                AutomationProperties.AutomationId="ShelveButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE8F1;" FontSize="14" />
+            <TextBlock Text="Shelve" />
+          </StackPanel>
+        </Button>
+        <Button Command="{Binding PutBackCard}"
+                CommandParameter="{Binding Details.Card.Id}"
+                Visibility="{Binding OpenCardShelved, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Put it back on the board"
+                AutomationProperties.Name="Put back on the board"
+                AutomationProperties.AutomationId="UnshelveButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE7A7;" FontSize="14" />
+            <TextBlock Text="To the board" />
+          </StackPanel>
+        </Button>
         <Button Command="{Binding OpenOpenCardInDesktop}"
                 Visibility="{Binding CanOpenSessions, Converter={StaticResource BoolToVisibility}}"
                 ToolTipService.ToolTip="Open in Claude Desktop, ready to type (Ctrl+O)"
@@ -1039,6 +1081,84 @@
       </ScrollViewer>
       <TextBlock Grid.Row="2" Text="{Binding InboxMessage}" Margin="16,8,20,16" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                  AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="InboxMessage" />
+    </Grid>
+
+    <!-- The Shelf: long-running sessions kept off the board, still running; the ones that need you first. -->
+    <Grid x:Name="ShelfPanel"
+          RowDefinitions="Auto,*"
+          Visibility="{Binding ShelfOpen, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="ShelfPanel">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+        <Button Command="{Binding ToggleShelf}"
+                ToolTipService.ToolTip="Close the Shelf"
+                AutomationProperties.Name="Close the Shelf"
+                AutomationProperties.AutomationId="CloseShelfButton">
+          <FontIcon Glyph="&#xE8BB;" FontSize="14" />
+        </Button>
+        <TextBlock Grid.Column="1" Text="Shelf" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
+                   AutomationProperties.HeadingLevel="Level2" />
+      </Grid>
+      <ScrollViewer Grid.Row="1">
+        <StackPanel Spacing="8" Padding="16,0,20,16">
+          <TextBlock Text="Sessions meant to run for a long time, kept off the board. They keep running and stay here whatever they do."
+                     Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+          <TextBlock Text="Nothing is on the Shelf. Shelve a card from its details, or with the shelf button on it."
+                     Visibility="{Binding ShelfIsEmpty, Converter={StaticResource BoolToVisibility}}"
+                     Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords"
+                     AutomationProperties.AutomationId="ShelfEmpty" />
+          <ItemsControl ItemsSource="{Binding ShelfCards}" IsTabStop="False" AutomationProperties.AutomationId="ShelfList">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="14,12"
+                        AutomationProperties.Name="{Binding Title}">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                      <controls:StatusAccent Status="{Binding Status}" Width="10" Height="10" CornerRadius="5" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis">
+                        <Run Text="{Binding Project}" /><Run Text="  ·  " /><Run Text="{Binding StatusTitle}" />
+                      </TextBlock>
+                      <Border Grid.Column="2" CornerRadius="4" Padding="6,1" BorderThickness="1" BorderBrush="{ThemeResource StatusNeedsYouBrush}"
+                              Visibility="{Binding HasWait, Converter={StaticResource BoolToVisibility}}"
+                              AutomationProperties.AutomationId="ShelfNeedsYou">
+                        <TextBlock Text="{Binding WaitText}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource StatusNeedsYouBrush}" />
+                      </Border>
+                    </Grid>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="WrapWholeWords" />
+                    <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="WrapWholeWords" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PutBackCard}"
+                              CommandParameter="{Binding Id}"
+                              Style="{StaticResource AccentButtonStyle}"
+                              AutomationProperties.Name="Put back on the board"
+                              AutomationProperties.AutomationId="ShelfPutBackButton"
+                              Content="To the board" />
+                      <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenCard}"
+                              CommandParameter="{Binding Id}"
+                              AutomationProperties.Name="Open the details"
+                              AutomationProperties.AutomationId="ShelfOpenButton"
+                              Content="Details" />
+                      <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenInDesktop}"
+                              CommandParameter="{Binding Id}"
+                              Visibility="{utu:AncestorBinding AncestorType=Page, Path=DataContext.CanOpenSessions, Converter={StaticResource BoolToVisibility}}"
+                              AutomationProperties.Name="Open in Claude Desktop"
+                              AutomationProperties.AutomationId="ShelfOpenInDesktopButton"
+                              Content="Open" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
     </Grid>
 
     <!-- Act on a feed item where it appears. Every action goes back to the item's source; dismissing and snoozing stay here. -->

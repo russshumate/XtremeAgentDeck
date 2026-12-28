@@ -121,6 +121,20 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 11, "the dismissed ticket out of the Feed");
         });
 
+        await Check("A card on the Shelf stays off the board, says when it needs you, and comes back with one click", async () =>
+        {
+            Press(Find("CardShelveButton").OfType<Button>().First(b => b.DataContext is CardView { Title: "Publish the relay image" }));
+            await WaitFor(() => VisibleCards().Count == 11, "the card off the board");
+            Expect(Text("ShelfText"), "Shelf (1 · 1 needs you)");
+            Expect(Text("BoardSummary"), "3 needs you");
+            Invoke("ShelfButton");
+            await WaitFor(() => IsShown("ShelfPanel") && IsShown("ShelfNeedsYou"), "the Shelf, showing it needs you");
+            Invoke("ShelfPutBackButton");
+            await WaitFor(() => IsShown("ShelfEmpty"), "the Shelf to empty");
+            Invoke("CloseShelfButton");
+            await WaitFor(() => VisibleCards().Count == 12, "the card back on the board");
+        });
+
         await Check("The approvals inbox lists the waiting steps, most urgent first", async () =>
         {
             Expect(Text("InboxText"), "(2)");
@@ -245,7 +259,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
     // A card is one button; the Open and Archive buttons laid over it share its data, so they are left out.
     private List<Button> VisibleCards() =>
         [.. All(window.Content!).OfType<Button>().Where(b => b.DataContext is CardView && IsVisible(b) && b.ActualHeight > 0
-            && AutomationProperties.GetAutomationId(b) is not ("CardArchiveButton" or "CardOpenButton"))];
+            && AutomationProperties.GetAutomationId(b) is not ("CardArchiveButton" or "CardOpenButton" or "CardShelveButton"))];
 
     private static IEnumerable<DependencyObject> All(DependencyObject root)
     {
