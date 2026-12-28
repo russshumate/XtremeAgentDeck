@@ -3,8 +3,23 @@ namespace XtremeAgentDeck.Core.Feed;
 using Board = XtremeAgentDeck.Core.Board;
 
 /// <summary>Made-up tickets for screenshots and demos. The keys, people and tasks are fictional.</summary>
-public sealed class SampleFeedSource(TimeProvider time) : IFeedSource, ITicketDirectory
+public sealed class SampleFeedSource(TimeProvider time) : IFeedSource, ITicketDirectory, IIssueFiler
 {
+    private readonly System.Collections.Concurrent.ConcurrentQueue<FeedItem> _reported = new();
+
+    /// <summary>Files a made-up ticket for the report: it shows in the sample feed, ready to start work on.</summary>
+    public ValueTask<IssueFiled> FileAsync(IssueReport report, CancellationToken ct)
+    {
+        var key = $"DECK-{50 + _reported.Count}";
+        _reported.Enqueue(new FeedItem($"sample:{key}", Name, key, report.Title, "You", time.GetUtcNow(), FeedReasons.Open)
+        {
+            Url = Board.SampleSessionSource.TicketSite + key,
+            Status = "To Do",
+            Body = report.WhatHappened,
+        });
+        return ValueTask.FromResult(new IssueFiled(true, $"Filed {key}. It shows in the feed, ready to start work on.", key, Board.SampleSessionSource.TicketSite + key));
+    }
+
     // Made-up epics, and where the sample sessions' tickets stand.
     private static readonly Dictionary<string, (string Title, string Status, string Epic)> Tickets = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -61,6 +76,7 @@ public sealed class SampleFeedSource(TimeProvider time) : IFeedSource, ITicketDi
 
         return ValueTask.FromResult(new FeedFetch(
         [
+            .. _reported,
             Ticket("DECK-38", "Outlook inbox as a feed source", "Ana Ruiz", 12, "Assigned to you", "To Do",
                 "Show the emails that need you in the feed, next to the tickets, and let an email start a session like a ticket does."),
             Ticket("DECK-26", "Turn a ticket into agent work", "Sam Lee", 55, "Changed", "In Review",

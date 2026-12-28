@@ -12,6 +12,11 @@ public partial class App : Application
     public App()
     {
         this.InitializeComponent();
+
+        // Errors are kept among the last log lines, so a report of a problem can say what went wrong.
+        UnhandledException += (_, e) => RecentLog.Shared.Add($"{DateTimeOffset.Now:HH:mm:ss} Error: {e.Exception?.GetType().Name}: {e.Message}");
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+            RecentLog.Shared.Add($"{DateTimeOffset.Now:HH:mm:ss} Error in the background: {e.Exception.InnerException?.GetType().Name}: {e.Exception.InnerException?.Message}");
     }
 
     protected Window? MainWindow { get; private set; }
@@ -45,6 +50,9 @@ public partial class App : Application
 
                         // Default filters for core Uno Platform namespaces
                         .CoreLogLevel(LogLevel.Warning);
+
+                    // The last lines stay in memory, masked into a report when you report a problem.
+                    logBuilder.AddProvider(new RecentLogProvider(RecentLog.Shared));
 
                     // Uno Platform namespace filter groups
                     // Uncomment individual methods to see more detailed logging
@@ -167,7 +175,7 @@ public partial class App : Application
 
                     services.AddSingleton(sp =>
                     {
-                        var hub = new FeedHub(sp.GetServices<IFeedSource>(), sp.GetRequiredService<TimeProvider>());
+                        var hub = new FeedHub(sp.GetServices<IFeedSource>(), sp.GetRequiredService<TimeProvider>()) { Log = RecentLog.Shared };
                         // A connection that changed is read again at once.
                         sp.GetRequiredService<ConnectionService>().Changed += (_, _) => hub.RefreshSoon();
                         sp.GetRequiredService<OutlookConnection>().Changed += (_, _) => hub.RefreshSoon();

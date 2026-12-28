@@ -22,6 +22,12 @@ public sealed partial record JiraConnection(string Site, string Email)
     /// <summary>The projects (spaces) to watch, by key, such as "SHOP". Empty for every project.</summary>
     public ImmutableList<string> Projects { get; init; } = [];
 
+    /// <summary>The project that problems reported from the app are filed in; blank for the first project watched.</summary>
+    public string ReportProject { get; init; } = "";
+
+    /// <summary>The project reports go to: the one chosen, or the first watched; blank when there is none.</summary>
+    public string ReportProjectOrFirst => ReportProject.Length > 0 ? ReportProject : Projects.FirstOrDefault() ?? "";
+
     /// <summary>The name the token is filed under in the secure store.</summary>
     public string SecretName => $"jira:{new Uri(Site).Host}:{Email.ToLowerInvariant()}";
 
@@ -277,6 +283,17 @@ public sealed class ConnectionService(ISettingsStore settings, ISecretStore secr
         {
             await settings.SaveAsync(ConnectionSettings.Section,
                 new ConnectionSettings(connection with { Projects = JiraConnection.ParseProjects(projects) }), ct);
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Changes the project that problems reported from the app are filed in.</summary>
+    public async ValueTask SaveJiraReportProjectAsync(string? project, CancellationToken ct)
+    {
+        if (await GetJiraAsync(ct) is { } connection)
+        {
+            var key = JiraConnection.ParseProjects(project).FirstOrDefault() ?? "";
+            await settings.SaveAsync(ConnectionSettings.Section, new ConnectionSettings(connection with { ReportProject = key }), ct);
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }

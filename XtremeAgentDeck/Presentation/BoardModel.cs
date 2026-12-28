@@ -294,14 +294,82 @@ public partial record BoardModel(
     /// <summary>Opens a card's details.</summary>
     public async ValueTask OpenCard(string id, CancellationToken ct)
     {
+        await ReportOpen.UpdateAsync(_ => false, ct);
         await NewSessionOpen.UpdateAsync(_ => false, ct);
         await InboxOpen.UpdateAsync(_ => false, ct);
         await OpenCardId.UpdateAsync(_ => id, ct);
     }
 
-    /// <summary>True while the side panel shows something: a card's details or a new session.</summary>
+    /// <summary>True while the side panel shows something: a card's details, a new session, the inbox or a report.</summary>
     public IFeed<bool> IsSidePanelOpen =>
-        Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen).Select(x => x.Item1 || x.Item2 || x.Item3);
+        Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4);
+
+    // ── Reporting a problem ─────────────────────────────────────────────────────
+
+    /// <summary>True while the form to report a problem is open.</summary>
+    public IState<bool> ReportOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>One line on what went wrong.</summary>
+    public IState<string> ReportSummary => State<string>.Value(this, () => "");
+
+    /// <summary>What you did, what you expected and what happened instead.</summary>
+    public IState<string> ReportText => State<string>.Value(this, () => "");
+
+    /// <summary>How filing the report went.</summary>
+    public IState<string> ReportMessage => State<string>.Value(this, () => "");
+
+    /// <summary>What the report carries besides your words.</summary>
+    public IState<string> ReportIncluded => State<string>.Value(this, () => "");
+
+    /// <summary>The app's version, as the report gives it.</summary>
+    public static string AppVersion =>
+        typeof(BoardModel).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "AppVersion")?.Value
+        ?? "unknown";
+
+    /// <summary>Opens the form to report a problem, saying what it will send besides your words.</summary>
+    public async ValueTask OpenReport(CancellationToken ct)
+    {
+        var report = await BuildReport(ct);
+        await CloseDetails(ct);
+        await NewSessionOpen.UpdateAsync(_ => false, ct);
+        await InboxOpen.UpdateAsync(_ => false, ct);
+        await ReportIncluded.UpdateAsync(_ => report.IncludedText, ct);
+        await ReportMessage.UpdateAsync(_ => "", ct);
+        await ReportOpen.UpdateAsync(_ => true, ct);
+    }
+
+    /// <summary>Closes the form.</summary>
+    public async ValueTask CloseReport(CancellationToken ct) => await ReportOpen.UpdateAsync(_ => false, ct);
+
+    /// <summary>Files the report as a ticket in the app's own project; it then shows in the feed, ready to start work on.</summary>
+    public async ValueTask FileReport(CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(await ReportSummary))
+        {
+            await ReportMessage.UpdateAsync(_ => "Say in one line what went wrong.", ct);
+            return;
+        }
+
+        await ReportMessage.UpdateAsync(_ => "Filing…", ct);
+        var result = await Hub.FileIssueAsync(await BuildReport(ct), ct);
+        await ReportMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await ReportSummary.UpdateAsync(_ => "", ct);
+            await ReportText.UpdateAsync(_ => "", ct);
+        }
+    }
+
+    private async ValueTask<IssueReport> BuildReport(CancellationToken ct)
+    {
+        var scope = await Scope;
+        var details = await Details;
+        var screen = "Board" + (scope is { IsAll: false } ? $", scope {scope.Name}" : "")
+            + (details is not null ? $", details of \u201C{details.Card.Title}\u201D" : "");
+        return IssueReport.Masked(await ReportSummary ?? "", await ReportText ?? "", AppVersion, screen,
+            RecentLog.Shared.Last(IssueReport.MaxLogLines), Runtime.Engine?.Masker ?? SecretMasker.Default);
+    }
 
     // ── Notifications ───────────────────────────────────────────────────────────
 
@@ -417,6 +485,7 @@ public partial record BoardModel(
         var open = !(await InboxOpen);
         if (open)
         {
+            await ReportOpen.UpdateAsync(_ => false, ct);
             await NewSessionOpen.UpdateAsync(_ => false, ct);
             await OpenCardId.UpdateAsync(_ => "", ct);
         }
@@ -504,6 +573,7 @@ public partial record BoardModel(
 
         await CloseDetails(ct);
         await ForgetTicket(ct);
+        await ReportOpen.UpdateAsync(_ => false, ct);
         await NewSessionMessage.UpdateAsync(_ => "", ct);
         await NewSessionOpen.UpdateAsync(_ => true, ct);
     }
@@ -588,6 +658,7 @@ public partial record BoardModel(
         await CloseDetails(ct);
         await ForgetTicket(ct);
         await StartedFrom.UpdateAsync(_ => item, ct);
+        await ReportOpen.UpdateAsync(_ => false, ct);
         await NewSessionMessage.UpdateAsync(_ => "", ct);
         await NewSessionOpen.UpdateAsync(_ => true, ct);
         await FindExistingWork(item, await NewRepository ?? "", ct);

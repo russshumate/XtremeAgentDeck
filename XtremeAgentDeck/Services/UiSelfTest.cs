@@ -130,6 +130,21 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => root.ActualTheme == before, "the theme to switch back");
         });
 
+        await Check("Report an issue files a ticket that shows in the Feed", async () =>
+        {
+            Invoke("ReportButton");
+            await WaitFor(() => IsShown("ReportPanel"), "the report form");
+            Expect(Text("ReportIncluded"), "Also sent: version", "log lines, masked");
+            One<TextBox>("ReportSummaryBox").Text = "The feed flickers when it refreshes";
+            One<TextBox>("ReportTextBox").Text = "It happens every minute.";
+            Invoke("FileReportButton");
+            await WaitFor(() => Text("ReportMessage").StartsWith("Filed DECK-50", StringComparison.Ordinal), "the ticket to be filed");
+            Invoke("CloseReportButton");
+            await WaitFor(() => !IsShown("ReportPanel"), "the report form to close");
+            // The Feed steps aside while the side panel is open; with it closed, the new ticket is there to start.
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().Any(i => i.Key == "DECK-50"), "the new ticket in the Feed");
+        });
+
         await Check("A narrow window stacks the board", async () =>
         {
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));

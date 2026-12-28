@@ -176,6 +176,9 @@ public sealed class FeedHub
     private readonly Dictionary<string, DateTimeOffset> _askedAt = new(StringComparer.OrdinalIgnoreCase);
     private ImmutableHashSet<string> _wanted = ImmutableHashSet.Create<string>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Where the hub notes what its sources did (a source that started failing, or recovered), for reports of problems.</summary>
+    public RecentLog? Log { get; init; }
+
     /// <summary>How long a ticket looked up for a card is kept before it is asked again.</summary>
     public TimeSpan TicketsKeptFor { get; init; } = TimeSpan.FromMinutes(5);
 
@@ -279,6 +282,31 @@ public sealed class FeedHub
         catch (Exception e) when (e is not OperationCanceledException)
         {
             result = new WorkStarted(false, e.Message);
+        }
+
+        RefreshSoon();
+        return result;
+    }
+
+    /// <summary>
+    /// Files a problem reported from the app with the first source that can, then asks the sources again soon, so
+    /// the new ticket shows in the feed.
+    /// </summary>
+    public async ValueTask<IssueFiled> FileIssueAsync(IssueReport report, CancellationToken ct)
+    {
+        if (_sources.OfType<IIssueFiler>().FirstOrDefault() is not { } filer)
+        {
+            return new IssueFiled(false, "No connected source can file tickets. Connect Jira in Settings.");
+        }
+
+        IssueFiled result;
+        try
+        {
+            result = await filer.FileAsync(report, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            result = new IssueFiled(false, e.Message);
         }
 
         RefreshSoon();
@@ -426,6 +454,12 @@ public sealed class FeedHub
         catch (Exception e)
         {
             fetch = FeedFetch.Failed(e.Message);
+        }
+
+        if (Log is { } log && (fetch.Problem != entry.Problem || fetch.IsConnected != entry.IsConnected || (fetch.Problem is null && fetch.Items.Count != entry.Items.Count)))
+        {
+            log.Add($"{now.ToLocalTime():HH:mm:ss} Feed {source.Name}: "
+                + (!fetch.IsConnected ? "not connected" : fetch.Problem is { } problem ? problem : $"{fetch.Items.Count} items"));
         }
 
         lock (_entries)

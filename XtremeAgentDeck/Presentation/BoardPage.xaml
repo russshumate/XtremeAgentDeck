@@ -616,6 +616,12 @@
                        AutomationProperties.AutomationId="AwayText" />
           </StackPanel>
         </Button>
+        <Button Command="{Binding OpenReport}"
+                ToolTipService.ToolTip="Report a problem with the app: it becomes a ticket in the app's own project"
+                AutomationProperties.Name="Report an issue"
+                AutomationProperties.AutomationId="ReportButton">
+          <FontIcon Glyph="&#xEBE8;" FontSize="16" />
+        </Button>
         <Button Command="{Binding OpenSettings}"
                 ToolTipService.ToolTip="Settings"
                 AutomationProperties.Name="Settings"
@@ -980,6 +986,63 @@
       </ScrollViewer>
       <TextBlock Grid.Row="2" Text="{Binding InboxMessage}" Margin="16,8,20,16" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                  AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="InboxMessage" />
+    </Grid>
+
+    <!-- Report a problem with the app: it is filed as a ticket in the app's own project, and shows in the feed. -->
+    <Grid x:Name="ReportPanel"
+          RowDefinitions="Auto,*"
+          Visibility="{Binding ReportOpen, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="ReportPanel">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+        <Button Command="{Binding CloseReport}"
+                ToolTipService.ToolTip="Close"
+                AutomationProperties.Name="Close the report"
+                AutomationProperties.AutomationId="CloseReportButton">
+          <FontIcon Glyph="&#xE8BB;" FontSize="14" />
+        </Button>
+        <TextBlock Grid.Column="1" Text="Report an issue" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
+                   AutomationProperties.HeadingLevel="Level2" />
+      </Grid>
+      <ScrollViewer Grid.Row="1">
+        <StackPanel Spacing="16" Padding="20,4,20,24">
+          <TextBlock Text="Something went wrong? It becomes a ticket in the app's own project, and shows in the feed, so an agent can pick it up."
+                     Style="{StaticResource BodyTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+          <TextBox Header="What went wrong"
+                   PlaceholderText="One line, such as: the feed shows a ticket twice"
+                   Text="{Binding ReportSummary, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                   AutomationProperties.Name="What went wrong"
+                   AutomationProperties.AutomationId="ReportSummaryBox" />
+          <TextBox Header="What happened"
+                   PlaceholderText="What you did, what you expected, and what happened instead"
+                   AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120"
+                   Text="{Binding ReportText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                   AutomationProperties.Name="What happened"
+                   AutomationProperties.AutomationId="ReportTextBox" />
+          <TextBlock Text="{Binding ReportIncluded}"
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords"
+                     AutomationProperties.AutomationId="ReportIncluded" />
+          <Button Style="{StaticResource AccentButtonStyle}"
+                  HorizontalAlignment="Stretch"
+                  Command="{Binding FileReport}"
+                  AutomationProperties.Name="File the ticket"
+                  AutomationProperties.AutomationId="FileReportButton">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <FontIcon Glyph="&#xEBE8;" FontSize="14" />
+              <TextBlock Text="File the ticket" />
+            </StackPanel>
+          </Button>
+          <TextBlock Text="{Binding ReportMessage}"
+                     Style="{StaticResource BodyTextBlockStyle}"
+                     TextWrapping="Wrap"
+                     IsTextSelectionEnabled="True"
+                     AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="ReportMessage" />
+        </StackPanel>
+      </ScrollViewer>
     </Grid>
 
     <!-- A new session: a repository, a task, and a branch and worktree of its own. -->

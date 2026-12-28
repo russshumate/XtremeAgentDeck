@@ -183,7 +183,7 @@ public class FeedHubTests
     internal static FeedItem Item(string id, string key, int minutesAgo) =>
         new(id, "test", key, $"Title of {key}", "Someone", Now.AddMinutes(-minutesAgo), "Changed");
 
-    private sealed class FakeSource(string name, params FeedItem[] items) : IFeedSource
+    internal sealed class FakeSource(string name, params FeedItem[] items) : IFeedSource
     {
         public ImmutableList<FeedItem> Items { get; set; } = [.. items];
 

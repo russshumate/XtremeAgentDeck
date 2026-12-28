@@ -14,8 +14,36 @@ namespace XtremeAgentDeck.Core.Feed;
 /// project to go by, only the open tickets assigned to you and the watched ones that changed. Its one write:
 /// when you start work on a ticket, it moves the ticket to In Progress.
 /// </summary>
-public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker, ITicketDirectory
+public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker, ITicketDirectory, IIssueFiler
 {
+    /// <summary>
+    /// Files a problem reported from the app as a Bug (or a Task, where the project has no Bug type) in the
+    /// project chosen for reports, labelled so it can be found again.
+    /// </summary>
+    public async ValueTask<IssueFiled> FileAsync(IssueReport report, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn)
+        {
+            return new IssueFiled(false, "Connect Jira in Settings to report problems as tickets.");
+        }
+
+        var project = signIn.Connection.ReportProjectOrFirst;
+        if (!ProjectKey().IsMatch(project))
+        {
+            return new IssueFiled(false, "Choose the project for reports in Settings > Connections > Jira.");
+        }
+
+        try
+        {
+            var key = await client.CreateIssueAsync(signIn.Connection, signIn.Token, project, report, ct);
+            return new IssueFiled(true, $"Filed {key}. It shows in the feed, ready to start work on.", key, $"{signIn.Connection.Site}/browse/{key}");
+        }
+        catch (JiraException e)
+        {
+            return new IssueFiled(false, $"Couldn't file the ticket: {e.Message}");
+        }
+    }
+
     /// <summary>
     /// How many tickets one fetch reads at most, over as many pages as that takes. Not a cap on the feed: a
     /// guard against a search that never ends. Every open ticket of a project fits well under it.
@@ -447,6 +475,68 @@ public static partial class JiraSearch
 
     [GeneratedRegex(@"\n{3,}")]
     private static partial Regex MultipleBlankLines();
+}
+
+/// <summary>Creating a ticket.</summary>
+public static class JiraIssues
+{
+    /// <summary>The label on tickets filed from the app.</summary>
+    public const string ReportLabel = "reported-from-app";
+
+    /// <summary>Creates the ticket for a report and returns its key: a Bug, or a Task where Jira refuses a Bug.</summary>
+    public static async Task<string> CreateIssueAsync(
+        this JiraClient client, JiraConnection connection, string token, string project, IssueReport report, CancellationToken ct)
+    {
+        try
+        {
+            return await CreateAsync(client, connection, token, project, report, "Bug", ct);
+        }
+        catch (JiraException e) when (e.Status == System.Net.HttpStatusCode.BadRequest)
+        {
+            return await CreateAsync(client, connection, token, project, report, "Task", ct);
+        }
+    }
+
+    private static async Task<string> CreateAsync(
+        JiraClient client, JiraConnection connection, string token, string project, IssueReport report, string type, CancellationToken ct)
+    {
+        using var post = JiraClient.Request(HttpMethod.Post, connection, token, "/rest/api/3/issue");
+        post.Content = JsonContent.Create(new
+        {
+            fields = new
+            {
+                project = new { key = project },
+                summary = report.Title.Length > 250 ? report.Title[..250] : report.Title,
+                issuetype = new { name = type },
+                labels = new[] { ReportLabel },
+                description = Description(report),
+            },
+        });
+        using var json = await client.SendAsync(post, connection, ct);
+        return JiraClient.Text(json.RootElement, "key") is { Length: > 0 } key ? key : throw new JiraException("Jira didn't say which ticket it made.");
+    }
+
+    /// <summary>The ticket's text, in Atlassian Document Format: what happened, then the app's version, the screen and the log.</summary>
+    public static object Description(IssueReport report)
+    {
+        static object Paragraph(string text) => new { type = "paragraph", content = new object[] { new { type = "text", text } } };
+        var blocks = new List<object>();
+        foreach (var para in report.WhatHappened.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            blocks.Add(Paragraph(para));
+        }
+
+        blocks.Add(new { type = "heading", attrs = new { level = 3 }, content = new object[] { new { type = "text", text = "Where" } } });
+        blocks.Add(Paragraph($"Version {report.AppVersion}. Screen: {report.Screen}."));
+        if (!report.LogLines.IsEmpty)
+        {
+            blocks.Add(new { type = "heading", attrs = new { level = 3 }, content = new object[] { new { type = "text", text = "Recent log (masked)" } } });
+            blocks.Add(new { type = "codeBlock", content = new object[] { new { type = "text", text = string.Join("\n", report.LogLines) } } });
+        }
+
+        blocks.Add(Paragraph("Reported from inside XtremeAgentDeck."));
+        return new { type = "doc", version = 1, content = blocks };
+    }
 }
 
 /// <summary>Moving a ticket through its workflow.</summary>

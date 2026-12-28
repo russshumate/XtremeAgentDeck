@@ -42,4 +42,8 @@
     </UnoFeatures>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- The version the app reports about itself, such as in a report of a problem. -->
+    <AssemblyMetadata Include="AppVersion" Value="$(ApplicationDisplayVersion)" />
+  </ItemGroup>
 </Project>

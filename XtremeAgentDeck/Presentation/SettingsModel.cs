@@ -193,6 +193,9 @@ public partial record SettingsModel(
     /// <summary>The projects (spaces) to watch, as typed: "SHOP, BILL".</summary>
     public IState<string> JiraProjects => State<string>.Value(this, () => "");
 
+    /// <summary>The project that problems reported from the app are filed in, as typed; blank for the first watched.</summary>
+    public IState<string> JiraReportProject => State<string>.Value(this, () => "");
+
     /// <summary>How the last action on the Jira row went.</summary>
     public IState<string> JiraMessage => State<string>.Value(this, () => "");
 
@@ -226,8 +229,9 @@ public partial record SettingsModel(
     public async ValueTask SaveJiraProjects(CancellationToken ct)
     {
         await Connections.SaveJiraProjectsAsync(await JiraProjects, ct);
+        await Connections.SaveJiraReportProjectAsync(await JiraReportProject, ct);
         Hub.RefreshSoon();
-        await JiraMessage.UpdateAsync(_ => "Saved the projects to watch.", ct);
+        await JiraMessage.UpdateAsync(_ => "Saved the projects to watch, and the one for reports.", ct);
         await RefreshJira(ct);
     }
 
@@ -257,6 +261,7 @@ public partial record SettingsModel(
         await JiraSite.UpdateAsync(_ => connection.Site, ct);
         await JiraEmail.UpdateAsync(_ => connection.Email, ct);
         await JiraProjects.UpdateAsync(_ => string.Join(", ", connection.Projects), ct);
+        await JiraReportProject.UpdateAsync(_ => connection.ReportProject, ct);
         var synced = Hub.Snapshot().Sources.FirstOrDefault(s => s.Id == "jira")?.LastFetched;
         var status = $"Connected as {connection.AccountName}"
             + (synced is { } at ? $"  ·  last synced {at.ToLocalTime():HH:mm}" : "");
