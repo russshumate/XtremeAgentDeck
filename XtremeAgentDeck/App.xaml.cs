@@ -139,6 +139,10 @@ public partial class App : Application
                     services.AddSingleton<IShelfStore>(_ => IsSampleMode()
                         ? JsonFileShelfStore.ForCurrentUser("sample-shelf.json")
                         : JsonFileShelfStore.ForCurrentUser());
+                    // Which feed items you have seen, for Unread only.
+                    services.AddSingleton<IFeedSeenStore>(sp => IsSampleMode()
+                        ? new InMemoryFeedSeenStore(sp.GetRequiredService<TimeProvider>())
+                        : JsonFileFeedSeenStore.ForCurrentUser(sp.GetRequiredService<TimeProvider>()));
                     // Dismissed and snoozed feed items are kept by whoever shows the board, like pauses.
                     services.AddSingleton<IFeedHiddenStore>(_ => IsSampleMode() ? new InMemoryFeedHiddenStore() : JsonFileFeedHiddenStore.ForCurrentUser());
                     services.AddSingleton<IScopeStore>(_ => IsSampleMode()

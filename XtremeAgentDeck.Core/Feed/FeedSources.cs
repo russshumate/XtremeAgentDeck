@@ -32,6 +32,9 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     /// <summary>The code repository it belongs to, as "owner/name", for items that live with the code (GitHub issues).</summary>
     public string Repository { get; init; } = "";
 
+    /// <summary>True when it changed since you last saw it (worked out on the board, per device).</summary>
+    public bool IsUnread { get; init; }
+
     /// <summary>True when it is yours to act on: a ticket assigned to you, mail addressed to you.</summary>
     public bool IsMine { get; init; }
 

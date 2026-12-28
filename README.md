@@ -105,7 +105,7 @@ Every card says which tickets its session works on, however it was started: the 
 
 **Open** (on a card, or in its details with Ctrl+O) brings the session up in Claude Desktop, ready to type, whether it is running or ended, with `claude --desktop --resume` from the session's folder (Claude Code 2.1.285 or later, and a Claude subscription). A session still running in a terminal stays there. When Claude Desktop can't take a session, its details say why and offer **Resume in a terminal** instead.
 
-Search narrows the board to the sessions that match, in every column at once.
+Search narrows the board to the sessions that match, in every column at once, and the Feed to the items that match, with the same rule. Under the Feed's filters, a button per source shows only that source's items, and **Unread only** shows what changed since you last looked at it (acting on an item or starting work on it marks it seen; **Mark all read** clears them all). What you have seen is kept on this device.
 
 The board works from the keyboard: Tab to a card, the arrow keys move between cards and columns (and on into the next project), Enter opens a card, Escape closes it, Ctrl+F or / jumps to the search box, and Ctrl+N starts a new session.
 

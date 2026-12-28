@@ -317,11 +317,19 @@
               Padding="12,10"
               AutomationProperties.Name="{Binding Heading}">
         <StackPanel Spacing="4">
-          <TextBlock Text="{Binding Heading}"
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+          <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                   Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                   Visibility="{Binding IsUnread, Converter={StaticResource BoolToVisibility}}"
+                   ToolTipService.ToolTip="Changed since you last looked"
+                   AutomationProperties.Name="Unread"
+                   AutomationProperties.AutomationId="FeedUnreadDot" />
+          <TextBlock Grid.Column="1" Text="{Binding Heading}"
                      Style="{StaticResource BodyStrongTextBlockStyle}"
                      TextWrapping="WrapWholeWords"
                      MaxLines="2"
                      TextTrimming="CharacterEllipsis" />
+          </Grid>
           <TextBlock Text="{Binding Byline}"
                      Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -379,7 +387,7 @@
     <!-- The Feed column, the board's first: the open work waiting to be started, from every source, newest first;
          then how each source is doing. A ticket that has a session leaves it, and the session's card takes its place. -->
     <DataTemplate x:Key="FeedPanelTemplate">
-      <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="8">
         <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
@@ -420,7 +428,42 @@
             <TextBlock Text="{Binding FeedChangedText}" Style="{StaticResource CaptionTextBlockStyle}" />
           </RadioButton>
         </StackPanel>
-        <Border Grid.Row="2"
+        <StackPanel Grid.Row="2" Spacing="4" AutomationProperties.AutomationId="FeedSourceFilters">
+          <ScrollViewer HorizontalScrollBarVisibility="Hidden" HorizontalScrollMode="Enabled" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
+            <ItemsControl ItemsSource="{Binding FeedSources}" IsTabStop="False" AutomationProperties.AutomationId="FeedSources">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="4" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Padding="8,2" MinHeight="0"
+                          Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PickFeedSource}"
+                          CommandParameter="{Binding Name}"
+                          AutomationProperties.Name="{Binding Text}"
+                          AutomationProperties.AutomationId="FeedSourceButton">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <FontIcon Glyph="{Binding Glyph}" FontSize="10" />
+                      <TextBlock Text="{Binding Text}" Style="{StaticResource CaptionTextBlockStyle}" />
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <Grid ColumnDefinitions="*,Auto" Padding="4,0">
+            <CheckBox IsChecked="{Binding FeedUnreadOnly, Mode=TwoWay}" MinWidth="0"
+                      AutomationProperties.Name="Unread only"
+                      AutomationProperties.AutomationId="FeedUnreadOnly">
+              <TextBlock Text="{Binding FeedUnreadText}" Style="{StaticResource CaptionTextBlockStyle}" />
+            </CheckBox>
+            <HyperlinkButton Grid.Column="1" Content="Mark all read" Padding="4,0" FontSize="12"
+                             Command="{Binding MarkAllRead}"
+                             AutomationProperties.AutomationId="MarkAllReadButton" />
+          </Grid>
+        </StackPanel>
+        <Border Grid.Row="3"
                 Background="{ThemeResource LayerFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
@@ -445,7 +488,7 @@
           </StackPanel>
         </ScrollViewer>
         </Border>
-        <TextBlock Grid.Row="3"
+        <TextBlock Grid.Row="4"
                    Text="{Binding FeedStatus}"
                    Style="{StaticResource CaptionTextBlockStyle}"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -559,9 +602,9 @@
                Grid.Column="1"
                Width="320"
                VerticalAlignment="Center"
-               PlaceholderText="Search sessions (Ctrl+F or /)"
+               PlaceholderText="Search sessions and the feed (Ctrl+F or /)"
                Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-               AutomationProperties.Name="Search sessions"
+               AutomationProperties.Name="Search sessions and the feed"
                AutomationProperties.AutomationId="SearchBox" />
       <!-- The board's buttons: they scroll sideways when the screen is too narrow for all of them. -->
       <ScrollViewer x:Name="HeaderButtons" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"

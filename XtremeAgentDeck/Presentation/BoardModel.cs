@@ -22,8 +22,52 @@ public partial record BoardModel(
     DeckNotifications Notices,
     ISessionOpener Opener,
     IFeedHiddenStore HiddenStore,
-    IShelfStore ShelfStore)
+    IShelfStore ShelfStore,
+    IFeedSeenStore SeenStore)
 {
+    // ── Searching and filtering the feed ────────────────────────────────────────
+
+    /// <summary>Which feed items you have seen here.</summary>
+    public IState<FeedSeen> FeedSeenState => State.Async(this, async ct => await SeenStore.LoadAsync(ct));
+
+    /// <summary>The source the feed shows; "All sources" for every one.</summary>
+    public IState<string> FeedSourceName => State<string>.Value(this, () => FeedSourceChoice.AllName);
+
+    /// <summary>True to show only what changed since you last saw it.</summary>
+    public IState<bool> FeedUnreadOnly => State<bool>.Value(this, () => false);
+
+    /// <summary>The waiting items, each marked unread or not.</summary>
+    private IFeed<IImmutableList<FeedItem>> FeedMarked =>
+        Feed.Combine(FeedWaiting, FeedSeenState).Select(x => (IImmutableList<FeedItem>)(x.Item2 is { } seen ? FeedSearch.MarkUnread(x.Item1, seen) : x.Item1.ToImmutableList()));
+
+    /// <summary>The sources to filter by, with how many items each has, and the one chosen marked.</summary>
+    public IListFeed<FeedSourceChoice> FeedSources => Feed.Combine(FeedMarked, FeedSourceName)
+        .Select(x => (IImmutableList<FeedSourceChoice>)FeedSearch.Sources(x.Item1, x.Item2)).AsListFeed();
+
+    /// <summary>The Unread only box: how many are unread.</summary>
+    public IFeed<string> FeedUnreadText => FeedMarked.Select(i => $"Unread only ({i.Count(x => x.IsUnread)})");
+
+    /// <summary>Shows only one source's items, or every source's.</summary>
+    public async ValueTask PickFeedSource(string source, CancellationToken ct) => await FeedSourceName.UpdateAsync(_ => source, ct);
+
+    /// <summary>Marks every item read.</summary>
+    public async ValueTask MarkAllRead(CancellationToken ct)
+    {
+        var seen = FeedSeen.AllRead(Time.GetUtcNow());
+        await FeedSeenState.UpdateAsync(_ => seen, ct);
+        await SeenStore.SaveAsync(seen, ct);
+    }
+
+    private async ValueTask MarkSeen(FeedItem item, CancellationToken ct)
+    {
+        if (await FeedSeenState is { } seen)
+        {
+            var next = seen.MarkSeen(item);
+            await FeedSeenState.UpdateAsync(_ => next, ct);
+            await SeenStore.SaveAsync(next, ct);
+        }
+    }
+
     // ── The Shelf ───────────────────────────────────────────────────────────────
 
     /// <summary>The sessions on the Shelf, remembered between runs: off the board, still running, whatever they do.</summary>
@@ -131,6 +175,7 @@ public partial record BoardModel(
         await ReportOpen.UpdateAsync(_ => false, ct);
         await ShelfOpen.UpdateAsync(_ => false, ct);
         await ActingOn.UpdateAsync(_ => item, ct);
+        await MarkSeen(item, ct);
         await ActText.UpdateAsync(_ => "", ct);
         await ActMessage.UpdateAsync(_ => "", ct);
         await ActActions.UpdateAsync(_ => FeedItemActions.None, ct);
@@ -387,12 +432,14 @@ public partial record BoardModel(
     public async ValueTask SetFeedFilter(string filter, CancellationToken ct) =>
         await FeedFilterName.UpdateAsync(_ => FeedColumn.Parse(filter).ToString(), ct);
 
+    /// <remarks>The board's search box narrows the feed too, with the same rule as the cards.</remarks>
     private IFeed<(IImmutableList<FeedItem> Items, FeedFilter Filter)> FilteredFeed =>
-        Feed.Combine(FeedWaiting, FeedFilterName).Select(x =>
+        Feed.Combine(FeedMarked, FeedFilterName, FeedSourceName, FeedUnreadOnly, Search).Select(x =>
         {
             var filter = FeedColumn.Parse(x.Item2);
             var now = Time.GetUtcNow();
-            return ((IImmutableList<FeedItem>)x.Item1.Where(i => FeedColumn.Passes(i, filter, now)).ToImmutableList(), filter);
+            var shown = FeedSearch.Apply(x.Item1.Where(i => FeedColumn.Passes(i, filter, now)), x.Item3, x.Item4, x.Item5);
+            return ((IImmutableList<FeedItem>)shown, filter);
         });
 
     /// <summary>The items in the Feed column, newest first.</summary>
@@ -952,6 +999,7 @@ public partial record BoardModel(
         await CloseDetails(ct);
         await ForgetTicket(ct);
         await StartedFrom.UpdateAsync(_ => item, ct);
+        await MarkSeen(item, ct);
         await ShelfOpen.UpdateAsync(_ => false, ct);
         await ReportOpen.UpdateAsync(_ => false, ct);
         await ActOpen.UpdateAsync(_ => false, ct);

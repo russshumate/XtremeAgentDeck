@@ -110,6 +110,23 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 12, "everything waiting again");
         });
 
+        await Check("The search box, a source and Unread only narrow the Feed", async () =>
+        {
+            One<TextBox>("SearchBox").Text = "relay";
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().All(i => FeedSearch.Matches(i, "relay"))
+                && One<ItemsControl>("FeedItems").Items.Count == 1, "the one feed item about the relay");
+            One<TextBox>("SearchBox").Text = "";
+            Press(Find("FeedSourceButton").OfType<Button>().First(b => b.DataContext is FeedSourceChoice { Name: "Outlook" }));
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 2, "the two emails");
+            Press(Find("FeedSourceButton").OfType<Button>().First(b => b.DataContext is FeedSourceChoice { Name: FeedSourceChoice.AllName }));
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 12, "every source again");
+            One<CheckBox>("FeedUnreadOnly").IsChecked = true;
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count is > 0 and < 12
+                && One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().All(i => i.IsUnread), "only the unread items");
+            One<CheckBox>("FeedUnreadOnly").IsChecked = false;
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 12, "everything again");
+        });
+
         await Check("A feed item can be acted on where it appears: moved in its source, and dismissed here", async () =>
         {
             Press(Find("FeedActButton").OfType<Button>().First(b => b.DataContext is FeedItem { Key: "DECK-44" }));
