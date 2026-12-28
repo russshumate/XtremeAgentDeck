@@ -354,6 +354,19 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("TriggersPausedBar"), "triggers to resume");
         });
 
+        await Check("While you were away: what finished, what shipped, what is stuck and why, and what needs you first", async () =>
+        {
+            Invoke("DigestButton");
+            await WaitFor(() => IsShown("DigestPanel") && Text("DigestHeadline").StartsWith("Since ", StringComparison.Ordinal), "the digest");
+            var sections = One<ItemsControl>("DigestSections").Items.Cast<DigestSection>().ToList();
+            Same(string.Join(" | ", sections.Select(x => x.Title)), "What finished | What shipped | What is stuck, and why | What needs you first", "parts in order");
+            Same(sections[0].Items.Any(i => i.Detail == "Ready to ship"), true, "a session that finished ready to ship");
+            Same(sections[1].Items.Any(i => i.Text.Contains("You approved and merged PR #26", StringComparison.Ordinal)), true, "the merge you made");
+            Same(sections[3].Items.Count > 0, true, "something needing you");
+            Invoke("DigestReadButton");
+            await WaitFor(() => !IsShown("DigestPanel"), "the digest to close");
+        });
+
         await Check("A narrow window stacks the board", async () =>
         {
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));

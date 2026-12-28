@@ -22,7 +22,8 @@ public partial record BoardModel(
     ISessionOpener Opener,
     IFeedHiddenStore HiddenStore,
     IShelfStore ShelfStore,
-    IFeedSeenStore SeenStore)
+    IFeedSeenStore SeenStore,
+    ISettingsStore Settings)
 {
     // ── Searching and filtering the feed ────────────────────────────────────────
 
@@ -586,6 +587,7 @@ public partial record BoardModel(
     /// <summary>Opens a card's details.</summary>
     public async ValueTask OpenCard(string id, CancellationToken ct)
     {
+        await DigestOpen.UpdateAsync(_ => false, ct);
         await ShelfOpen.UpdateAsync(_ => false, ct);
         await ReportOpen.UpdateAsync(_ => false, ct);
         await ActOpen.UpdateAsync(_ => false, ct);
@@ -596,7 +598,8 @@ public partial record BoardModel(
 
     /// <summary>True while the side panel shows something: a card's details, a new session, the inbox or a report.</summary>
     public IFeed<bool> IsSidePanelOpen =>
-        Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6);
+        Feed.Combine(Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6), DigestOpen)
+            .Select(x => x.Item1 || x.Item2);
 
     // ── Reporting a problem ─────────────────────────────────────────────────────
 
@@ -775,6 +778,57 @@ public partial record BoardModel(
         {
             Runtime.Board.AutopilotChanged -= OnChanged;
         }
+    }
+
+    // ── "While you were away" ───────────────────────────────────────────────────
+
+    /// <summary>True while the digest shows in the side panel.</summary>
+    public IState<bool> DigestOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>The digest as it was built when opened.</summary>
+    public IState<AwayDigest> Digest => State<AwayDigest>.Empty(this);
+
+    /// <summary>The digest's first line: since when, and how much in each part.</summary>
+    public IFeed<string> DigestHeadline => Digest.Select(d => d.Headline(Time.GetUtcNow()));
+
+    /// <summary>The digest's four parts, in order.</summary>
+    public IListFeed<DigestSection> DigestSections => Digest.Select(d => (IImmutableList<DigestSection>)d.Sections).AsListFeed();
+
+    /// <summary>
+    /// Builds the digest of everything since you last read one on this device, and shows it: what finished, what
+    /// shipped, what is stuck and why, and what needs you first.
+    /// </summary>
+    public async ValueTask OpenDigest(CancellationToken ct)
+    {
+        var saved = await Settings.LoadAsync(DigestSettings.Section, new DigestSettings(), ct);
+        var now = Time.GetUtcNow();
+        var cards = await Source.GetSessionsAsync(ct);
+        var digest = AwayDigest.Build(saved.Since(now), now, cards, Runtime.Board.Approvals, Runtime.Board.Autopilot?.Recent ?? []);
+        await Digest.UpdateAsync(_ => digest, ct);
+        await ShelfOpen.UpdateAsync(_ => false, ct);
+        await ReportOpen.UpdateAsync(_ => false, ct);
+        await ActOpen.UpdateAsync(_ => false, ct);
+        await NewSessionOpen.UpdateAsync(_ => false, ct);
+        await InboxOpen.UpdateAsync(_ => false, ct);
+        await OpenCardId.UpdateAsync(_ => "", ct);
+        await DigestOpen.UpdateAsync(_ => true, ct);
+    }
+
+    /// <summary>Done reading: the next digest starts from now.</summary>
+    public async ValueTask MarkDigestRead(CancellationToken ct)
+    {
+        await Settings.SaveAsync(DigestSettings.Section, new DigestSettings { LastRead = Time.GetUtcNow() }, ct);
+        await DigestOpen.UpdateAsync(_ => false, ct);
+    }
+
+    /// <summary>Closes the digest without marking it read.</summary>
+    public async ValueTask CloseDigest(CancellationToken ct) => await DigestOpen.UpdateAsync(_ => false, ct);
+
+    /// <summary>Opens the card a digest line is about.</summary>
+    public async ValueTask OpenDigestCard(string id, CancellationToken ct)
+    {
+        await DigestOpen.UpdateAsync(_ => false, ct);
+        await OpenCard(id, ct);
     }
 
     /// <summary>True while the kill switch holds triggers: the board says so, with Resume.</summary>
@@ -1234,8 +1288,14 @@ public partial record BoardModel(
     /// <summary>Turns Away mode on or off, on the host.</summary>
     public async ValueTask ToggleAway(CancellationToken ct)
     {
-        var result = await Runtime.Link.SendAsync(new AwayCommand(!Runtime.Board.Status.Away), ct);
+        var wasAway = Runtime.Board.Status.Away;
+        var result = await Runtime.Link.SendAsync(new AwayCommand(!wasAway), ct);
         await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (wasAway && result.Succeeded)
+        {
+            // Back at the desk: what happened while you were away comes first.
+            await OpenDigest(ct);
+        }
     }
 
     private async IAsyncEnumerable<HostStatus> WatchHostStatus([EnumeratorCancellation] CancellationToken ct)

@@ -899,7 +899,8 @@ public sealed class Autopilot : IHostAutomation
             {
                 Triggers = _triggers,
                 Sources = SourceNames,
-                Recent = [.. _memory.Journal.TakeLast(30).Reverse()],
+                // Enough for a "while you were away" digest on any device: the last three days, at most 120 lines.
+                Recent = [.. _memory.Journal.Where(e => e.At >= Time.GetUtcNow().AddDays(-3)).TakeLast(120).Reverse()],
                 Limits = _limits,
                 Guardrails = _guardrails,
                 Running = running,

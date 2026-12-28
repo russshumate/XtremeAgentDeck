@@ -739,6 +739,12 @@
                        AutomationProperties.AutomationId="AwayText" />
           </StackPanel>
         </Button>
+        <Button Command="{Binding OpenDigest}"
+                ToolTipService.ToolTip="While you were away: what finished, what shipped, what is stuck, and what needs you first"
+                AutomationProperties.Name="While you were away"
+                AutomationProperties.AutomationId="DigestButton">
+          <FontIcon Glyph="&#xE81C;" FontSize="16" />
+        </Button>
         <Button Command="{Binding OpenAutopilot}"
                 ToolTipService.ToolTip="Autopilot: what starts on its own, limits, and what never happens without you"
                 AutomationProperties.Name="Autopilot"
@@ -1120,6 +1126,65 @@
         </StackPanel>
         <TextBlock Text="{Binding ActionMessage}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ActionMessage" />
+      </StackPanel>
+    </Grid>
+
+    <!-- While you were away: what finished, what shipped, what is stuck and why, what needs you first. -->
+    <Grid x:Name="DigestPanel"
+          RowDefinitions="Auto,*,Auto"
+          Visibility="{Binding DigestOpen, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="DigestPanel">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+        <Button Command="{Binding CloseDigest}"
+                ToolTipService.ToolTip="Close the digest"
+                AutomationProperties.Name="Close the digest"
+                AutomationProperties.AutomationId="CloseDigestButton">
+          <FontIcon Glyph="&#xE8BB;" FontSize="14" />
+        </Button>
+        <StackPanel Grid.Column="1">
+          <TextBlock Text="While you were away" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="{Binding DigestHeadline}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AutomationId="DigestHeadline" />
+        </StackPanel>
+      </Grid>
+      <ScrollViewer Grid.Row="1">
+        <ItemsControl ItemsSource="{Binding DigestSections}" Padding="16,0,20,16" IsTabStop="False" AutomationProperties.AutomationId="DigestSections">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Spacing="6" Margin="0,0,0,16">
+                <TextBlock Text="{Binding Heading}" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3" />
+                <TextBlock Text="{Binding EmptyText}" Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
+                <ItemsControl ItemsSource="{Binding Items}" IsTabStop="False">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="10,6" Margin="0,0,0,4"
+                              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenDigestCard}"
+                              CommandParameter="{Binding SessionId}"
+                              IsEnabled="{Binding HasCard}"
+                              AutomationProperties.Name="{Binding Text}"
+                              AutomationProperties.AutomationId="DigestItem">
+                        <StackPanel>
+                          <TextBlock Text="{Binding Text}" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                     Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <StackPanel Grid.Row="2" Padding="16,8,20,16" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+        <Button Command="{Binding MarkDigestRead}" Content="Done reading" Style="{StaticResource AccentButtonStyle}"
+                ToolTipService.ToolTip="The next digest starts from now"
+                AutomationProperties.AutomationId="DigestReadButton" />
       </StackPanel>
     </Grid>
 
