@@ -26,11 +26,23 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     /// <summary>True when the item is finished in its source (a closed ticket); work tied to an open one isn't ready to archive.</summary>
     public bool IsDone { get; init; }
 
+    /// <summary>The key as it is shown, when it differs from the one branches are named after ("shop#12" for "shop-12").</summary>
+    public string KeyText { get; init; } = "";
+
+    /// <summary>The code repository it belongs to, as "owner/name", for items that live with the code (GitHub issues).</summary>
+    public string Repository { get; init; } = "";
+
+    /// <summary>True when it changed since you last saw it (worked out on the board, per device).</summary>
+    public bool IsUnread { get; init; }
+
+    /// <summary>True when it is yours to act on: a ticket assigned to you, mail addressed to you.</summary>
+    public bool IsMine { get; init; }
+
     /// <summary>How long ago it changed, as short text ("4m", "2h").</summary>
     public string AgeText { get; init; } = "";
 
     /// <summary>The key and title together, as the item's heading.</summary>
-    public string Heading => Key.Length > 0 ? $"{Key}  {Title}" : Title;
+    public string Heading => (KeyText.Length > 0 ? KeyText : Key) is { Length: > 0 } key ? $"{key}  {Title}" : Title;
 
     /// <summary>The line under the heading: source, reason, who and when.</summary>
     public string Byline => string.Join("  ·  ", new[] { Source, Reason, Who, AgeText }.Where(s => s.Length > 0));
@@ -45,17 +57,33 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     public FeedItem At(DateTimeOffset now) => this with { AgeText = BoardBuilder.FormatAge(now - When) };
 }
 
+/// <summary>The words the feed uses for why an item is there.</summary>
+public static class FeedReasons
+{
+    public const string AssignedToYou = "Assigned to you";
+    public const string Changed = "Changed";
+    public const string Open = "Open";
+}
+
 /// <summary>What the board asks its sources for: the items in one scope of your work.</summary>
 public sealed record FeedQuery(BoardScope Scope)
 {
     /// <summary>Everything, with no scope.</summary>
     public static FeedQuery All { get; } = new(BoardScope.All);
 
-    /// <summary>True when the item belongs to the scope: its key, or a key its title mentions.</summary>
+    /// <summary>
+    /// True when the item belongs to the scope: its key, or a key its title mentions. An item with no key (an
+    /// email, a message) also belongs when its title names the scope.
+    /// </summary>
     public bool Includes(FeedItem item) =>
         Scope.IsAll
         || (item.Key.Length > 0 && Scope.IncludesTicket(item.Key))
-        || Scope.MentionsKey(item.Title);
+        || Scope.MentionsKey(item.Title)
+        || (item.Key.Length == 0 && Scope.Name.Length > 2 && item.Title.Contains(Scope.Name, StringComparison.OrdinalIgnoreCase))
+        || (item.Repository.Length > 0 && Scope.Repositories.Any(r => RepositoryName(r).Equals(item.Repository.Split('/')[^1], StringComparison.OrdinalIgnoreCase)));
+
+    // A scope's repository folder ("~/code/shop") goes by its last part ("shop").
+    private static string RepositoryName(string folder) => folder.TrimEnd('/', '\\').Split('/', '\\')[^1];
 }
 
 /// <summary>What one fetch from a source brought back.</summary>
@@ -124,6 +152,10 @@ public sealed record FeedSnapshot(ImmutableList<FeedItem> Items, ImmutableList<F
 {
     public static FeedSnapshot Empty { get; } = new([], []);
 
+    /// <summary>The tickets the board's sessions work on, by key, as the sources looked them up.</summary>
+    public ImmutableDictionary<string, TicketRef> Tickets { get; init; } =
+        ImmutableDictionary.Create<string, TicketRef>(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The items in a scope, newest first, with their ages worked out.</summary>
     public ImmutableList<FeedItem> ItemsIn(FeedQuery query, DateTimeOffset now) =>
         [.. Items.Where(query.Includes).Select(i => i.At(now))];
@@ -151,6 +183,77 @@ public sealed class FeedHub
     private readonly SemaphoreSlim _refreshing = new(1, 1);
     private FeedQuery _query = FeedQuery.All;
     private TaskCompletionSource _wake = NewWake();
+
+    // Tickets looked up for the cards: what is known, when it was asked, and the keys the board wants.
+    private ImmutableDictionary<string, TicketRef> _tickets = ImmutableDictionary.Create<string, TicketRef>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTimeOffset> _askedAt = new(StringComparer.OrdinalIgnoreCase);
+    private ImmutableHashSet<string> _wanted = ImmutableHashSet.Create<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Where the hub notes what its sources did (a source that started failing, or recovered), for reports of problems.</summary>
+    public RecentLog? Log { get; init; }
+
+    /// <summary>How long a ticket looked up for a card is kept before it is asked again.</summary>
+    public TimeSpan TicketsKeptFor { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The ticket keys the board's cards show: those not looked up lately are looked up at the next refresh, by
+    /// every source that can look tickets up.
+    /// </summary>
+    public void WantTickets(IEnumerable<string> keys)
+    {
+        var wanted = keys.ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
+        lock (_entries)
+        {
+            if (wanted.SetEquals(_wanted))
+            {
+                return;
+            }
+
+            var added = wanted.Except(_wanted);
+            _wanted = wanted;
+            if (!added.IsEmpty)
+            {
+                _wake.TrySetResult();
+            }
+        }
+    }
+
+    private async Task LookUpTickets(DateTimeOffset now, CancellationToken ct)
+    {
+        List<string> due;
+        lock (_entries)
+        {
+            due = [.. _wanted.Where(k => !_askedAt.TryGetValue(k, out var at) || now - at >= TicketsKeptFor)];
+            foreach (var key in due)
+            {
+                _askedAt[key] = now;
+            }
+        }
+
+        var directories = _sources.OfType<ITicketDirectory>().ToList();
+        if (due.Count == 0 || directories.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var directory in directories)
+        {
+            IReadOnlyList<TicketRef> found;
+            try
+            {
+                found = await directory.LookupAsync(due, ct);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                continue;
+            }
+
+            lock (_entries)
+            {
+                _tickets = _tickets.SetItems(found.Select(t => KeyValuePair.Create(t.Key, t)));
+            }
+        }
+    }
 
     public FeedHub(IEnumerable<IFeedSource> sources, TimeProvider time)
     {
@@ -192,6 +295,72 @@ public sealed class FeedHub
         catch (Exception e) when (e is not OperationCanceledException)
         {
             result = new WorkStarted(false, e.Message);
+        }
+
+        RefreshSoon();
+        return result;
+    }
+
+    /// <summary>What can be done to the item in its source; nothing when the source can't act.</summary>
+    public async ValueTask<FeedItemActions> ActionsForAsync(FeedItem item, CancellationToken ct)
+    {
+        if (SourceOf(item) is not IFeedActions actions)
+        {
+            return FeedItemActions.None;
+        }
+
+        try
+        {
+            return await actions.ActionsForAsync(item, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return FeedItemActions.None;
+        }
+    }
+
+    /// <summary>Does something to the item in its source, then asks the sources again soon so the feed shows it.</summary>
+    public async ValueTask<FeedActionResult> ActAsync(FeedItem item, FeedActionRequest request, CancellationToken ct)
+    {
+        if (SourceOf(item) is not IFeedActions actions)
+        {
+            return new FeedActionResult(false, $"{item.Source} items can't be changed from here.");
+        }
+
+        FeedActionResult result;
+        try
+        {
+            result = await actions.ActAsync(item, request, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            result = new FeedActionResult(false, e.Message);
+        }
+
+        Log?.Add($"{_time.GetUtcNow().ToLocalTime():HH:mm:ss} Feed {item.Source}: {request.Kind} on {(item.Key.Length > 0 ? item.Key : item.Id)}: {(result.Succeeded ? "done" : result.Message)}");
+        RefreshSoon();
+        return result;
+    }
+
+    /// <summary>
+    /// Files a problem reported from the app with the first source that can, then asks the sources again soon, so
+    /// the new ticket shows in the feed.
+    /// </summary>
+    public async ValueTask<IssueFiled> FileIssueAsync(IssueReport report, CancellationToken ct)
+    {
+        if (_sources.OfType<IIssueFiler>().FirstOrDefault() is not { } filer)
+        {
+            return new IssueFiled(false, "No connected source can file tickets. Connect Jira in Settings.");
+        }
+
+        IssueFiled result;
+        try
+        {
+            result = await filer.FileAsync(report, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            result = new IssueFiled(false, e.Message);
         }
 
         RefreshSoon();
@@ -254,6 +423,7 @@ public sealed class FeedHub
             }
 
             await Task.WhenAll(due.Select(d => FetchOne(d.Source, d.Entry, query, now, ct)));
+            await LookUpTickets(now, ct);
             return Snapshot();
         }
         finally
@@ -283,7 +453,7 @@ public sealed class FeedHub
                     return new FeedSourceState(s.Id, s.Name, e.IsConnected, e.LastFetched, e.Problem);
                 })
                 .ToImmutableList();
-            return new FeedSnapshot(items, states);
+            return new FeedSnapshot(items, states) { Tickets = _tickets };
         }
     }
 
@@ -340,6 +510,12 @@ public sealed class FeedHub
             fetch = FeedFetch.Failed(e.Message);
         }
 
+        if (Log is { } log && (fetch.Problem != entry.Problem || fetch.IsConnected != entry.IsConnected || (fetch.Problem is null && fetch.Items.Count != entry.Items.Count)))
+        {
+            log.Add($"{now.ToLocalTime():HH:mm:ss} Feed {source.Name}: "
+                + (!fetch.IsConnected ? "not connected" : fetch.Problem is { } problem ? problem : $"{fetch.Items.Count} items"));
+        }
+
         lock (_entries)
         {
             entry.LastFetched = now;
@@ -358,7 +534,7 @@ public sealed class FeedHub
     }
 
     private static bool SameAs(FeedSnapshot a, FeedSnapshot b) =>
-        a.Items.SequenceEqual(b.Items) && a.Sources.SequenceEqual(b.Sources);
+        a.Items.SequenceEqual(b.Items) && a.Sources.SequenceEqual(b.Sources) && a.Tickets == b.Tickets;
 
     private static TaskCompletionSource NewWake() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 

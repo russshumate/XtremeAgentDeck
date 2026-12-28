@@ -47,7 +47,10 @@ public class JiraFeedSourceTests
         });
         first.Body.Should().Be(
             "Customers want to see when an order will arrive before they pay.\n\n- Show the date on the checkout page\n- Ask @Kim Tan for the carrier rules");
-        fetch.Items[1].Reason.Should().Be("Changed");
+        first.IsMine.Should().BeTrue();
+        fetch.Items[1].Reason.Should().Be("Changed", "it changed within the week");
+        fetch.Items[1].IsMine.Should().BeFalse();
+        fetch.Items[2].Reason.Should().Be("Changed");
         fetch.Items[1].When.Should().Be(new DateTimeOffset(2026, 5, 1, 16, 5, 0, TimeSpan.Zero));
         fetch.Items[2].Who.Should().Be("Kim Tan", "with no assignee the reporter is shown");
         handler.Requests.Last().RequestUri!.ToString().Should().Be("https://example.atlassian.net/rest/api/3/search/jql");
@@ -124,10 +127,29 @@ public class JiraFeedSourceTests
     }
 
     [Test]
-    public void The_query_asks_for_open_tickets_assigned_to_you_and_watched_tickets_that_changed()
+    public void With_no_project_the_query_asks_for_open_tickets_assigned_to_you_and_watched_tickets_that_changed()
     {
         JiraFeedSource.Jql([], 7).Should().Be(
             "((assignee = currentUser() AND statusCategory != Done) OR (watcher = currentUser() AND updated >= -7d)) ORDER BY updated DESC");
+    }
+
+    [Test]
+    public void In_projects_the_query_asks_for_every_open_ticket_whoever_has_it()
+    {
+        JiraFeedSource.Jql(["SHOP", "OPS"], 7).Should().Be(
+            "project in (SHOP, OPS) AND (statusCategory != Done OR (watcher = currentUser() AND updated >= -7d)) ORDER BY updated DESC");
+    }
+
+    [Test]
+    public void A_ticket_says_why_it_is_in_the_feed()
+    {
+        var connection = new JiraConnection("https://example.atlassian.net", "ana@example.com") { AccountId = "acc-ana" };
+        var now = new DateTimeOffset(2026, 5, 10, 12, 0, 0, TimeSpan.Zero);
+        JiraIssue Issue(string assignee, int daysAgo) => new("SHOP-1", "x", "To Do", assignee, "Someone", "", now.AddDays(-daysAgo), "");
+
+        JiraFeedSource.ToItem(Issue("acc-ana", 30), connection, now).Reason.Should().Be("Assigned to you");
+        JiraFeedSource.ToItem(Issue("acc-kim", 2), connection, now).Reason.Should().Be("Changed");
+        JiraFeedSource.ToItem(Issue("", 30), connection, now).Reason.Should().Be("Open");
     }
 
     [Test]
@@ -204,6 +226,8 @@ public class JiraFeedSourceTests
         var service = Service(handler);
         var result = await service.ConnectJiraAsync("example", "ana@example.com", "not-a-real-token", projects, CancellationToken.None);
         result.Succeeded.Should().BeTrue();
-        return (new JiraFeedSource(service, new JiraClient(new HttpClient(handler))), handler);
+        // The recorded tickets changed on 2026-05-01; read them two days later.
+        var time = new FeedHubTests.SettableTime(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
+        return (new JiraFeedSource(service, new JiraClient(new HttpClient(handler))) { Time = time }, handler);
     }
 }

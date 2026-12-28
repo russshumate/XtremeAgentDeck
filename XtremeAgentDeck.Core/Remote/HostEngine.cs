@@ -12,8 +12,30 @@ namespace XtremeAgentDeck.Core.Remote;
 /// <param name="IsLocal">True for the companion running on the host desktop.</param>
 public sealed record DeviceRef(string Id, string Name, bool IsLocal = false)
 {
+    /// <summary>What the device may do: everything (your own devices), or only look (a teammate's).</summary>
+    public DeviceAccess Access { get; init; } = DeviceAccess.FullControl;
+
+    /// <summary>For a read-only device, the part of the board its owner shared; every session when null.</summary>
+    public Board.BoardScope? Shares { get; init; }
+
+    /// <summary>True when the device may only look.</summary>
+    public bool IsReadOnly => Access == DeviceAccess.ReadOnly;
+
+    /// <summary>True when the device may see the session.</summary>
+    public bool MaySee(SessionCard card) => !IsReadOnly || Shares is null || Shares.IsAll || Shares.Includes(card);
+
     /// <summary>The companion on the host desktop itself.</summary>
     public static DeviceRef ThisDesktop { get; } = new("local", "This desktop", IsLocal: true);
+}
+
+/// <summary>What a paired device may do on the host.</summary>
+public enum DeviceAccess
+{
+    /// <summary>Everything: your own devices.</summary>
+    FullControl,
+
+    /// <summary>Only look, at the part of the board its owner shared: a teammate's device. The host refuses its commands.</summary>
+    ReadOnly,
 }
 
 /// <summary>
@@ -220,6 +242,27 @@ public sealed class HostEngine
     /// <summary>A message as one device may see it: masked for any device but this desktop.</summary>
     public HostMessage For(DeviceRef device, HostMessage message) => device.IsLocal ? message : Masker.Mask(message);
 
+    /// <summary>
+    /// A message as a read-only device may see it, or null when it may not: only the shared part of the board (sent
+    /// whole, so a card that leaves the shared part leaves its board), no decisions waiting, no notices but a revoke.
+    /// </summary>
+    public HostMessage? ForViewer(DeviceRef device, HostMessage message)
+    {
+        if (!device.IsReadOnly)
+        {
+            return For(device, message);
+        }
+
+        return message switch
+        {
+            BoardUpdate update => For(device, new BoardSnapshot(update.Version, [.. Snapshot().Cards.Where(c => device.MaySee(c.ToCard()))])),
+            ApprovalsUpdate => new ApprovalsUpdate([]),
+            HostNotice { Kind: HostNotice.Revoked } notice => notice,
+            HostNotice => null,
+            _ => For(device, message),
+        };
+    }
+
     /// <summary>Raised after every change to the board, with the change.</summary>
     public event EventHandler<BoardDelta>? BoardChanged;
 
@@ -354,6 +397,12 @@ public sealed class HostEngine
 
         try
         {
+            if (device.IsReadOnly)
+            {
+                // Every look a teammate takes is in the log, before anything is sent.
+                await LogAsync(device, "Viewed the board", detail: device.Shares is { IsAll: false } shared ? $"shared: {shared.Name}" : "every session");
+            }
+
             var sent = sinceVersion;
             var first = true;
             while (!ct.IsCancellationRequested)
@@ -363,13 +412,20 @@ public sealed class HostEngine
                     if ((first && sent == 0 ? Snapshot() : ChangesSince(sent)) is { } update)
                     {
                         sent = update.Version;
-                        yield return For(device, update);
+                        if (ForViewer(device, update) is { } shaped)
+                        {
+                            yield return shaped;
+                        }
                     }
 
                     if (first)
                     {
                         yield return Status();
-                        yield return For(device, ApprovalsNow());
+                        if (ForViewer(device, ApprovalsNow()) is { } approvals)
+                        {
+                            yield return approvals;
+                        }
+
                     }
 
                     first = false;
@@ -377,7 +433,10 @@ public sealed class HostEngine
 
                 while (subscriber.TryTakeMessage(out var message))
                 {
-                    yield return For(device, message);
+                    if (ForViewer(device, message) is { } shaped)
+                    {
+                        yield return shaped;
+                    }
                 }
 
                 if (!subscriber.HasWork)
@@ -404,9 +463,15 @@ public sealed class HostEngine
             _cards.TryGetValue(sessionId, out data);
         }
 
-        if (data is null)
+        if (data is null || !device.MaySee(data.ToCard()))
         {
             return null;
+        }
+
+        if (device.IsReadOnly)
+        {
+            // Every look a teammate takes is in the log.
+            await LogAsync(device, "Viewed a session", data.ToCard());
         }
 
         var details = await _source.GetDetailsAsync(data.ToCard(), ct);
@@ -429,7 +494,10 @@ public sealed class HostEngine
         CommandResult result;
         try
         {
-            result = await RunAsync(device, command, ct);
+            // The host enforces the role: a read-only device can never answer, approve, steer, start or stop anything.
+            result = device.IsReadOnly
+                ? CommandResult.Failed("This device can only look at the board. Ask its owner to act on it.")
+                : await RunAsync(device, command, ct);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

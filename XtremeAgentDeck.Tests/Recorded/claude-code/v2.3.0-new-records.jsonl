@@ -1,0 +1,5 @@
+{"type":"thought-ledger","entries":[1,2,3],"sessionId":"future-session"}
+{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"C:\\code\\shop","sessionId":"future-session","version":"2.3.0","gitBranch":"agent/shop-41-delivery-dates","type":"user","message":{"role":"user","content":"Speed up the search page"},"uuid":"user-2027-03-01T08:00:00.000Z","timestamp":"2027-03-01T08:00:00.000Z"}
+{"type":"plan-graph","nodes":[],"sessionId":"future-session","timestamp":"2027-03-01T08:00:01.000Z"}
+{"parentUuid":null,"isSidechain":false,"userType":"external","cwd":"C:\\code\\shop","sessionId":"future-session","version":"2.3.0","gitBranch":"agent/shop-41-delivery-dates","type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The search page loads in half the time now."}]},"uuid":"assistant-2027-03-01T08:00:30.000Z","timestamp":"2027-03-01T08:00:30.000Z"}
+{"type":"custom-title","customTitle":"Faster search page","sessionId":"future-session"}

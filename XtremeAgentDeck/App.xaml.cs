@@ -12,6 +12,11 @@ public partial class App : Application
     public App()
     {
         this.InitializeComponent();
+
+        // Errors are kept among the last log lines, so a report of a problem can say what went wrong.
+        UnhandledException += (_, e) => RecentLog.Shared.Add($"{DateTimeOffset.Now:HH:mm:ss} Error: {e.Exception?.GetType().Name}: {e.Message}");
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+            RecentLog.Shared.Add($"{DateTimeOffset.Now:HH:mm:ss} Error in the background: {e.Exception.InnerException?.GetType().Name}: {e.Exception.InnerException?.Message}");
     }
 
     protected Window? MainWindow { get; private set; }
@@ -45,6 +50,9 @@ public partial class App : Application
 
                         // Default filters for core Uno Platform namespaces
                         .CoreLogLevel(LogLevel.Warning);
+
+                    // The last lines stay in memory, masked into a report when you report a problem.
+                    logBuilder.AddProvider(new RecentLogProvider(RecentLog.Shared));
 
                     // Uno Platform namespace filter groups
                     // Uncomment individual methods to see more detailed logging
@@ -114,6 +122,10 @@ public partial class App : Application
 
                         return HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource);
                     });
+                    // Opening a session in Claude Desktop happens on the desktop that runs it.
+                    services.AddSingleton<ISessionOpener>(_ => IsCompanionMode() ? new NoSessionOpener()
+                        : IsSampleMode() ? new SampleSessionOpener()
+                        : new ClaudeDesktopOpener(new SystemProcessRunner(), new ClaudeCodeLauncher()));
                     services.AddSingleton<RemoteAccess>();
                     services.AddSingleton<DeckNotifications>();
                     services.AddSingleton<CompanionConnection>();
@@ -123,6 +135,16 @@ public partial class App : Application
                     services.AddSingleton<IPauseStore>(_ => IsSampleMode()
                         ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
                         : JsonFilePauseStore.ForCurrentUser());
+                    // The Shelf, like pauses, is kept by whoever shows the board.
+                    services.AddSingleton<IShelfStore>(_ => IsSampleMode()
+                        ? JsonFileShelfStore.ForCurrentUser("sample-shelf.json")
+                        : JsonFileShelfStore.ForCurrentUser());
+                    // Which feed items you have seen, for Unread only.
+                    services.AddSingleton<IFeedSeenStore>(sp => IsSampleMode()
+                        ? new InMemoryFeedSeenStore(sp.GetRequiredService<TimeProvider>())
+                        : JsonFileFeedSeenStore.ForCurrentUser(sp.GetRequiredService<TimeProvider>()));
+                    // Dismissed and snoozed feed items are kept by whoever shows the board, like pauses.
+                    services.AddSingleton<IFeedHiddenStore>(_ => IsSampleMode() ? new InMemoryFeedHiddenStore() : JsonFileFeedHiddenStore.ForCurrentUser());
                     services.AddSingleton<IScopeStore>(_ => IsSampleMode()
                         ? new NoScopeStore()
                         : new JsonFileScopeStore(ScopesFilePath()));
@@ -135,11 +157,19 @@ public partial class App : Application
                     else if (IsSampleMode())
                     {
                         services.AddSingleton<IFeedSource>(sp => new SampleFeedSource(sp.GetRequiredService<TimeProvider>()));
+                        services.AddSingleton<IFeedSource>(sp => new SampleMailSource(sp.GetRequiredService<TimeProvider>()));
+                        services.AddSingleton<IFeedSource>(sp => new SampleTeamSource(sp.GetRequiredService<TimeProvider>()));
+                        services.AddSingleton<IFeedSource>(sp => new SampleGitHubSource(sp.GetRequiredService<TimeProvider>()));
                     }
                     else
                     {
                         services.AddSingleton<IFeedSource>(sp => new JiraFeedSource(
                             sp.GetRequiredService<ConnectionService>(), sp.GetRequiredService<JiraClient>()));
+                        services.AddSingleton<IFeedSource>(sp => new OutlookFeedSource(
+                            sp.GetRequiredService<OutlookConnection>(), sp.GetRequiredService<GraphMailClient>(), sp.GetRequiredService<TimeProvider>()));
+                        services.AddSingleton<IFeedSource>(sp => new TeamFeedSource(sp.GetRequiredService<ISettingsStore>()));
+                        services.AddSingleton<IFeedSource>(sp => new GitHubFeedSource(
+                            sp.GetRequiredService<GitHubConnection>(), sp.GetRequiredService<GitHubClient>(), sp.GetRequiredService<TimeProvider>()));
                     }
 
                     services.AddSingleton<ScopeSelection>();
@@ -155,12 +185,24 @@ public partial class App : Application
                         : SecretStores.ForThisMachine());
                     services.AddSingleton(_ => new JiraClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
                     services.AddSingleton<ConnectionService>();
+                    // GitHub: a token in the secure store, and the repositories to watch.
+                    services.AddSingleton(_ => new GitHubClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
+                    services.AddSingleton(sp => new GitHubConnection(
+                        sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<ISecretStore>(), sp.GetRequiredService<GitHubClient>()));
+                    // Outlook: Microsoft's sign-in (device code) and Graph. The sign-in is kept in the secure store.
+                    services.AddSingleton(_ => new MicrosoftSignIn(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
+                    services.AddSingleton(_ => new GraphMailClient(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }));
+                    services.AddSingleton(sp => new OutlookConnection(
+                        sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<ISecretStore>(),
+                        sp.GetRequiredService<MicrosoftSignIn>(), sp.GetRequiredService<GraphMailClient>(), sp.GetRequiredService<TimeProvider>()));
 
                     services.AddSingleton(sp =>
                     {
-                        var hub = new FeedHub(sp.GetServices<IFeedSource>(), sp.GetRequiredService<TimeProvider>());
+                        var hub = new FeedHub(sp.GetServices<IFeedSource>(), sp.GetRequiredService<TimeProvider>()) { Log = RecentLog.Shared };
                         // A connection that changed is read again at once.
                         sp.GetRequiredService<ConnectionService>().Changed += (_, _) => hub.RefreshSoon();
+                        sp.GetRequiredService<OutlookConnection>().Changed += (_, _) => hub.RefreshSoon();
+                        sp.GetRequiredService<GitHubConnection>().Changed += (_, _) => hub.RefreshSoon();
                         return hub;
                     });
                 })
@@ -206,7 +248,10 @@ public partial class App : Application
         {
             // Read once at start: a new history window applies the next time the app starts.
             var board = settings.LoadAsync(BoardSettings.Section, new BoardSettings(), CancellationToken.None).AsTask().GetAwaiter().GetResult();
-            var claude = new ClaudeCodeSessionSource(new ClaudeCodeOptions { RecentWindow = board.HistoryWindow }, time);
+            // --claude-home <folder> reads another Claude Code data folder (CLAUDE_CONFIG_DIR does the same), for checks.
+            var options = new ClaudeCodeOptions { RecentWindow = board.HistoryWindow };
+            options = ArgumentAfter("--claude-home") is { } home ? options with { Home = Path.GetFullPath(home) } : options;
+            var claude = new ClaudeCodeSessionSource(options, time);
             if (claude.IsAvailable)
             {
                 return claude;

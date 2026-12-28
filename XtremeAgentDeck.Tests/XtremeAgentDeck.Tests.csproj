@@ -16,7 +16,7 @@
 
   <ItemGroup>
     <!-- Made-up answers recorded in the shape Jira Cloud sends: tests never call a live site. -->
-    <None Include="Recorded\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Recorded\**\*.json;Recorded\**\*.jsonl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

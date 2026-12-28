@@ -60,3 +60,21 @@ Companions, pairing, answering sessions from another device, the approvals inbox
 - `notification-phone.png` (sample): a notification on a narrow screen, with quick replies.
 - `settings-notifications.png` (sample): the Notifications and Answering from companions settings, with the hooks file shown as `~`.
 - `remote-board-phone.png` (sample): a companion's board on a narrow screen.
+
+## 2026-12-28
+
+Phase 3, the feed and acting on items. Every shot uses made-up data: the sample sessions and sample feed sources (`--sample-sessions`), or scratch folders written for the check (recorded Claude Code files, a scratch shared folder). No real session, account, token, pairing code or address other than loopback shows. Each line says which.
+
+- `feed-first-column.png` (sample): the Feed as the board's first column, with All, Mine and Changed. Tickets that have a session (DECK-23, DECK-26) are not in it.
+- `check-unreadable-session.png` (scratch Claude Code folder): two sessions whose files couldn't be read, each saying why, and the header's warning about a newer Claude Code than the board was checked with.
+- `card-ticket-details.png` (sample): every card with a ticket shows its key, status and epic.
+- `feed-mail-that-needs-you.png` (sample): mail that needs you in the Feed, next to the tickets.
+- `settings-outlook.png` (sample): the Outlook connection in Settings, refusing an application ID that isn't one.
+- `report-an-issue.png` (sample): the Report an issue form, saying what it sends besides your words.
+- `open-in-claude-desktop.png` (sample): Open on a finished card that Claude Desktop can't take, offering a terminal instead.
+- `teammates-messages.png` (scratch shared folder and Claude Code folder): teammates' messages with whose turn it is, and a session back in Needs you after a teammate's reply.
+- `github-issue-start-work.png` (sample): Start work on a GitHub issue fills in its branch and link.
+- `act-on-feed-item.png` (sample): replying to a teammate's hand-off where it appears.
+- `shelf.png` (sample): the Shelf after a restart, with a shelved session that needs you.
+- `read-only-teammate-view.png` (sample host): a teammate's read-only companion, with no reply box and no action buttons.
+- `feed-search-and-filters.png` (sample): the search box narrowing the board and the Feed, with the source buttons and Unread only.

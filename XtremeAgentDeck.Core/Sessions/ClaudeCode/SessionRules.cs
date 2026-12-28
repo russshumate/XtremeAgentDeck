@@ -163,7 +163,7 @@ public static partial class SessionRules
         !string.IsNullOrWhiteSpace(branch) && !MainBranches.Contains(branch, StringComparer.OrdinalIgnoreCase);
 
     public static string TitleOf(LiveSession? live, TranscriptSummary transcript, string folder) =>
-        FirstNonEmpty(live?.Name, transcript.Title, OneLine(transcript.FirstPrompt, 80))
+        FirstNonEmpty(live?.Name, transcript.Title, OneLine(transcript.FirstPrompt, 80), OneLine(transcript.SummaryTitle, 80))
         ?? (folder.Length > 0 ? Path.GetFileName(folder.TrimEnd('\\', '/')) : "Untitled session");
 
     /// <summary>

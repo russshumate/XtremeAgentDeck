@@ -25,6 +25,23 @@ public static class TicketLinks
         return BranchNames(card.Branch, key);
     }
 
+    /// <summary>True when the session works on the item: by its key, or by the item's link in the session's first prompt.</summary>
+    public static bool WorksOn(SessionCard card, FeedItem item) =>
+        WorksOn(card, item.Key)
+        || (card.SourceLink is { } link && SameLink(link, item.Url));
+
+    /// <summary>
+    /// True when the link and the text are the same address, compared escaped (<see cref="Uri.AbsoluteUri"/>):
+    /// <see cref="Uri.ToString"/> unescapes, so "%20" or "%3D" in a mail or message link would never match.
+    /// </summary>
+    public static bool SameLink(Uri link, string url) =>
+        url.Length > 0 && Uri.TryCreate(url, UriKind.Absolute, out var other)
+        && string.Equals(link.AbsoluteUri, other.AbsoluteUri, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The form a link is compared in: escaped, as <see cref="SameLink"/> does; blank when it isn't one.</summary>
+    public static string LinkKey(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.AbsoluteUri : "";
+
     /// <summary>True when a branch is named after the ticket: its last part is the key, or starts with the key and a dash.</summary>
     public static bool BranchNames(string? branch, string key)
     {

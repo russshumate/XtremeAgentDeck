@@ -17,7 +17,26 @@ public sealed record PairedDevice(string Id, string Name, string Platform, strin
     public byte[] PublicKeyBytes => Convert.FromBase64String(PublicKey);
 
     /// <summary>Who the device is, for the engine and the audit log.</summary>
-    public DeviceRef Ref => new(Id, Name);
+    public DeviceRef Ref => new(Id, Name)
+    {
+        Access = Access,
+        Shares = Access == DeviceAccess.ReadOnly && ScopeName.Length > 0 ? new Board.BoardScope(ScopeName, ScopeRepositories, ScopeKeyPrefixes) : null,
+    };
+
+    /// <summary>What the device may do.</summary>
+    public DeviceAccess Access { get; init; } = DeviceAccess.FullControl;
+
+    /// <summary>For a read-only device, the scope its owner shared; blank for every session.</summary>
+    public string ScopeName { get; init; } = "";
+
+    public ImmutableList<string> ScopeRepositories { get; init; } = [];
+
+    public ImmutableList<string> ScopeKeyPrefixes { get; init; } = [];
+
+    /// <summary>What the device may do, as one line: "Full control", "Read-only: Storefront".</summary>
+    public string AccessText => Access == DeviceAccess.ReadOnly
+        ? ScopeName.Length > 0 ? $"Read-only: {ScopeName}" : "Read-only: every session"
+        : "Full control";
 
     /// <summary>Four groups of characters to compare with the device's own screen.</summary>
     [JsonIgnore]
@@ -156,10 +175,17 @@ public sealed class DeviceRegistry
     }
 
     /// <summary>Pairs a device (again, if its key was paired before: it keeps one entry).</summary>
-    public async Task<PairedDevice> AddAsync(byte[] publicKey, string name, string platform, CancellationToken ct)
+    public async Task<PairedDevice> AddAsync(byte[] publicKey, string name, string platform, CancellationToken ct,
+        DeviceAccess access = DeviceAccess.FullControl, Board.BoardScope? shares = null)
     {
         var now = _time.GetUtcNow();
-        var device = new PairedDevice(DeviceKeys.IdOf(publicKey), Clean(name, "Unnamed device"), Clean(platform, ""), Convert.ToBase64String(publicKey), now, now);
+        var device = new PairedDevice(DeviceKeys.IdOf(publicKey), Clean(name, "Unnamed device"), Clean(platform, ""), Convert.ToBase64String(publicKey), now, now)
+        {
+            Access = access,
+            ScopeName = access == DeviceAccess.ReadOnly && shares is { IsAll: false } ? shares.Name : "",
+            ScopeRepositories = access == DeviceAccess.ReadOnly && shares is { IsAll: false } ? shares.Repositories : [],
+            ScopeKeyPrefixes = access == DeviceAccess.ReadOnly && shares is { IsAll: false } ? shares.KeyPrefixes : [],
+        };
         lock (_gate)
         {
             _devices = _devices.RemoveAll(d => d.Id == device.Id).Add(device);

@@ -91,6 +91,11 @@
                            Text="Show a code here, then scan it or type it on the other device. The code works once, for five minutes." />
                 <Button Command="{Binding StartPairing}" Style="{StaticResource AccentButtonStyle}" Content="Show a pairing code"
                         AutomationProperties.AutomationId="StartPairingButton" />
+                <TextBlock Style="{StaticResource Secondary}" Margin="0,8,0,0"
+                           Text="Or let a teammate watch: their device sees your board and session details live, and can never answer, approve, steer, start or stop anything. Every look is logged, and Remove cuts them off at once." />
+                <TextBlock Style="{StaticResource Secondary}" Text="{Binding SharedScopeText}" AutomationProperties.AutomationId="SharedScopeText" />
+                <Button Command="{Binding StartViewerPairing}" Content="Show a code for a teammate (read-only)"
+                        AutomationProperties.AutomationId="StartViewerPairingButton" />
               </StackPanel>
 
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="20"
@@ -102,6 +107,8 @@
                                        AutomationProperties.AutomationId="PairingQrCode" />
                 </Border>
                 <StackPanel Grid.Column="1" Spacing="10">
+                  <TextBlock Text="{Binding View.Pairing.AccessText}" TextWrapping="WrapWholeWords" FontWeight="SemiBold"
+                             AutomationProperties.AutomationId="PairingAccess" />
                   <TextBlock Text="Scan this with the other device, or open its Connect screen and type:" TextWrapping="WrapWholeWords" />
                   <StackPanel Spacing="2">
                     <TextBlock Text="Address" Style="{StaticResource Secondary}" />

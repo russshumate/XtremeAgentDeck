@@ -19,8 +19,305 @@ public partial record BoardModel(
     FeedHub Hub,
     HostRuntime Runtime,
     CompanionConnection Companion,
-    DeckNotifications Notices)
+    DeckNotifications Notices,
+    ISessionOpener Opener,
+    IFeedHiddenStore HiddenStore,
+    IShelfStore ShelfStore,
+    IFeedSeenStore SeenStore)
 {
+    // ── Searching and filtering the feed ────────────────────────────────────────
+
+    /// <summary>Which feed items you have seen here.</summary>
+    public IState<FeedSeen> FeedSeenState => State.Async(this, async ct => await SeenStore.LoadAsync(ct));
+
+    /// <summary>The source the feed shows; "All sources" for every one.</summary>
+    public IState<string> FeedSourceName => State<string>.Value(this, () => FeedSourceChoice.AllName);
+
+    /// <summary>True to show only what changed since you last saw it.</summary>
+    public IState<bool> FeedUnreadOnly => State<bool>.Value(this, () => false);
+
+    /// <summary>The waiting items, each marked unread or not.</summary>
+    private IFeed<IImmutableList<FeedItem>> FeedMarked =>
+        Feed.Combine(FeedWaiting, FeedSeenState).Select(x => (IImmutableList<FeedItem>)(x.Item2 is { } seen ? FeedSearch.MarkUnread(x.Item1, seen) : x.Item1.ToImmutableList()));
+
+    /// <summary>The sources to filter by, with how many items each has, and the one chosen marked.</summary>
+    public IListFeed<FeedSourceChoice> FeedSources => Feed.Combine(FeedMarked, FeedSourceName)
+        .Select(x => (IImmutableList<FeedSourceChoice>)FeedSearch.Sources(x.Item1, x.Item2)).AsListFeed();
+
+    /// <summary>The Unread only box: how many are unread.</summary>
+    public IFeed<string> FeedUnreadText => FeedMarked.Select(i => $"Unread only ({i.Count(x => x.IsUnread)})");
+
+    /// <summary>Shows only one source's items, or every source's.</summary>
+    public async ValueTask PickFeedSource(string source, CancellationToken ct) => await FeedSourceName.UpdateAsync(_ => source, ct);
+
+    /// <summary>Marks every item read.</summary>
+    public async ValueTask MarkAllRead(CancellationToken ct)
+    {
+        var seen = FeedSeen.AllRead(Time.GetUtcNow());
+        await FeedSeenState.UpdateAsync(_ => seen, ct);
+        await SeenStore.SaveAsync(seen, ct);
+    }
+
+    private async ValueTask MarkSeen(FeedItem item, CancellationToken ct)
+    {
+        if (await FeedSeenState is { } seen)
+        {
+            var next = seen.MarkSeen(item);
+            await FeedSeenState.UpdateAsync(_ => next, ct);
+            await SeenStore.SaveAsync(next, ct);
+        }
+    }
+
+    // ── The Shelf ───────────────────────────────────────────────────────────────
+
+    /// <summary>The sessions on the Shelf, remembered between runs: off the board, still running, whatever they do.</summary>
+    public IState<IImmutableDictionary<string, DateTimeOffset>> Shelf => State.Async(this, async ct => await ShelfStore.LoadAsync(ct));
+
+    /// <summary>True while the Shelf shows in the side panel.</summary>
+    public IState<bool> ShelfOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>The cards on the Shelf, those that need you first.</summary>
+    private IFeed<IImmutableList<SessionCard>> Shelved =>
+        Feed.Combine(Marked, Shelf).Select(x => (IImmutableList<SessionCard>)SessionShelf.OnShelf(x.Item1, x.Item2 ?? SessionShelf.Empty));
+
+    /// <summary>The Shelf's list.</summary>
+    public IListFeed<SessionCard> ShelfCards => Shelved.AsListFeed();
+
+    /// <summary>The Shelf button: how many are on it, and how many need you.</summary>
+    public IFeed<string> ShelfText => Shelved.Select(s => SessionShelf.ButtonText(s));
+
+    /// <summary>True when the Shelf is empty.</summary>
+    public IFeed<bool> ShelfIsEmpty => Shelved.Select(s => s.Count == 0);
+
+    /// <summary>True when the open card is on the Shelf.</summary>
+    public IFeed<bool> OpenCardShelved => Feed.Combine(Shelf, OpenCardId).Select(x => x.Item1 is { } s && x.Item2 is { Length: > 0 } id && s.ContainsKey(id));
+
+    /// <summary>True when the open card is on the board, so it can be shelved.</summary>
+    public IFeed<bool> OpenCardShelvable => OpenCardShelved.Select(s => !s);
+
+    /// <summary>Shows the Shelf, or hides it.</summary>
+    public async ValueTask ToggleShelf(CancellationToken ct)
+    {
+        var open = !(await ShelfOpen);
+        if (open)
+        {
+            await CloseDetails(ct);
+            await NewSessionOpen.UpdateAsync(_ => false, ct);
+            await InboxOpen.UpdateAsync(_ => false, ct);
+            await ReportOpen.UpdateAsync(_ => false, ct);
+            await ActOpen.UpdateAsync(_ => false, ct);
+        }
+
+        await ShelfOpen.UpdateAsync(_ => open, ct);
+    }
+
+    /// <summary>Puts a session on the Shelf: off the board, still running, until you put it back.</summary>
+    public async ValueTask ShelveCard(string id, CancellationToken ct)
+    {
+        await Shelf.UpdateAsync(s => SessionShelf.Shelve(s ?? SessionShelf.Empty, id, Time.GetUtcNow()), ct);
+        await SaveShelf(ct);
+        if (await OpenCardId == id)
+        {
+            await CloseDetails(ct);
+        }
+
+        await StopAllMessage.UpdateAsync(_ => "On the Shelf. It keeps running; the Shelf says when it needs you.", ct);
+    }
+
+    /// <summary>Puts a session back on the board, in the column its state says.</summary>
+    public async ValueTask PutBackCard(string id, CancellationToken ct)
+    {
+        await Shelf.UpdateAsync(s => SessionShelf.PutBack(s ?? SessionShelf.Empty, id), ct);
+        await SaveShelf(ct);
+        await StopAllMessage.UpdateAsync(_ => "Back on the board.", ct);
+    }
+
+    private async ValueTask SaveShelf(CancellationToken ct)
+    {
+        if (await Shelf is { } shelf)
+        {
+            await ShelfStore.SaveAsync(SessionShelf.Prune(shelf, await AllSessions ?? ImmutableList<SessionCard>.Empty, Time.GetUtcNow()), ct);
+        }
+    }
+
+    // ── Acting on a feed item ───────────────────────────────────────────────────
+
+    /// <summary>The feed items dismissed or snoozed here, remembered between runs.</summary>
+    public IState<IImmutableDictionary<string, HiddenItem>> FeedHidden =>
+        State.Async(this, async ct => (IImmutableDictionary<string, HiddenItem>)await HiddenStore.LoadAsync(ct));
+
+    /// <summary>The item being acted on.</summary>
+    public IState<FeedItem> ActingOn => State<FeedItem>.Empty(this);
+
+    /// <summary>True while the panel to act on an item is open.</summary>
+    public IState<bool> ActOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>What the item's source lets you do to it.</summary>
+    public IState<FeedItemActions> ActActions => State<FeedItemActions>.Value(this, () => FeedItemActions.None);
+
+    /// <summary>The comment or reply typed, or a label's name.</summary>
+    public IState<string> ActText => State<string>.Value(this, () => "");
+
+    /// <summary>How the last action went.</summary>
+    public IState<string> ActMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Opens the panel to act on an item where it appears: reply, assign, move, close, dismiss or snooze.</summary>
+    public async ValueTask OpenActions(FeedItem item, CancellationToken ct)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        await CloseDetails(ct);
+        await NewSessionOpen.UpdateAsync(_ => false, ct);
+        await InboxOpen.UpdateAsync(_ => false, ct);
+        await ReportOpen.UpdateAsync(_ => false, ct);
+        await ShelfOpen.UpdateAsync(_ => false, ct);
+        await ActingOn.UpdateAsync(_ => item, ct);
+        await MarkSeen(item, ct);
+        await ActText.UpdateAsync(_ => "", ct);
+        await ActMessage.UpdateAsync(_ => "", ct);
+        await ActActions.UpdateAsync(_ => FeedItemActions.None, ct);
+        await ActOpen.UpdateAsync(_ => true, ct);
+        var actions = await Hub.ActionsForAsync(item, ct);
+        await ActActions.UpdateAsync(_ => actions, ct);
+    }
+
+    /// <summary>Closes the panel.</summary>
+    public async ValueTask CloseActions(CancellationToken ct) => await ActOpen.UpdateAsync(_ => false, ct);
+
+    /// <summary>Sends the comment or reply to the item's source.</summary>
+    public async ValueTask ActComment(CancellationToken ct) => await Act(new FeedActionRequest(FeedActionKind.Comment, await ActText ?? ""), clearText: true, ct);
+
+    /// <summary>Assigns the item to you, in its source.</summary>
+    public async ValueTask ActAssign(CancellationToken ct) => await Act(new FeedActionRequest(FeedActionKind.AssignToMe), false, ct);
+
+    /// <summary>Moves the item to another status, in its source.</summary>
+    public async ValueTask ActSetStatus(string status, CancellationToken ct) => await Act(new FeedActionRequest(FeedActionKind.SetStatus, status), false, ct);
+
+    /// <summary>Adds the typed label, in its source.</summary>
+    public async ValueTask ActLabel(CancellationToken ct) => await Act(new FeedActionRequest(FeedActionKind.AddLabel, await ActText ?? ""), clearText: true, ct);
+
+    /// <summary>Closes the item in its source.</summary>
+    public async ValueTask ActClose(CancellationToken ct) => await Act(new FeedActionRequest(FeedActionKind.Close), false, ct);
+
+    private async ValueTask Act(FeedActionRequest request, bool clearText, CancellationToken ct)
+    {
+        if (await ActingOn is not { } item)
+        {
+            return;
+        }
+
+        await ActMessage.UpdateAsync(_ => "…", ct);
+        var result = await Hub.ActAsync(item, request, ct);
+        await ActMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded && clearText)
+        {
+            await ActText.UpdateAsync(_ => "", ct);
+        }
+
+        if (result.Succeeded)
+        {
+            var actions = await Hub.ActionsForAsync(item, ct);
+            await ActActions.UpdateAsync(_ => actions, ct);
+        }
+    }
+
+    /// <summary>Takes the item out of the feed here until it changes in its source.</summary>
+    public async ValueTask DismissItem(CancellationToken ct) =>
+        await Hide(item => FeedHiding.Dismiss(Hidden(), item, Time.GetUtcNow()), "Dismissed. It comes back if it changes.", ct);
+
+    /// <summary>Takes the item out of the feed for an hour.</summary>
+    public async ValueTask SnoozeHour(CancellationToken ct) =>
+        await Hide(item => FeedHiding.Snooze(Hidden(), item, Time.GetUtcNow().AddHours(1), Time.GetUtcNow()), "Snoozed for an hour.", ct);
+
+    /// <summary>Takes the item out of the feed until tomorrow morning.</summary>
+    public async ValueTask SnoozeTomorrow(CancellationToken ct) =>
+        await Hide(item => FeedHiding.Snooze(Hidden(), item, FeedHiding.Tomorrow(Time.GetUtcNow()), Time.GetUtcNow()), "Snoozed until tomorrow morning.", ct);
+
+    private ImmutableDictionary<string, HiddenItem> _hidden = FeedHiding.Empty;
+
+    private ImmutableDictionary<string, HiddenItem> Hidden() => _hidden;
+
+    private async ValueTask Hide(Func<FeedItem, ImmutableDictionary<string, HiddenItem>> hide, string message, CancellationToken ct)
+    {
+        if (await ActingOn is not { } item)
+        {
+            return;
+        }
+
+        _hidden = (await FeedHidden)?.ToImmutableDictionary(StringComparer.Ordinal) ?? FeedHiding.Empty;
+        _hidden = FeedHiding.Prune(hide(item), Time.GetUtcNow());
+        await FeedHidden.UpdateAsync(_ => _hidden, ct);
+        await HiddenStore.SaveAsync(_hidden, ct);
+        await ActMessage.UpdateAsync(_ => message, ct);
+        await StopAllMessage.UpdateAsync(_ => $"\u201C{item.Title}\u201D: {message}", ct);
+        await ActOpen.UpdateAsync(_ => false, ct);
+    }
+
+    // ── Opening a session in Claude Desktop ─────────────────────────────────────
+
+    /// <summary>True where a card can be opened in the agent tool's app (the desktop that runs the sessions).</summary>
+    public bool CanOpenSessions => Opener.IsSupported;
+
+    /// <summary>The session offered a terminal, because Claude Desktop couldn't open it; blank when none is.</summary>
+    public IState<string> TerminalOfferId => State<string>.Value(this, () => "");
+
+    /// <summary>True when the open card's session is offered a terminal.</summary>
+    public IFeed<bool> OffersTerminal => Feed.Combine(TerminalOfferId, OpenCardId).Select(x => x.Item1.Length > 0 && x.Item1 == x.Item2);
+
+    /// <summary>
+    /// Brings the session up in Claude Desktop, ready to type, running or ended. When Claude Desktop can't take it,
+    /// its details open and say why, with a terminal to pick it up in instead.
+    /// </summary>
+    public async ValueTask OpenInDesktop(string id, CancellationToken ct)
+    {
+        if ((await Marked)?.FirstOrDefault(c => c.Id == id) is not { } card)
+        {
+            return;
+        }
+
+        var result = await Opener.OpenAsync(card, ct);
+        await ActionMessage.UpdateAsync(_ => result.OffersTerminal ? result.Message : "", ct);
+        await StopAllMessage.UpdateAsync(_ => result.Succeeded ? result.Message : "", ct);
+        if (!result.Succeeded && !result.OffersTerminal)
+        {
+            await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        }
+
+        await TerminalOfferId.UpdateAsync(_ => result.OffersTerminal ? id : "", ct);
+        if (!result.Succeeded && await OpenCardId != id)
+        {
+            await OpenCard(id, ct);
+        }
+    }
+
+    /// <summary>Opens the open card's session in Claude Desktop (Ctrl+O).</summary>
+    public async ValueTask OpenOpenCardInDesktop(CancellationToken ct)
+    {
+        if (await OpenCardId is { Length: > 0 } id)
+        {
+            await OpenInDesktop(id, ct);
+        }
+    }
+
+    /// <summary>Picks the open card's session up again in a terminal.</summary>
+    public async ValueTask ResumeInTerminal(CancellationToken ct)
+    {
+        if (await OpenCardId is not { Length: > 0 } id || (await Marked)?.FirstOrDefault(c => c.Id == id) is not { } card)
+        {
+            return;
+        }
+
+        var result = await Opener.ResumeInTerminalAsync(card, ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await TerminalOfferId.UpdateAsync(_ => "", ct);
+        }
+    }
+
     /// <summary>The objects on screen, kept from one update to the next.</summary>
     private readonly BoardView _board = new();
 
@@ -49,10 +346,26 @@ public partial record BoardModel(
     /// The sessions in the scope. Everything else on the screen derives from it. Work tied to a ticket the
     /// feed shows as open is kept out of Ready to archive, and the sessions you paused sit in Paused.
     /// </summary>
+    /// <remarks>Each card gets the tickets it works on, with their status and epic, looked up by the feed's sources.</remarks>
     private IFeed<IImmutableList<SessionCard>> Sessions =>
-        Feed.Combine(AllSessions, Scope, FeedSnapshots, Paused).Select(x => (IImmutableList<SessionCard>)SessionPauses.Apply(
-            TicketLinks.Settle(x.Item2.IsAll ? x.Item1 : x.Item1.Where(x.Item2.Includes), x.Item3.Items),
-            x.Item4 ?? SessionPauses.Empty));
+        Feed.Combine(AllSessions, Scope, FeedSnapshots, Paused).Select(x =>
+        {
+            var scoped = (x.Item2.IsAll ? x.Item1 : x.Item1.Where(x.Item2.Includes)).ToList();
+            Hub.WantTickets(TicketBook.KeysOf(scoped));
+            // A teammate's reply to the conversation a session was started from brings it back to Needs you.
+            return (IImmutableList<SessionCard>)SessionPauses.Apply(
+                TicketBook.Attach(TeamReplies.Raise(TicketLinks.Settle(scoped, x.Item3.Items), x.Item3.Items), x.Item3),
+                x.Item4 ?? SessionPauses.Empty);
+        });
+
+    /// <summary>
+    /// A warning when the sessions came from an agent tool newer than any the board was checked with: its files
+    /// may have changed, so a card may be wrong. Blank otherwise.
+    /// </summary>
+    public IFeed<string> AgentToolWarning => AllSessions.Select(cards => ClaudeCodeFormat.WarningFor(cards) ?? "");
+
+    /// <summary>True when there is such a warning.</summary>
+    public IFeed<bool> HasAgentToolWarning => AgentToolWarning.Select(w => w.Length > 0);
 
     // ── Pausing ─────────────────────────────────────────────────────────────────
 
@@ -101,20 +414,77 @@ public partial record BoardModel(
         return x.Item1 with { Items = x.Item1.ItemsIn(query, Time.GetUtcNow()) };
     });
 
-    /// <summary>The items in the feed, newest first.</summary>
-    public IListFeed<FeedItem> FeedItems => ScopedFeed.Select(f => (IImmutableList<FeedItem>)f.Items).AsListFeed();
+    /// <summary>
+    /// The open work waiting to be started, in the board's scope: a ticket with a session on the board leaves
+    /// the Feed column, and the session's card takes its place. An archived session gives its ticket back.
+    /// </summary>
+    /// <remarks>Items you dismissed or snoozed here stay out until they change, or their snooze ends.</remarks>
+    private IFeed<IImmutableList<FeedItem>> FeedWaiting =>
+        Feed.Combine(ScopedFeed, AllSessions, Archived, FeedHidden).Select(x => (IImmutableList<FeedItem>)FeedHiding.Visible(
+            FeedColumn.Waiting(x.Item1.Items, SessionArchive.Mark(x.Item2, x.Item3 ?? SessionArchive.Empty).Where(c => !c.IsArchived)),
+            x.Item4 ?? FeedHiding.Empty,
+            Time.GetUtcNow()));
+
+    /// <summary>Which part of the Feed column shows: All, AssignedToYou or ChangedRecently.</summary>
+    public IState<string> FeedFilterName => State<string>.Value(this, () => nameof(FeedFilter.All));
+
+    /// <summary>Shows a part of the Feed column: All, AssignedToYou or ChangedRecently.</summary>
+    public async ValueTask SetFeedFilter(string filter, CancellationToken ct) =>
+        await FeedFilterName.UpdateAsync(_ => FeedColumn.Parse(filter).ToString(), ct);
+
+    /// <remarks>The board's search box narrows the feed too, with the same rule as the cards.</remarks>
+    private IFeed<(IImmutableList<FeedItem> Items, FeedFilter Filter)> FilteredFeed =>
+        Feed.Combine(FeedMarked, FeedFilterName, FeedSourceName, FeedUnreadOnly, Search).Select(x =>
+        {
+            var filter = FeedColumn.Parse(x.Item2);
+            var now = Time.GetUtcNow();
+            var shown = FeedSearch.Apply(x.Item1.Where(i => FeedColumn.Passes(i, filter, now)), x.Item3, x.Item4, x.Item5);
+            return ((IImmutableList<FeedItem>)shown, filter);
+        });
+
+    /// <summary>The items in the Feed column, newest first.</summary>
+    public IListFeed<FeedItem> FeedItems => FilteredFeed.Select(f => f.Items).AsListFeed();
 
     /// <summary>True when the feed has nothing to show.</summary>
-    public IFeed<bool> FeedIsEmpty => ScopedFeed.Select(f => f.Items.IsEmpty);
+    public IFeed<bool> FeedIsEmpty => FilteredFeed.Select(f => f.Items.Count == 0);
 
     /// <summary>What the empty feed says.</summary>
-    public IFeed<string> FeedEmptyText => ScopedFeed.Select(f => Runtime.IsCompanion ? "The feed shows on your desktop, where its connections and tokens are." : f.EmptyText);
+    public IFeed<string> FeedEmptyText => Feed.Combine(ScopedFeed, FilteredFeed).Select(x =>
+        Runtime.IsCompanion ? "The feed shows on your desktop, where its connections and tokens are."
+        : !x.Item1.Sources.Any(s => s.IsConnected) ? x.Item1.EmptyText
+        : x.Item2.Filter switch
+        {
+            FeedFilter.AssignedToYou => "Nothing assigned to you is waiting to be started.",
+            FeedFilter.ChangedRecently => "Nothing waiting changed this week.",
+            _ => "Nothing is waiting to be started in this scope.",
+        });
 
     /// <summary>How each source is doing.</summary>
     public IFeed<string> FeedStatus => ScopedFeed.Select(f => Runtime.IsCompanion ? "" : f.StatusText);
 
-    /// <summary>The feed's heading, with how many items it holds.</summary>
-    public IFeed<string> FeedTitle => ScopedFeed.Select(f => f.Items.IsEmpty ? "Feed" : $"Feed ({f.Items.Count})");
+    /// <summary>How many items the Feed column shows.</summary>
+    public IFeed<int> FeedCount => FilteredFeed.Select(f => f.Items.Count);
+
+    /// <summary>The feed's heading, with how many items it holds (the phone's Feed tab).</summary>
+    public IFeed<string> FeedTitle => FilteredFeed.Select(f => f.Items.Count == 0 ? "Feed" : $"Feed ({f.Items.Count})");
+
+    /// <summary>The filters' labels, each with how many items it would show.</summary>
+    public IFeed<string> FeedAllText => FeedWaiting.Select(i => FeedColumn.Label(FeedFilter.All, i.Count));
+
+    public IFeed<string> FeedMineText => FeedWaiting.Select(i => FeedColumn.Label(FeedFilter.AssignedToYou, i.Count(x => x.IsMine)));
+
+    public IFeed<string> FeedChangedText => FeedWaiting.Select(i =>
+    {
+        var now = Time.GetUtcNow();
+        return FeedColumn.Label(FeedFilter.ChangedRecently, i.Count(x => FeedColumn.Passes(x, FeedFilter.ChangedRecently, now)));
+    });
+
+    /// <summary>True for the filter that shows, to mark its button.</summary>
+    public IFeed<bool> FeedFilterIsAll => FeedFilterName.Select(f => FeedColumn.Parse(f) == FeedFilter.All);
+
+    public IFeed<bool> FeedFilterIsMine => FeedFilterName.Select(f => FeedColumn.Parse(f) == FeedFilter.AssignedToYou);
+
+    public IFeed<bool> FeedFilterIsChanged => FeedFilterName.Select(f => FeedColumn.Parse(f) == FeedFilter.ChangedRecently);
 
     /// <summary>True while the feed shows beside the board (wide screens).</summary>
     public IState<bool> FeedOpen => State<bool>.Value(this, () => true);
@@ -156,8 +526,10 @@ public partial record BoardModel(
         Feed.Combine(Sessions, Archived).Select(x => (IImmutableList<SessionCard>)SessionArchive.Mark(x.Item1, x.Item2));
 
     /// <summary>The sessions on the board: archived ones only while they are shown.</summary>
+    /// <remarks>Sessions on the Shelf never show on the board.</remarks>
     private IFeed<IImmutableList<SessionCard>> Visible =>
-        Feed.Combine(Marked, ShowArchived).Select(x => (IImmutableList<SessionCard>)SessionArchive.Visible(x.Item1, x.Item2));
+        Feed.Combine(Marked, ShowArchived, Shelf).Select(x => (IImmutableList<SessionCard>)SessionShelf.OffShelf(
+            SessionArchive.Visible(x.Item1, x.Item2), x.Item3 ?? SessionShelf.Empty));
 
     /// <summary>The label of the archive button: how many sessions are archived.</summary>
     public IFeed<string> ArchivedText => Feed.Combine(Marked, ShowArchived).Select(x =>
@@ -220,20 +592,93 @@ public partial record BoardModel(
                 : null!);
 
     /// <summary>True while a card's details are open.</summary>
+    /// <remarks>A card on the Shelf can be opened from there.</remarks>
     public IFeed<bool> IsDetailsOpen =>
-        Feed.Combine(Visible, OpenCardId).Select(x => x.Item2.Length > 0 && x.Item1.Any(c => c.Id == x.Item2));
+        Feed.Combine(Visible, Shelved, OpenCardId).Select(x => x.Item3.Length > 0 && (x.Item1.Any(c => c.Id == x.Item3) || x.Item2.Any(c => c.Id == x.Item3)));
 
     /// <summary>Opens a card's details.</summary>
     public async ValueTask OpenCard(string id, CancellationToken ct)
     {
+        await ShelfOpen.UpdateAsync(_ => false, ct);
+        await ReportOpen.UpdateAsync(_ => false, ct);
+        await ActOpen.UpdateAsync(_ => false, ct);
         await NewSessionOpen.UpdateAsync(_ => false, ct);
         await InboxOpen.UpdateAsync(_ => false, ct);
         await OpenCardId.UpdateAsync(_ => id, ct);
     }
 
-    /// <summary>True while the side panel shows something: a card's details or a new session.</summary>
+    /// <summary>True while the side panel shows something: a card's details, a new session, the inbox or a report.</summary>
     public IFeed<bool> IsSidePanelOpen =>
-        Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen).Select(x => x.Item1 || x.Item2 || x.Item3);
+        Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6);
+
+    // ── Reporting a problem ─────────────────────────────────────────────────────
+
+    /// <summary>True while the form to report a problem is open.</summary>
+    public IState<bool> ReportOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>One line on what went wrong.</summary>
+    public IState<string> ReportSummary => State<string>.Value(this, () => "");
+
+    /// <summary>What you did, what you expected and what happened instead.</summary>
+    public IState<string> ReportText => State<string>.Value(this, () => "");
+
+    /// <summary>How filing the report went.</summary>
+    public IState<string> ReportMessage => State<string>.Value(this, () => "");
+
+    /// <summary>What the report carries besides your words.</summary>
+    public IState<string> ReportIncluded => State<string>.Value(this, () => "");
+
+    /// <summary>The app's version, as the report gives it.</summary>
+    public static string AppVersion =>
+        typeof(BoardModel).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "AppVersion")?.Value
+        ?? "unknown";
+
+    /// <summary>Opens the form to report a problem, saying what it will send besides your words.</summary>
+    public async ValueTask OpenReport(CancellationToken ct)
+    {
+        var report = await BuildReport(ct);
+        await ShelfOpen.UpdateAsync(_ => false, ct);
+        await ActOpen.UpdateAsync(_ => false, ct);
+        await CloseDetails(ct);
+        await NewSessionOpen.UpdateAsync(_ => false, ct);
+        await InboxOpen.UpdateAsync(_ => false, ct);
+        await ReportIncluded.UpdateAsync(_ => report.IncludedText, ct);
+        await ReportMessage.UpdateAsync(_ => "", ct);
+        await ReportOpen.UpdateAsync(_ => true, ct);
+    }
+
+    /// <summary>Closes the form.</summary>
+    public async ValueTask CloseReport(CancellationToken ct) => await ReportOpen.UpdateAsync(_ => false, ct);
+
+    /// <summary>Files the report as a ticket in the app's own project; it then shows in the feed, ready to start work on.</summary>
+    public async ValueTask FileReport(CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(await ReportSummary))
+        {
+            await ReportMessage.UpdateAsync(_ => "Say in one line what went wrong.", ct);
+            return;
+        }
+
+        await ReportMessage.UpdateAsync(_ => "Filing…", ct);
+        var result = await Hub.FileIssueAsync(await BuildReport(ct), ct);
+        await ReportMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await ReportSummary.UpdateAsync(_ => "", ct);
+            await ReportText.UpdateAsync(_ => "", ct);
+        }
+    }
+
+    private async ValueTask<IssueReport> BuildReport(CancellationToken ct)
+    {
+        var scope = await Scope;
+        var details = await Details;
+        var screen = "Board" + (scope is { IsAll: false } ? $", scope {scope.Name}" : "")
+            + (details is not null ? $", details of \u201C{details.Card.Title}\u201D" : "");
+        return IssueReport.Masked(await ReportSummary ?? "", await ReportText ?? "", AppVersion, screen,
+            RecentLog.Shared.Last(IssueReport.MaxLogLines), Runtime.Engine?.Masker ?? SecretMasker.Default);
+    }
 
     // ── Notifications ───────────────────────────────────────────────────────────
 
@@ -349,6 +794,9 @@ public partial record BoardModel(
         var open = !(await InboxOpen);
         if (open)
         {
+            await ShelfOpen.UpdateAsync(_ => false, ct);
+            await ReportOpen.UpdateAsync(_ => false, ct);
+            await ActOpen.UpdateAsync(_ => false, ct);
             await NewSessionOpen.UpdateAsync(_ => false, ct);
             await OpenCardId.UpdateAsync(_ => "", ct);
         }
@@ -393,8 +841,36 @@ public partial record BoardModel(
     /// <summary>True while the form for a new session is open.</summary>
     public IState<bool> NewSessionOpen => State<bool>.Value(this, () => false);
 
-    /// <summary>True where this app can start sessions itself (the desktop that runs the agents).</summary>
-    public IFeed<bool> CanStartSessions => Feed.Async(ct => ValueTask.FromResult(Starter.IsSupported));
+    /// <summary>True where this app can start sessions itself (the desktop that runs the agents), unless it may only look.</summary>
+    public IFeed<bool> CanStartSessions => CanAct.Select(can => can && Starter.IsSupported);
+
+    /// <summary>
+    /// False on a teammate's read-only view: nothing here can answer, approve, steer, start or stop anything, so
+    /// those controls are hidden. The host refuses them either way.
+    /// </summary>
+    public IFeed<bool> CanAct => Feed.AsyncEnumerable(WatchCanAct);
+
+    /// <summary>True on a teammate's read-only view.</summary>
+    public IFeed<bool> IsReadOnlyView => CanAct.Select(can => !can);
+
+    private async IAsyncEnumerable<bool> WatchCanAct([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, EventArgs e) => changes.Writer.TryWrite(true);
+        Companion.Changed += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return !(Runtime.IsCompanion && Companion.IsReadOnly);
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Companion.Changed -= OnChanged;
+        }
+    }
 
     /// <summary>The repositories the recent sessions worked in, most recent first, to pick from.</summary>
     public IListFeed<string> Repositories => Sessions.Select(cards => (IImmutableList<string>)cards
@@ -436,6 +912,9 @@ public partial record BoardModel(
 
         await CloseDetails(ct);
         await ForgetTicket(ct);
+        await ReportOpen.UpdateAsync(_ => false, ct);
+        await ShelfOpen.UpdateAsync(_ => false, ct);
+        await ActOpen.UpdateAsync(_ => false, ct);
         await NewSessionMessage.UpdateAsync(_ => "", ct);
         await NewSessionOpen.UpdateAsync(_ => true, ct);
     }
@@ -481,7 +960,7 @@ public partial record BoardModel(
         var all = await AllSessions ?? ImmutableList<SessionCard>.Empty;
         var archive = await Archived ?? SessionArchive.Empty;
         var sessions = SessionArchive.Mark(all, archive)
-            .Where(c => !c.IsArchived && TicketLinks.WorksOn(c, item.Key))
+            .Where(c => !c.IsArchived && TicketLinks.WorksOn(c, item))
             .OrderByDescending(c => c.LastActivity)
             .ToImmutableList();
         await TicketSessions.UpdateAsync(_ => (IImmutableList<SessionCard>)sessions, ct);
@@ -515,11 +994,15 @@ public partial record BoardModel(
             await NewRepository.UpdateAsync(_ => recent, ct);
         }
 
-        await NewTask.UpdateAsync(_ => WorkLink.TaskFor(item.Key, item.Title, item.Body, item.Url), ct);
+        await NewTask.UpdateAsync(_ => WorkLink.TaskFor(item.KeyText.Length > 0 ? item.KeyText : item.Key, item.Title, item.Body, item.Url), ct);
         await NewBranch.UpdateAsync(_ => WorkLink.BranchFor(item.Key, item.Title), ct);
         await CloseDetails(ct);
         await ForgetTicket(ct);
         await StartedFrom.UpdateAsync(_ => item, ct);
+        await MarkSeen(item, ct);
+        await ShelfOpen.UpdateAsync(_ => false, ct);
+        await ReportOpen.UpdateAsync(_ => false, ct);
+        await ActOpen.UpdateAsync(_ => false, ct);
         await NewSessionMessage.UpdateAsync(_ => "", ct);
         await NewSessionOpen.UpdateAsync(_ => true, ct);
         await FindExistingWork(item, await NewRepository ?? "", ct);
