@@ -1,0 +1,240 @@
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Media.Imaging;
+using XtremeAgentDeck.Core.Testing;
+
+namespace XtremeAgentDeck.Services;
+
+/// <summary>
+/// The app's own UI checks, run with <c>--sample-sessions --ui-test &lt;report.xml&gt;</c>: they drive the running board
+/// the way a person would (by the controls' automation ids), write a JUnit report, keep a screenshot of each failure,
+/// and end the app with exit code 0 or 1. CI runs them on every push.
+/// </summary>
+public sealed class UiSelfTest(Window window, string reportPath)
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
+    private readonly UiTestReport _report = new();
+    private readonly string _shots = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath))!, "ui-test-screenshots");
+
+    /// <summary>The value after --ui-test, when the app was started to run its checks.</summary>
+    public static string? ReportPathFromArgs()
+    {
+        var args = Environment.GetCommandLineArgs();
+        var at = Array.FindIndex(args, a => a.Equals("--ui-test", StringComparison.OrdinalIgnoreCase));
+        return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+    }
+
+    public async Task<int> RunAsync()
+    {
+        await Check("The board loads with the sample sessions", async () =>
+        {
+            await WaitFor(() => Text("BoardSummary").Contains("needs you"), "the board summary");
+            await WaitFor(() => VisibleCards().Count == 12, "the twelve sample cards");
+            Expect(Text("BoardSummary"), "4 needs you", "3 working", "2 ready to review", "3 done");
+        });
+
+        await Check("Four columns, with their counts", () =>
+        {
+            var headers = One<ItemsControl>("ColumnHeaders");
+            Same(headers.Items.Count, 4, "columns");
+            Same(VisibleCards().Count, 12, "cards on the board");
+            return Task.CompletedTask;
+        });
+
+        await Check("Lanes fold and unfold", async () =>
+        {
+            Invoke("FoldAllButton");
+            await WaitFor(() => VisibleCards().Count == 0, "every lane to fold");
+            Invoke("UnfoldAllButton");
+            await WaitFor(() => VisibleCards().Count == 12, "every lane to open again");
+        });
+
+        await Check("Search narrows the board", async () =>
+        {
+            One<TextBox>("SearchBox").Text = "secure store";
+            await WaitFor(() => VisibleCards().Count == 1, "one matching card");
+            Expect(Text("BoardSummary"), "Matching");
+            One<TextBox>("SearchBox").Text = "";
+            await WaitFor(() => VisibleCards().Count == 12, "the whole board again");
+        });
+
+        await Check("A card's details open beside the board, with a reply box", async () =>
+        {
+            InvokeCard("Keep tokens in the system's secure store");
+            await WaitFor(() => IsShown("DetailsPanel"), "the details panel");
+            One<TextBox>("ReplyBox");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
+        await Check("The feed shows the sample items", () =>
+        {
+            Same(One<ItemsControl>("FeedItems").Items.Count, 4, "feed items");
+            return Task.CompletedTask;
+        });
+
+        await Check("The approvals inbox lists the waiting steps, most urgent first", async () =>
+        {
+            Expect(Text("InboxText"), "(2)");
+            Invoke("InboxButton");
+            await WaitFor(() => IsShown("InboxPanel"), "the inbox");
+            var list = One<ItemsControl>("ApprovalList");
+            await WaitFor(() => list.Items.Count == 2, "two approvals");
+            Same(((Approval)list.Items[0]).Request.StartsWith("git push", StringComparison.Ordinal), true, "the push first");
+            Invoke("CloseInboxButton");
+            await WaitFor(() => !IsShown("InboxPanel"), "the inbox to close");
+        });
+
+        await Check("Settings opens and goes back", async () =>
+        {
+            Invoke("SettingsButton");
+            await WaitFor(() => Find("SettingsBackButton").Any(), "Settings");
+            Invoke("SettingsBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
+        await Check("Light and dark", async () =>
+        {
+            var root = (FrameworkElement)window.Content!;
+            var before = root.ActualTheme;
+            Invoke("ThemeToggleButton");
+            await WaitFor(() => root.ActualTheme != before, "the theme to switch");
+            Invoke("ThemeToggleButton");
+            await WaitFor(() => root.ActualTheme == before, "the theme to switch back");
+        });
+
+        await Check("A narrow window stacks the board", async () =>
+        {
+            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));
+            await WaitFor(() => IsShown("NarrowBoard") && !IsShown("WideBoard"), "the narrow board");
+            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 900));
+            await WaitFor(() => IsShown("WideBoard"), "the wide board");
+        });
+
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(reportPath))!);
+        await File.WriteAllTextAsync(reportPath, _report.ToJUnit("XtremeAgentDeck UI"));
+        Console.WriteLine(_report.Summary());
+        return _report.ExitCode;
+    }
+
+    private Task Check(string name, Func<Task> check) => _report.RunAsync(name, check, Screenshot);
+
+    private async Task<string?> Screenshot(string name)
+    {
+        try
+        {
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync((UIElement)window.Content!);
+            var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+            Directory.CreateDirectory(_shots);
+            var path = Path.Combine(_shots, string.Concat(name.Select(c => char.IsLetterOrDigit(c) ? c : '-')) + ".png");
+            await File.WriteAllBytesAsync(path, PngWriter.FromBgra(pixels, bitmap.PixelWidth, bitmap.PixelHeight));
+            return path;
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"No screenshot for {name}: {e.Message}");
+            return null;
+        }
+    }
+
+    // ── Finding and using controls, by automation id, as a person (or a screen reader) would ──
+
+    private IEnumerable<FrameworkElement> Find(string automationId) =>
+        All(window.Content!).OfType<FrameworkElement>()
+            .Where(e => AutomationProperties.GetAutomationId(e) == automationId && IsVisible(e));
+
+    private T One<T>(string automationId) where T : FrameworkElement =>
+        Find(automationId).OfType<T>().FirstOrDefault() ?? throw new UiCheckFailed($"No visible {typeof(T).Name} \u201C{automationId}\u201D.");
+
+    private bool IsShown(string automationId) => Find(automationId).Any();
+
+    private string Text(string automationId) => One<TextBlock>(automationId).Text ?? "";
+
+    private void Invoke(string automationId) => Press(One<Button>(automationId));
+
+    private void InvokeCard(string title) =>
+        Press(VisibleCards().FirstOrDefault(b => AutomationProperties.GetName(b) == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
+
+    private static void Press(Button button)
+    {
+        if (button.Command is { } command)
+        {
+            command.Execute(button.CommandParameter);
+        }
+        else
+        {
+            new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button).Invoke();
+        }
+    }
+
+    private List<Button> VisibleCards() =>
+        [.. All(window.Content!).OfType<Button>().Where(b => b.DataContext is CardView && IsVisible(b) && b.ActualHeight > 0)];
+
+    private static IEnumerable<DependencyObject> All(DependencyObject root)
+    {
+        var stack = new Stack<DependencyObject>([root]);
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            yield return node;
+            var count = VisualTreeHelper.GetChildrenCount(node);
+            for (var i = count - 1; i >= 0; i--)
+            {
+                stack.Push(VisualTreeHelper.GetChild(node, i));
+            }
+        }
+    }
+
+    private static bool IsVisible(DependencyObject element)
+    {
+        for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is UIElement { Visibility: Visibility.Collapsed })
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static async Task WaitFor(Func<bool> condition, string what)
+    {
+        var until = DateTime.UtcNow + Wait;
+        while (DateTime.UtcNow < until)
+        {
+            try
+            {
+                if (condition())
+                {
+                    return;
+                }
+            }
+            catch (UiCheckFailed)
+            {
+                // Not there yet.
+            }
+
+            await Task.Delay(100);
+        }
+
+        throw new UiCheckFailed($"Waited {Wait.TotalSeconds:0} s for {what}.");
+    }
+
+    private static void Expect(string text, params string[] parts)
+    {
+        foreach (var part in parts.Where(p => !text.Contains(p, StringComparison.Ordinal)))
+        {
+            throw new UiCheckFailed($"Expected \u201C{part}\u201D in \u201C{text}\u201D.");
+        }
+    }
+
+    private static void Same<T>(T actual, T expected, string what)
+    {
+        if (!EqualityComparer<T>.Default.Equals(actual, expected))
+        {
+            throw new UiCheckFailed($"Expected {expected} {what}, found {actual}.");
+        }
+    }
+}

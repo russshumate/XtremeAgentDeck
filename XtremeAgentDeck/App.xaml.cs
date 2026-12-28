@@ -176,6 +176,13 @@ public partial class App : Application
         var remote = Host.Services.GetRequiredService<RemoteAccess>();
         var companion = Host.Services.GetRequiredService<CompanionConnection>();
         _ = remote.IsAvailable ? remote.InitializeAsync(CancellationToken.None) : StartCompanionAsync(companion, invite);
+
+        // --ui-test <report.xml>: run the app's own UI checks, write the report, and end with their exit code.
+        if (UiSelfTest.ReportPathFromArgs() is { } report)
+        {
+            var code = await new UiSelfTest(MainWindow, report).RunAsync();
+            Environment.Exit(code);
+        }
     }
 
     /// <summary>
