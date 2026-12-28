@@ -1,0 +1,242 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using XtremeAgentDeck.Core.Board;
+
+namespace XtremeAgentDeck.Core.Remote;
+
+// The messages between the host (the engine on the desktop that runs the agents) and a companion (the
+// app you look at, on that desktop or on another device). The host sends the board, first whole and then
+// as small changes; the companion sends commands. Every message is one JSON object with a "t" for its type.
+
+/// <summary>A session card as it travels: only what the card is, nothing the screen works out from it.</summary>
+public sealed record CardData(
+    string Id,
+    string Title,
+    string Project,
+    string Branch,
+    string Agent,
+    SessionStatus Status,
+    string Detail,
+    DateTimeOffset LastActivity,
+    string Folder = "",
+    string FirstPrompt = "",
+    WaitKind Wait = WaitKind.None,
+    bool IsArchived = false)
+{
+    public static CardData From(SessionCard card) => new(
+        card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
+        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived);
+
+    public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
+    {
+        Folder = Folder,
+        FirstPrompt = FirstPrompt,
+        Wait = Wait,
+        IsArchived = IsArchived,
+    };
+}
+
+/// <summary>A card's details as they travel.</summary>
+public sealed record DetailsData(
+    CardData Card,
+    ImmutableList<TimelineEntry> Timeline,
+    ImmutableList<SessionMessage> Messages,
+    DateTimeOffset? StartedAt = null,
+    bool IsPartial = false)
+{
+    public static DetailsData From(SessionDetails details) =>
+        new(CardData.From(details.Card), details.Timeline, details.Messages, details.StartedAt, details.IsPartial);
+
+    public SessionDetails ToDetails() => new(Card.ToCard(), Timeline, Messages) { StartedAt = StartedAt, IsPartial = IsPartial };
+}
+
+// ── Host to companion ────────────────────────────────────────────────────────────
+
+/// <summary>Anything the host sends a companion.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "t")]
+[JsonDerivedType(typeof(BoardSnapshot), "board")]
+[JsonDerivedType(typeof(BoardDelta), "delta")]
+[JsonDerivedType(typeof(DetailsReply), "details")]
+[JsonDerivedType(typeof(CommandReply), "done")]
+[JsonDerivedType(typeof(ApprovalsUpdate), "approvals")]
+[JsonDerivedType(typeof(HostNotice), "notice")]
+public abstract record HostMessage;
+
+/// <summary>A board update: either the whole board or the changes since a version the companion has.</summary>
+public abstract record BoardUpdate(long Version) : HostMessage;
+
+/// <summary>The whole board, at a version.</summary>
+public sealed record BoardSnapshot(long Version, ImmutableList<CardData> Cards) : BoardUpdate(Version);
+
+/// <summary>What changed from one version of the board to the next: cards added or changed, and cards gone.</summary>
+public sealed record BoardDelta(long FromVersion, long Version, ImmutableList<CardData> Changed, ImmutableList<string> Removed)
+    : BoardUpdate(Version)
+{
+    public bool IsEmpty => Changed.IsEmpty && Removed.IsEmpty;
+}
+
+/// <summary>The answer to a <see cref="DetailsRequest"/>; no details when the session is gone.</summary>
+public sealed record DetailsReply(int RequestId, DetailsData? Details) : HostMessage;
+
+/// <summary>How a command went.</summary>
+public sealed record CommandReply(int RequestId, CommandResult Result) : HostMessage;
+
+/// <summary>Every decision waiting for you, most urgent first. Sent whole: the list is short.</summary>
+public sealed record ApprovalsUpdate(ImmutableList<Approval> Approvals) : HostMessage;
+
+/// <summary>Something the companion should show once: the device was revoked, the host is stopping.</summary>
+public sealed record HostNotice(string Kind, string Text) : HostMessage
+{
+    public const string Revoked = "revoked";
+    public const string Notify = "notify";
+}
+
+// ── Companion to host ────────────────────────────────────────────────────────────
+
+/// <summary>Anything a companion sends the host.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "t")]
+[JsonDerivedType(typeof(Subscribe), "watch")]
+[JsonDerivedType(typeof(DetailsRequest), "details?")]
+[JsonDerivedType(typeof(CommandRequest), "do")]
+public abstract record CompanionMessage;
+
+/// <summary>Start sending the board: the changes since <paramref name="SinceVersion"/> if the host still has them, else the whole board.</summary>
+public sealed record Subscribe(long SinceVersion) : CompanionMessage;
+
+/// <summary>Asks for one session's details.</summary>
+public sealed record DetailsRequest(int RequestId, string SessionId) : CompanionMessage;
+
+/// <summary>Asks the host to do something.</summary>
+public sealed record CommandRequest(int RequestId, HostCommand Command) : CompanionMessage;
+
+// ── Commands ──────────────────────────────────────────────────────────────────────
+
+/// <summary>Something a companion asks the host to do. Every one is logged.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "t")]
+[JsonDerivedType(typeof(ReplyCommand), "reply")]
+[JsonDerivedType(typeof(SteerCommand), "steer")]
+[JsonDerivedType(typeof(InterruptCommand), "interrupt")]
+[JsonDerivedType(typeof(StartCommand), "start")]
+[JsonDerivedType(typeof(DecideCommand), "decide")]
+[JsonDerivedType(typeof(StopAllCommand), "stop-all")]
+public abstract record HostCommand
+{
+    /// <summary>The session it acts on, if one.</summary>
+    [JsonIgnore]
+    public virtual string? SessionId => null;
+
+    /// <summary>A few words on what it does, for the audit log.</summary>
+    [JsonIgnore]
+    public abstract string Summary { get; }
+}
+
+/// <summary>Answers a session that is waiting for you: its question, or its finished turn.</summary>
+public sealed record ReplyCommand(string Session, string Text) : HostCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => "Replied";
+}
+
+/// <summary>Redirects a running session: the agent gets the text at its next step.</summary>
+public sealed record SteerCommand(string Session, string Text) : HostCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => "Steered";
+}
+
+/// <summary>Stops one running session.</summary>
+public sealed record InterruptCommand(string Session) : HostCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => "Interrupted";
+}
+
+/// <summary>Starts a new session on a task, in a branch and worktree of its own.</summary>
+public sealed record StartCommand(string Repository, string Task, string? Branch = null) : HostCommand
+{
+    public override string Summary => "Started a session";
+}
+
+/// <summary>Approves or denies a waiting decision.</summary>
+public sealed record DecideCommand(string ApprovalId, bool Allow, string? Message = null) : HostCommand
+{
+    public override string Summary => Allow ? "Approved" : "Denied";
+}
+
+/// <summary>The kill switch: stops every running agent.</summary>
+public sealed record StopAllCommand : HostCommand
+{
+    public override string Summary => "Stopped every agent";
+}
+
+/// <summary>How a command went, in one line for the person who sent it.</summary>
+public sealed record CommandResult(bool Succeeded, string Message)
+{
+    public static CommandResult Ok(string message) => new(true, message);
+
+    public static CommandResult Failed(string message) => new(false, message);
+}
+
+// ── Approvals ─────────────────────────────────────────────────────────────────────
+
+/// <summary>How urgent a waiting decision is.</summary>
+public enum Urgency
+{
+    Low,
+    Normal,
+    High,
+}
+
+/// <summary>A stop only you can decide: a permission prompt, or a step an agent may not take on its own.</summary>
+/// <param name="Id">The decision's own id.</param>
+/// <param name="SessionId">The session that is waiting.</param>
+/// <param name="Project">The session's project.</param>
+/// <param name="Title">The session's task.</param>
+/// <param name="Tool">The tool the agent wants to run, such as Bash or Edit.</param>
+/// <param name="Request">What it wants to do with it: the command, the file.</param>
+/// <param name="Context">The agent's last words before it stopped, for context.</param>
+/// <param name="AskedAt">When it started waiting.</param>
+/// <param name="Urgency">How urgent it is.</param>
+public sealed record Approval(
+    string Id,
+    string SessionId,
+    string Project,
+    string Title,
+    string Tool,
+    string Request,
+    string Context,
+    DateTimeOffset AskedAt,
+    Urgency Urgency)
+{
+    /// <summary>"Bash: dotnet test", for the line under the session's title.</summary>
+    public string Headline => Request.Length > 0 ? $"{Tool}: {Request}" : Tool;
+
+    public string AskedText => AskedAt.ToLocalTime().ToString("HH:mm");
+
+    public bool IsHigh => Urgency == Urgency.High;
+}
+
+/// <summary>How messages are written as JSON. Generated ahead of time, so it works where reflection is trimmed away.</summary>
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault,
+    UseStringEnumConverter = true)]
+[JsonSerializable(typeof(HostMessage))]
+[JsonSerializable(typeof(CompanionMessage))]
+[JsonSerializable(typeof(HostCommand))]
+public sealed partial class ProtocolJson : JsonSerializerContext;
+
+/// <summary>Writes and reads protocol messages.</summary>
+public static class ProtocolCodec
+{
+    public static byte[] Encode(HostMessage message) => JsonSerializer.SerializeToUtf8Bytes(message, ProtocolJson.Default.HostMessage);
+
+    public static byte[] Encode(CompanionMessage message) => JsonSerializer.SerializeToUtf8Bytes(message, ProtocolJson.Default.CompanionMessage);
+
+    public static HostMessage DecodeHost(ReadOnlySpan<byte> json) =>
+        JsonSerializer.Deserialize(json, ProtocolJson.Default.HostMessage) ?? throw new JsonException("Empty message.");
+
+    public static CompanionMessage DecodeCompanion(ReadOnlySpan<byte> json) =>
+        JsonSerializer.Deserialize(json, ProtocolJson.Default.CompanionMessage) ?? throw new JsonException("Empty message.");
+}

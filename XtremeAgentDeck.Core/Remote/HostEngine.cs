@@ -1,0 +1,288 @@
+using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
+using XtremeAgentDeck.Core.Board;
+using XtremeAgentDeck.Core.Sessions;
+
+namespace XtremeAgentDeck.Core.Remote;
+
+/// <summary>Who is asking the host for something: this desktop, or a paired device.</summary>
+/// <param name="Id">The device's id; "local" for the companion on the host itself.</param>
+/// <param name="Name">The name the device was paired under.</param>
+/// <param name="IsLocal">True for the companion running on the host desktop.</param>
+public sealed record DeviceRef(string Id, string Name, bool IsLocal = false)
+{
+    /// <summary>The companion on the host desktop itself.</summary>
+    public static DeviceRef ThisDesktop { get; } = new("local", "This desktop", IsLocal: true);
+}
+
+/// <summary>
+/// The way a companion reaches the host: the same on the host desktop (in the same process) and on any other
+/// device (over the network). A companion holds no sessions of its own; everything it shows comes through here.
+/// </summary>
+public interface IHostLink
+{
+    /// <summary>
+    /// The board, then everything that changes: board updates (the whole board first, unless the host still has the
+    /// changes since <paramref name="sinceVersion"/>), the approvals waiting, and notices. Ends when the link closes.
+    /// </summary>
+    IAsyncEnumerable<HostMessage> WatchAsync(long sinceVersion, CancellationToken ct);
+
+    /// <summary>One session in depth; null when the host no longer has it.</summary>
+    ValueTask<SessionDetails?> GetDetailsAsync(string sessionId, CancellationToken ct);
+
+    /// <summary>Asks the host to do something.</summary>
+    ValueTask<CommandResult> SendAsync(HostCommand command, CancellationToken ct);
+}
+
+/// <summary>What the host does for the commands that act on agents. Each agent tool brings its own.</summary>
+public interface IAgentControl
+{
+    ValueTask<CommandResult> ReplyAsync(SessionCard session, string text, CancellationToken ct);
+
+    ValueTask<CommandResult> SteerAsync(SessionCard session, string text, CancellationToken ct);
+
+    ValueTask<CommandResult> InterruptAsync(SessionCard session, CancellationToken ct);
+
+    ValueTask<CommandResult> StopAllAsync(IReadOnlyList<SessionCard> running, CancellationToken ct);
+}
+
+/// <summary>An agent tool the host can't drive: every command says so.</summary>
+public sealed class NoAgentControl : IAgentControl
+{
+    private static ValueTask<CommandResult> No() => ValueTask.FromResult(CommandResult.Failed("This agent can't be driven from the deck."));
+
+    public ValueTask<CommandResult> ReplyAsync(SessionCard session, string text, CancellationToken ct) => No();
+
+    public ValueTask<CommandResult> SteerAsync(SessionCard session, string text, CancellationToken ct) => No();
+
+    public ValueTask<CommandResult> InterruptAsync(SessionCard session, CancellationToken ct) => No();
+
+    public ValueTask<CommandResult> StopAllAsync(IReadOnlyList<SessionCard> running, CancellationToken ct) => No();
+}
+
+/// <summary>
+/// The host: the engine on the desktop that runs the agents, and the single source of truth for every session.
+/// It watches the agent tools, numbers each new state of the board, and hands every companion the board and its
+/// changes. Commands from companions come back through here.
+/// </summary>
+public sealed class HostEngine
+{
+    private readonly ISessionSource _source;
+    private readonly ISessionStarter _starter;
+    private readonly IAgentControl _agents;
+    private readonly object _gate = new();
+    private readonly List<Subscriber> _subscribers = [];
+    private ImmutableDictionary<string, CardData> _cards = ImmutableDictionary.Create<string, CardData>(StringComparer.Ordinal);
+    private ImmutableList<string> _order = [];
+    private long _version;
+
+    public HostEngine(ISessionSource source, ISessionStarter starter, IAgentControl? agents = null)
+    {
+        _source = source;
+        _starter = starter;
+        _agents = agents ?? new NoAgentControl();
+    }
+
+    /// <summary>The board's current version: it goes up by one with every change.</summary>
+    public long Version
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _version;
+            }
+        }
+    }
+
+    /// <summary>The sessions the host has now, in the order the agent tools gave them.</summary>
+    public ImmutableList<SessionCard> Cards
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _order.Select(id => _cards[id].ToCard()).ToImmutableList();
+            }
+        }
+    }
+
+    /// <summary>Raised after every change to the board, with the change.</summary>
+    public event EventHandler<BoardDelta>? BoardChanged;
+
+    /// <summary>Watches the agent tools until cancelled, taking in each new state of the board.</summary>
+    public async Task RunAsync(CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var cards in _source.WatchAsync(ct))
+            {
+                Publish(cards);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    /// <summary>Takes in a new state of the board. Returns the change, or null when nothing changed.</summary>
+    public BoardDelta? Publish(IReadOnlyList<SessionCard> cards)
+    {
+        BoardDelta delta;
+        Subscriber[] subscribers;
+        lock (_gate)
+        {
+            var next = ImmutableDictionary.CreateBuilder<string, CardData>(StringComparer.Ordinal);
+            var order = ImmutableList.CreateBuilder<string>();
+            var changed = ImmutableList.CreateBuilder<CardData>();
+            foreach (var card in cards)
+            {
+                if (next.ContainsKey(card.Id))
+                {
+                    continue;
+                }
+
+                var data = CardData.From(card);
+                next[card.Id] = data;
+                order.Add(card.Id);
+                if (!_cards.TryGetValue(card.Id, out var old) || old != data)
+                {
+                    changed.Add(data);
+                }
+            }
+
+            var removed = _order.Where(id => !next.ContainsKey(id)).ToImmutableList();
+            var newOrder = order.ToImmutable();
+            if (changed.Count == 0 && removed.IsEmpty && newOrder.SequenceEqual(_order))
+            {
+                return null;
+            }
+
+            delta = new BoardDelta(_version, _version + 1, changed.ToImmutable(), removed);
+            _version++;
+            _cards = next.ToImmutable();
+            _order = newOrder;
+            subscribers = [.. _subscribers];
+        }
+
+        foreach (var subscriber in subscribers)
+        {
+            subscriber.Send(delta);
+        }
+
+        BoardChanged?.Invoke(this, delta);
+        return delta;
+    }
+
+    /// <summary>The whole board as it is now.</summary>
+    public BoardSnapshot Snapshot()
+    {
+        lock (_gate)
+        {
+            return new BoardSnapshot(_version, _order.Select(id => _cards[id]).ToImmutableList());
+        }
+    }
+
+    /// <summary>The board for one companion: the whole board now, then every change, until cancelled.</summary>
+    public async IAsyncEnumerable<HostMessage> WatchAsync(DeviceRef device, long sinceVersion, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var subscriber = new Subscriber(device);
+        BoardSnapshot first;
+        lock (_gate)
+        {
+            first = Snapshot();
+            _subscribers.Add(subscriber);
+        }
+
+        try
+        {
+            yield return first;
+            await foreach (var message in subscriber.Messages.ReadAllAsync(ct))
+            {
+                yield return message;
+            }
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _subscribers.Remove(subscriber);
+            }
+        }
+    }
+
+    /// <summary>One session in depth, for a companion; null when the host doesn't have it.</summary>
+    public async ValueTask<SessionDetails?> GetDetailsAsync(DeviceRef device, string sessionId, CancellationToken ct)
+    {
+        CardData? data;
+        lock (_gate)
+        {
+            _cards.TryGetValue(sessionId, out data);
+        }
+
+        return data is null ? null : await _source.GetDetailsAsync(data.ToCard(), ct);
+    }
+
+    /// <summary>Does what a companion asks.</summary>
+    public async ValueTask<CommandResult> ExecuteAsync(DeviceRef device, HostCommand command, CancellationToken ct)
+    {
+        SessionCard? session = null;
+        if (command.SessionId is { } id)
+        {
+            lock (_gate)
+            {
+                session = _cards.TryGetValue(id, out var data) ? data.ToCard() : null;
+            }
+
+            if (session is null)
+            {
+                return CommandResult.Failed("That session isn't on the host any more.");
+            }
+        }
+
+        return command switch
+        {
+            ReplyCommand reply when string.IsNullOrWhiteSpace(reply.Text) => CommandResult.Failed("Write a reply first."),
+            ReplyCommand reply => await _agents.ReplyAsync(session!, reply.Text.Trim(), ct),
+            SteerCommand steer when string.IsNullOrWhiteSpace(steer.Text) => CommandResult.Failed("Say what the agent should do instead."),
+            SteerCommand steer => await _agents.SteerAsync(session!, steer.Text.Trim(), ct),
+            InterruptCommand => await _agents.InterruptAsync(session!, ct),
+            StartCommand start => await Start(start, ct),
+            StopAllCommand => await _agents.StopAllAsync(Cards.Where(c => c.Status == SessionStatus.Working || c.Wait != WaitKind.None).ToList(), ct),
+            _ => CommandResult.Failed("The host doesn't know that command."),
+        };
+    }
+
+    private async ValueTask<CommandResult> Start(StartCommand start, CancellationToken ct)
+    {
+        var result = await _starter.StartAsync(new NewSessionRequest(start.Repository, start.Task, start.Branch), ct);
+        return new CommandResult(result.Succeeded, result.Message);
+    }
+
+    /// <summary>Sends a message to every companion watching, such as the approvals or a notice.</summary>
+    public void Broadcast(HostMessage message, Func<DeviceRef, bool>? to = null)
+    {
+        Subscriber[] subscribers;
+        lock (_gate)
+        {
+            subscribers = [.. _subscribers];
+        }
+
+        foreach (var subscriber in subscribers.Where(s => to?.Invoke(s.Device) ?? true))
+        {
+            subscriber.Send(message);
+        }
+    }
+
+    private sealed class Subscriber(DeviceRef device)
+    {
+        private readonly Channel<HostMessage> _messages = Channel.CreateUnbounded<HostMessage>(new UnboundedChannelOptions { SingleReader = true });
+
+        public DeviceRef Device { get; } = device;
+
+        public ChannelReader<HostMessage> Messages => _messages.Reader;
+
+        public void Send(HostMessage message) => _messages.Writer.TryWrite(message);
+    }
+}
