@@ -251,6 +251,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off again");
             Invoke("AutopilotBackButton");
             await WaitFor(() => Find("CardReport").Any(e => e.DataContext is CardView { ReportText: "Findings to read", Trigger: "Summarizing DECK-62 for you" }), "its summary");
+            await WaitFor(() => VisibleCards().Any(b => b.DataContext is CardView { Title: "Approvals inbox at phone width", WaitText: "Needs a decision" }), "its card to say it needs a decision");
+            Same(VisibleCards().Any(b => b.DataContext is CardView { Title: "Screenshots for the README", WaitText: "Your turn" }), true, "\u201CYour turn\u201D only when nothing more is known");
             InvokeCard("Approvals inbox at phone width");
             await WaitFor(() => IsShown("GoAheadButton") && One<Button>("GoAheadButton") is { Command: { } go } button && go.CanExecute(button.CommandParameter), "Go ahead in its details");
             Invoke("GoAheadButton");

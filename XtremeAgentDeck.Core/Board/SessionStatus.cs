@@ -47,3 +47,21 @@ public enum WaitingFor
     /// <summary>Its build or test run waits for another to end.</summary>
     BuildSlot,
 }
+
+/// <summary>
+/// Why a card in Needs you needs you, so you can pick what to answer first. Known only from what the session says
+/// (its wait, its report line, a summary waiting for a go-ahead); when that isn't clear, it is "Your turn".
+/// </summary>
+public enum NeedReason
+{
+    None,
+    Permission,
+    Question,
+    ReadyToShip,
+    Decision,
+    Review,
+    Discuss,
+    Fyi,
+    Blocked,
+    YourTurn,
+}

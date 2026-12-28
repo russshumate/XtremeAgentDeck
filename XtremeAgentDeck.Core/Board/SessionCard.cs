@@ -168,21 +168,59 @@ public sealed record SessionCard(
     /// <summary>True when the agent only finished its turn: it waits for you, but nothing is blocked.</summary>
     public bool IsTurnEnded => Wait == WaitKind.TurnEnded;
 
-    /// <summary>A Segoe Fluent glyph for what the card waits for.</summary>
-    public string WaitGlyph => Wait switch
+    /// <summary>
+    /// Why the card needs you: a permission or a question, or, when its turn ended, what its report line or its summary
+    /// says (ready to ship, a decision, a review, a talk, something to know, blocked). "Your turn" when nothing more is
+    /// known: the card never guesses.
+    /// </summary>
+    public NeedReason Reason => Wait switch
     {
-        WaitKind.Permission => "\uE72E", // Lock
-        WaitKind.Question => "\uE897",   // Help
-        WaitKind.TurnEnded => "\uE8FB",  // Accept
+        WaitKind.Permission => NeedReason.Permission,
+        WaitKind.Question => NeedReason.Question,
+        WaitKind.TurnEnded when AwaitsGoAhead => NeedReason.Decision,
+        WaitKind.TurnEnded => Report switch
+        {
+            WorkReport.ReadyToShip => NeedReason.ReadyToShip,
+            WorkReport.Decision => NeedReason.Decision,
+            WorkReport.Review or WorkReport.Findings => NeedReason.Review,
+            WorkReport.Discuss => NeedReason.Discuss,
+            WorkReport.Fyi => NeedReason.Fyi,
+            WorkReport.Blocked => NeedReason.Blocked,
+            _ => NeedReason.YourTurn,
+        },
+        _ => NeedReason.None,
+    };
+
+    /// <summary>A Segoe Fluent glyph for why the card needs you.</summary>
+    public string WaitGlyph => Reason switch
+    {
+        NeedReason.Permission => "\uE72E", // Lock
+        NeedReason.Question => "\uE897",   // Help
+        NeedReason.ReadyToShip => "\uE9D5", // Package
+        NeedReason.Decision => "\uE8D9",   // Branch
+        NeedReason.Review => "\uE7B3",     // View
+        NeedReason.Discuss => "\uE8F2",    // Chat bubbles
+        NeedReason.Fyi => "\uE946",        // Info
+        NeedReason.Blocked => "\uE7BA",    // Warning
+        NeedReason.YourTurn => "\uE8FB",   // Accept
         _ => "",
     };
 
-    /// <summary>A short label for what the card waits for: "Permission", "Question" or "Your turn".</summary>
-    public string WaitText => Wait switch
+    /// <summary>
+    /// A short label for why the card needs you: "Permission", "Question", "Ready to ship", "Needs a decision", "Needs a
+    /// review", "Wants to discuss", "For your information", "Blocked", or "Your turn".
+    /// </summary>
+    public string WaitText => Reason switch
     {
-        WaitKind.Permission => "Permission",
-        WaitKind.Question => "Question",
-        WaitKind.TurnEnded => "Your turn",
+        NeedReason.Permission => "Permission",
+        NeedReason.Question => "Question",
+        NeedReason.ReadyToShip => "Ready to ship",
+        NeedReason.Decision => "Needs a decision",
+        NeedReason.Review => "Needs a review",
+        NeedReason.Discuss => "Wants to discuss",
+        NeedReason.Fyi => "For your information",
+        NeedReason.Blocked => "Blocked",
+        NeedReason.YourTurn => "Your turn",
         _ => "",
     };
 }

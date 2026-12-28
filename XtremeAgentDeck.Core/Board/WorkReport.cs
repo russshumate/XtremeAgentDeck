@@ -2,7 +2,10 @@ using System.Text.RegularExpressions;
 
 namespace XtremeAgentDeck.Core.Board;
 
-/// <summary>How a session that worked on its own says it finished, on the last line of its last message.</summary>
+/// <summary>
+/// How a session says it finished, on the last line of its last message. An unattended session is asked for one of the
+/// first three; any session may end with the others, and its card then says why it needs you.
+/// </summary>
 public enum WorkReport
 {
     /// <summary>It said nothing of the kind.</summary>
@@ -16,6 +19,18 @@ public enum WorkReport
 
     /// <summary>"Report: blocked: why": it couldn't go on.</summary>
     Blocked,
+
+    /// <summary>"Report: needs a review": the work is done and wants your eyes before it goes on.</summary>
+    Review,
+
+    /// <summary>"Report: needs a decision: what": it has options and needs you to pick.</summary>
+    Decision,
+
+    /// <summary>"Report: wants to discuss: what": something to talk through before going on.</summary>
+    Discuss,
+
+    /// <summary>"Report: for your information: what": nothing to do, only to know.</summary>
+    Fyi,
 }
 
 /// <summary>
@@ -55,6 +70,10 @@ public static partial class WorkReports
         {
             "ready to ship" => (WorkReport.ReadyToShip, ""),
             "findings" => (WorkReport.Findings, note),
+            "needs a review" or "needs review" => (WorkReport.Review, note),
+            "needs a decision" or "needs decision" => (WorkReport.Decision, note),
+            "wants to discuss" or "discuss" => (WorkReport.Discuss, note),
+            "for your information" or "fyi" => (WorkReport.Fyi, note),
             _ => (WorkReport.Blocked, note),
         };
     }
@@ -65,10 +84,14 @@ public static partial class WorkReports
         WorkReport.ReadyToShip => "Ready to ship",
         WorkReport.Findings => "Findings to read",
         WorkReport.Blocked => note.Length > 0 ? $"Blocked: {note}" : "Blocked",
+        WorkReport.Review => note.Length > 0 ? $"Needs a review: {note}" : "Needs a review",
+        WorkReport.Decision => note.Length > 0 ? $"Needs a decision: {note}" : "Needs a decision",
+        WorkReport.Discuss => note.Length > 0 ? $"Wants to discuss: {note}" : "Wants to discuss",
+        WorkReport.Fyi => note.Length > 0 ? $"For your information: {note}" : "For your information",
         _ => "",
     };
 
-    [GeneratedRegex(@"^[\s>*_`-]*Report\**\s*:\**\s*(?<kind>ready to ship|findings|blocked)\b[\s:\u2014\u2013.-]*(?<note>[^\r\n]*)$",
+    [GeneratedRegex(@"^[\s>*_`-]*Report\**\s*:\**\s*(?<kind>ready to ship|findings|blocked|needs a review|needs review|needs a decision|needs decision|wants to discuss|discuss|for your information|fyi)\b[\s:\u2014\u2013.-]*(?<note>[^\r\n]*)$",
         RegexOptions.IgnoreCase | RegexOptions.Multiline)]
     private static partial Regex ReportLine();
 }
