@@ -188,6 +188,10 @@ public sealed class CardView(SessionCard card) : ObservableObject
     public string ReadProblemText => Card.ReadProblemText;
     public bool HasReport => Card.HasReport;
     public string CostText => Card.CostText;
+    public bool HasProgress => Card.HasProgress;
+    public string ProgressText => Card.ProgressText;
+    public bool ProgressNeedsAttention => Card.ProgressNeedsAttention;
+    public bool ProgressIsFine => Card.HasProgress && !Card.ProgressNeedsAttention;
 
     /// <summary>The agent, after what the session cost so far: "$1.24 · Claude Code".</summary>
     public string AgentText => Card.HasCost ? $"{Card.CostText} · {Card.Agent}" : Card.Agent;

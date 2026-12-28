@@ -144,6 +144,18 @@ public partial class App : Application
                             HeavyJobs = heavyJobs,
                             // Today's spend, from the usage the agent tool records (made up on the sample host).
                             Spend = agents as ISpendMeter,
+                            // Finished work is followed to its pull request, merge, deployment and ticket (made up on the sample host).
+                            Follower = new WorkFollower(
+                                agents is SampleSessionSource
+                                    ? new SamplePullRequests(time)
+                                    : new GitHubPullRequests(sp.GetRequiredService<GitHubConnection>(), sp.GetRequiredService<GitHubClient>()),
+                                time)
+                            {
+                                RepositoryOf = agents is SampleSessionSource ? _ => "example/agent-deck" : WorkFollower.FromGitRemote,
+                                TicketOf = card => TicketKeys.In(card)
+                                    .Select(key => hub.Snapshot().Tickets.TryGetValue(key, out var ticket) ? ((string Key, bool? Closed)?)(key, ticket.IsDone) : null)
+                                    .FirstOrDefault(t => t is not null),
+                            },
                             SourceNames = [.. hub.Sources.Select(s => s.Name)],
                             // A rule with no repository starts in the scope's, when the item's scope has exactly one.
                             RepositoryFor = async (item, ct) => (await scopes.LoadAsync(ct)).Scopes

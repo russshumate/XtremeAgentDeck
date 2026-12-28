@@ -152,6 +152,21 @@
             <TextBlock Text="{Binding SourceText}" Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
           </StackPanel>
+          <!-- The work past the session: pull request, checks, review, merge, deployment, ticket. -->
+          <StackPanel Orientation="Horizontal" Spacing="5"
+                      Visibility="{Binding ProgressIsFine, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="CardProgress">
+            <FontIcon Glyph="&#xE8AB;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{Binding ProgressText}" Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" MaxLines="2" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="5"
+                      Visibility="{Binding ProgressNeedsAttention, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="CardProgressProblem">
+            <FontIcon Glyph="&#xE7BA;" FontSize="11" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+            <TextBlock Text="{Binding ProgressText}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" MaxLines="2" />
+          </StackPanel>
           <!-- Started by a trigger, with no one at the desk. -->
           <StackPanel Orientation="Horizontal" Spacing="5"
                       Visibility="{Binding HasTrigger, Converter={StaticResource BoolToVisibility}}"

@@ -123,6 +123,18 @@ public sealed record SessionCard(
     /// <summary>True when the session read and summarized new work, and waits for your go-ahead to start on it.</summary>
     public bool AwaitsGoAhead { get; init; }
 
+    /// <summary>How far the work came after the session: pull request, checks, review, merge, deployment, ticket.</summary>
+    public Automation.WorkProgress? Progress { get; init; }
+
+    /// <summary>True when the card shows how far its work came.</summary>
+    public bool HasProgress => Progress is { Steps.Count: > 0 };
+
+    /// <summary>The steps in one line: "PR #12 · checks passed · approved · merged".</summary>
+    public string ProgressText => Progress?.Text ?? "";
+
+    /// <summary>True when something went wrong on the way (checks failed, changes asked).</summary>
+    public bool ProgressNeedsAttention => Progress?.NeedsAttention == true;
+
     /// <summary>What the session cost so far, in US dollars, estimated at API prices from what the agent tool records.</summary>
     public decimal Cost { get; init; }
 

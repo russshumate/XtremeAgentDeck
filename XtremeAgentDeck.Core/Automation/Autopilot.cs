@@ -89,6 +89,9 @@ public sealed record AutopilotEvent(DateTimeOffset At, string Kind, string Key, 
     public const string Queued = "queued";
     public const string Paused = "paused";
     public const string Guarded = "guarded";
+    public const string Shipped = "shipped";
+    public const string Stuck = "stuck";
+    public const string Progressed = "progressed";
 
     /// <summary>The time, for the log: "14:05".</summary>
     public string AtText => At.ToLocalTime().ToString("HH:mm");
@@ -174,6 +177,8 @@ public sealed class Autopilot : IHostAutomation
         engine.BoardChanged += (_, _) =>
         {
             FollowReports();
+            // A session that just finished may have a pull request to follow.
+            _ = FollowAsync(force: false, CancellationToken.None).AsTask();
             // An agent that finished frees a slot for the work waiting.
             if (!Memory.Queue.IsEmpty)
             {
@@ -181,6 +186,52 @@ public sealed class Autopilot : IHostAutomation
             }
         };
     }
+
+    /// <summary>Follows finished work past its session: pull request, checks, review, merge, deployment, ticket.</summary>
+    public WorkFollower? Follower
+    {
+        get => _follower;
+        init
+        {
+            _follower = value;
+            if (value is not null)
+            {
+                value.Changed += (_, _) => _engine.Republish();
+                value.Reached += (_, reached) =>
+                {
+                    var work = WorkOf(reached.Card);
+                    var kind = reached.Step.StartsWith("Merged", StringComparison.Ordinal) || reached.Step.StartsWith("Deployed", StringComparison.Ordinal)
+                        ? AutopilotEvent.Shipped
+                        : reached.Step.StartsWith("Checks failed", StringComparison.Ordinal) || reached.Step.StartsWith("Changes were asked", StringComparison.Ordinal)
+                            ? AutopilotEvent.Stuck
+                            : AutopilotEvent.Progressed;
+                    _ = RememberAsync(new AutopilotEvent(Time.GetUtcNow(), kind, work?.Key ?? TicketKeys.In(reached.Card).FirstOrDefault() ?? "", reached.Card.Title, reached.Step), CancellationToken.None).AsTask();
+                };
+            }
+        }
+    }
+
+    private readonly WorkFollower? _follower;
+
+    /// <summary>Reads how far finished work came, for the cards due a look; with <paramref name="force"/>, every one now.</summary>
+    public async ValueTask FollowAsync(bool force, CancellationToken ct)
+    {
+        if (_follower is not { } follower || Interlocked.Exchange(ref _following, 1) == 1)
+        {
+            return;
+        }
+
+        try
+        {
+            await follower.FollowAsync(_engine.Cards, ct, force);
+        }
+        finally
+        {
+            Volatile.Write(ref _following, 0);
+        }
+    }
+
+    private int _following;
 
     /// <summary>The slots for heavy builds and test runs, shared by every agent; the hooks hold a heavy command here.</summary>
     public HeavyJobGate HeavyJobs
@@ -342,6 +393,8 @@ public sealed class Autopilot : IHostAutomation
     public async Task RunAsync(IAsyncEnumerable<FeedSnapshot> feed, CancellationToken ct)
     {
         _ = TickAsync(ct);
+        // The board as it is now: finished work already on it is followed at once, not at the first tick.
+        _ = FollowAsync(force: true, ct).AsTask();
         try
         {
             await foreach (var snapshot in feed.WithCancellation(ct))
@@ -372,6 +425,7 @@ public sealed class Autopilot : IHostAutomation
             {
                 await Task.Delay(TickEvery, Time, ct);
                 await PumpAsync(ct);
+                await FollowAsync(force: false, ct);
                 Announce();
             }
             catch (OperationCanceledException)
@@ -731,7 +785,7 @@ public sealed class Autopilot : IHostAutomation
     {
         var memory = Memory;
         var heavy = _heavy.State();
-        if (memory.Started.IsEmpty && memory.Queue.IsEmpty && heavy.Waiting.IsEmpty)
+        if (memory.Started.IsEmpty && memory.Queue.IsEmpty && heavy.Waiting.IsEmpty && _follower is null)
         {
             return cards;
         }
@@ -742,6 +796,11 @@ public sealed class Autopilot : IHostAutomation
             if (WorkOf(c) is { } work)
             {
                 c = c with { Trigger = work.TriggerText, AwaitsGoAhead = work.AwaitsGoAhead && c.Status != SessionStatus.Working };
+            }
+
+            if (_follower?.ProgressOf(c.Id) is { } progress)
+            {
+                c = c with { Progress = progress };
             }
 
             return waitingForBuild.Contains(c.Id)
