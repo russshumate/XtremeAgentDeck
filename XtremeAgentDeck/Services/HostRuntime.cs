@@ -1,0 +1,54 @@
+using XtremeAgentDeck.Core.Remote;
+
+namespace XtremeAgentDeck.Services;
+
+/// <summary>
+/// What this copy of the app is: the host (the desktop that runs the agents, with its own companion on screen),
+/// or a companion of a host elsewhere. Either way the board reads the host through one <see cref="IHostLink"/>.
+/// </summary>
+public sealed class HostRuntime
+{
+    private readonly CancellationTokenSource _stop = new();
+
+    private HostRuntime(IHostLink link, HostEngine? engine, bool isSample)
+    {
+        Link = link;
+        Engine = engine;
+        IsSample = isSample;
+        Board = new LinkedSessionSource(link);
+        Starter = new LinkedSessionStarter(link);
+    }
+
+    /// <summary>The engine, when this app is the host.</summary>
+    public HostEngine? Engine { get; }
+
+    /// <summary>True when this app is the host.</summary>
+    public bool IsHost => Engine is not null;
+
+    /// <summary>True when the sessions are the made-up samples.</summary>
+    public bool IsSample { get; }
+
+    /// <summary>The link the board reads the host through.</summary>
+    public IHostLink Link { get; }
+
+    /// <summary>The host's sessions, for the board.</summary>
+    public LinkedSessionSource Board { get; }
+
+    /// <summary>Starts sessions on the host.</summary>
+    public LinkedSessionStarter Starter { get; }
+
+    /// <summary>Stops when the app closes.</summary>
+    public CancellationToken Stopping => _stop.Token;
+
+    /// <summary>The host: an engine over this desktop's agents, and the local link for its own companion.</summary>
+    public static HostRuntime ForHost(ISessionSource agents, ISessionStarter starter, IAgentControl? control, bool isSample)
+    {
+        var engine = new HostEngine(agents, starter, control);
+        var runtime = new HostRuntime(new LocalHostLink(engine), engine, isSample);
+        _ = Task.Run(() => engine.RunAsync(runtime.Stopping));
+        return runtime;
+    }
+
+    /// <summary>Stops the engine and every link.</summary>
+    public void Stop() => _stop.Cancel();
+}

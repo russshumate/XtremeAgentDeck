@@ -116,7 +116,7 @@ public class HostEngineTests
     {
         var engine = new HostEngine(new ListSource(), new FakeStarter());
         engine.Publish([Card("a")]);
-        var source = new LinkedSessionSource(new TestLink(engine, DeviceRef.ThisDesktop));
+        var source = new LinkedSessionSource(new LocalHostLink(engine));
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var boards = source.WatchAsync(cts.Token).GetAsyncEnumerator(cts.Token);
 
@@ -149,7 +149,7 @@ public class HostEngineTests
         var starter = new FakeStarter();
         var engine = new HostEngine(new ListSource(), starter);
 
-        var result = await new LinkedSessionStarter(new TestLink(engine, DeviceRef.ThisDesktop))
+        var result = await new LinkedSessionStarter(new LocalHostLink(engine))
             .StartAsync(new NewSessionRequest("/code/shop", "Add a cart page"), CancellationToken.None);
 
         result.Succeeded.Should().BeTrue();
@@ -209,14 +209,4 @@ internal sealed class FakeStarter : ISessionStarter
         Requests.Add(request);
         return ValueTask.FromResult(new NewSessionResult(true, $"Started on {Worktrees.BranchFor(request.Task)}"));
     }
-}
-
-/// <summary>A companion's link straight into an engine.</summary>
-internal sealed class TestLink(HostEngine engine, DeviceRef device) : IHostLink
-{
-    public IAsyncEnumerable<HostMessage> WatchAsync(long sinceVersion, CancellationToken ct) => engine.WatchAsync(device, sinceVersion, ct);
-
-    public ValueTask<SessionDetails?> GetDetailsAsync(string sessionId, CancellationToken ct) => engine.GetDetailsAsync(device, sessionId, ct);
-
-    public ValueTask<CommandResult> SendAsync(HostCommand command, CancellationToken ct) => engine.ExecuteAsync(device, command, ct);
 }

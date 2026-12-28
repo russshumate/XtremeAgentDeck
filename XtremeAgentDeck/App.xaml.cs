@@ -73,16 +73,23 @@ public partial class App : Application
                 .ConfigureServices((context, services) =>
                 {
                     services.AddSingleton(TimeProvider.System);
-                    services.AddSingleton<IArchiveStore>(sp => sp.GetRequiredService<ISessionSource>() is SampleSessionSource
+                    services.AddSingleton<IArchiveStore>(_ => IsSampleMode()
                         ? JsonFileArchiveStore.ForCurrentUser("sample-archive.json")
                         : JsonFileArchiveStore.ForCurrentUser());
-                    services.AddSingleton<ISessionStarter>(_ => new SessionStarter(
-                        new ClaudeCodeLauncher(),
-                        isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()));
-                    services.AddSingleton<ISessionSource>(sp => ChooseSessionSource(
-                        sp.GetRequiredService<TimeProvider>(),
-                        sp.GetRequiredService<ISettingsStore>()));
-                    services.AddSingleton<IScopeStore>(sp => sp.GetRequiredService<ISessionSource>() is SampleSessionSource
+
+                    // The host: an engine over this desktop's agents. The board on this desktop is a companion
+                    // like any other, reading the engine through the local link.
+                    services.AddSingleton(sp =>
+                    {
+                        var agents = ChooseSessionSource(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ISettingsStore>());
+                        var starter = new SessionStarter(
+                            new ClaudeCodeLauncher(),
+                            isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+                        return HostRuntime.ForHost(agents, starter, control: null, isSample: agents is SampleSessionSource);
+                    });
+                    services.AddSingleton<ISessionSource>(sp => sp.GetRequiredService<HostRuntime>().Board);
+                    services.AddSingleton<ISessionStarter>(sp => sp.GetRequiredService<HostRuntime>().Starter);
+                    services.AddSingleton<IScopeStore>(_ => IsSampleMode()
                         ? new NoScopeStore()
                         : new JsonFileScopeStore(ScopesFilePath()));
 

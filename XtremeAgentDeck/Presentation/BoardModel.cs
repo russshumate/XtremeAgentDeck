@@ -15,7 +15,8 @@ public partial record BoardModel(
     IDispatcher Dispatcher,
     ScopeSelection Scopes,
     INavigator Navigator,
-    FeedHub Hub)
+    FeedHub Hub,
+    HostRuntime Runtime)
 {
     /// <summary>The objects on screen, kept from one update to the next.</summary>
     private readonly BoardView _board = new();
@@ -205,7 +206,7 @@ public partial record BoardModel(
         .OrderByDescending(c => c.LastActivity)
         .Select(c => SessionRules.RepositoryOf(c.Folder))
         .Distinct(StringComparer.OrdinalIgnoreCase)
-        .Where(r => Source is SampleSessionSource || Directory.Exists(r))
+        .Where(r => Runtime.IsSample || !Runtime.IsHost || Directory.Exists(r))
         .Take(8)
         .ToImmutableList()).AsListFeed();
 
