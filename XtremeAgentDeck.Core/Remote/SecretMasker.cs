@@ -99,6 +99,7 @@ public sealed partial class SecretMasker
         Title = Mask(card.Title),
         Detail = Mask(card.Detail),
         FirstPrompt = Mask(card.FirstPrompt),
+        PauseNote = Mask(card.PauseNote),
         Folder = Mask(card.Folder),
         Branch = Mask(card.Branch),
         Project = Mask(card.Project),

@@ -120,7 +120,11 @@ public partial class App : Application
                             control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new SystemProcessControl());
                         }
 
-                        return HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource);
+                        // The host keeps the paused sessions, so a pause made on any device shows on every device.
+                        var pauses = agents is SampleSessionSource
+                            ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
+                            : JsonFilePauseStore.ForCurrentUser();
+                        return HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource, pauses);
                     });
                     // Opening a session in Claude Desktop happens on the desktop that runs it.
                     services.AddSingleton<ISessionOpener>(_ => IsCompanionMode() ? new NoSessionOpener()
@@ -131,11 +135,7 @@ public partial class App : Application
                     services.AddSingleton<CompanionConnection>();
                     services.AddSingleton<ISessionSource>(sp => sp.GetRequiredService<HostRuntime>().Board);
                     services.AddSingleton<ISessionStarter>(sp => sp.GetRequiredService<HostRuntime>().Starter);
-                    // Pauses are kept by whoever shows the board: on a companion they are that device's own.
-                    services.AddSingleton<IPauseStore>(_ => IsSampleMode()
-                        ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
-                        : JsonFilePauseStore.ForCurrentUser());
-                    // The Shelf, like pauses, is kept by whoever shows the board.
+                    // The Shelf is kept by whoever shows the board.
                     services.AddSingleton<IShelfStore>(_ => IsSampleMode()
                         ? JsonFileShelfStore.ForCurrentUser("sample-shelf.json")
                         : JsonFileShelfStore.ForCurrentUser());
@@ -143,7 +143,7 @@ public partial class App : Application
                     services.AddSingleton<IFeedSeenStore>(sp => IsSampleMode()
                         ? new InMemoryFeedSeenStore(sp.GetRequiredService<TimeProvider>())
                         : JsonFileFeedSeenStore.ForCurrentUser(sp.GetRequiredService<TimeProvider>()));
-                    // Dismissed and snoozed feed items are kept by whoever shows the board, like pauses.
+                    // Dismissed and snoozed feed items are kept by whoever shows the board.
                     services.AddSingleton<IFeedHiddenStore>(_ => IsSampleMode() ? new InMemoryFeedHiddenStore() : JsonFileFeedHiddenStore.ForCurrentUser());
                     services.AddSingleton<IScopeStore>(_ => IsSampleMode()
                         ? new NoScopeStore()

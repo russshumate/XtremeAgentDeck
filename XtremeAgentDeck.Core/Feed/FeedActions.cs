@@ -58,7 +58,7 @@ public interface IFeedActions
 /// <param name="HiddenAt">When it was hidden; null in entries saved before this was kept.</param>
 public sealed record HiddenItem(DateTimeOffset ItemWhen, DateTimeOffset? Until = null, DateTimeOffset? HiddenAt = null);
 
-/// <summary>Dismissing and snoozing feed items. Kept on the device, like pauses; the source is not changed.</summary>
+/// <summary>Dismissing and snoozing feed items. Kept on the device; the source is not changed.</summary>
 public static class FeedHiding
 {
     public static ImmutableDictionary<string, HiddenItem> Empty { get; } = ImmutableDictionary.Create<string, HiddenItem>(StringComparer.Ordinal);
