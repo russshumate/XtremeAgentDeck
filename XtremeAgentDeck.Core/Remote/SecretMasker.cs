@@ -110,6 +110,13 @@ public sealed partial class SecretMasker
         Card = Mask(details.Card),
         Timeline = [.. details.Timeline.Select(t => t with { Text = Mask(t.Text) })],
         Messages = [.. details.Messages.Select(m => m with { Text = Mask(m.Text) })],
+        Review = details.Review is { } review
+            ? review with
+            {
+                Files = [.. review.Files.Select(f => f with { Patch = Mask(f.Patch), Path = Mask(f.Path) })],
+                PullRequest = review.PullRequest is { } pr ? pr with { Comments = [.. pr.Comments.Select(c => c with { Body = Mask(c.Body) })] } : null,
+            }
+            : null,
     };
 
     public Approval Mask(Approval approval) => approval with

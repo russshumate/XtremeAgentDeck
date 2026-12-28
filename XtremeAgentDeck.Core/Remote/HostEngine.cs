@@ -101,6 +101,9 @@ public interface IHostAutomation
     /// <summary>Starts a session you asked for, now or when an agent slot frees up.</summary>
     ValueTask<CommandResult> StartAsync(NewSessionRequest request, CancellationToken ct);
 
+    /// <summary>What a finished session changed and where its pull request stands, for review; null when there is nothing to review.</summary>
+    ValueTask<Automation.ReviewData?> ReviewAsync(SessionCard card, CancellationToken ct);
+
     /// <summary>The kill switch was pressed: nothing new starts on its own until you resume it.</summary>
     ValueTask<string> PauseAsync(string by, CancellationToken ct);
 }
@@ -576,6 +579,11 @@ public sealed class HostEngine
         }
 
         var details = await _source.GetDetailsAsync(data.ToCard(), ct);
+        if (Automation is { } automation && await automation.ReviewAsync(data.ToCard(), ct) is { } review)
+        {
+            details = details with { Review = review };
+        }
+
         return device.IsLocal ? details : Masker.Mask(DetailsData.From(details)).ToDetails();
     }
 

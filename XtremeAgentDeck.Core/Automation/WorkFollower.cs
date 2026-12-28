@@ -15,6 +15,12 @@ public sealed partial class WorkFollower(IPullRequests pulls, TimeProvider time)
     private readonly ConcurrentDictionary<string, string?> _repositories = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _askedAt = new(StringComparer.Ordinal);
 
+    /// <summary>Where pull requests are read, and merged on your yes.</summary>
+    public IPullRequests Pulls => pulls;
+
+    /// <summary>The repository ("owner/name") a folder's code lives in, as found; null when it isn't known.</summary>
+    public string? RepositoryFor(string folder) => _repositories.GetOrAdd(folder, RepositoryOf);
+
     /// <summary>The repository ("owner/name") a folder's code lives in; by default from its git remote.</summary>
     public Func<string, string?> RepositoryOf { get; init; } = FromGitRemote;
 

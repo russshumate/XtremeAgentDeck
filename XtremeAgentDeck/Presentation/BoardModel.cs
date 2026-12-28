@@ -1182,6 +1182,31 @@ public partial record BoardModel(
         }
     }
 
+    /// <summary>Approves the open session's work and merges its pull request.</summary>
+    public async ValueTask ApproveAndMerge(string id, CancellationToken ct)
+    {
+        await ActionMessage.UpdateAsync(_ => "Merging…", ct);
+        var result = await Runtime.Link.SendAsync(new ReviewCommand(id, Approve: true), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
+    /// <summary>Sends the open session's work back to its agent with what you typed in the reply box; its session resumes with it.</summary>
+    public async ValueTask SendBack(CancellationToken ct)
+    {
+        var id = await OpenCardId ?? "";
+        if (id.Length == 0)
+        {
+            return;
+        }
+
+        var result = await Runtime.Link.SendAsync(new ReviewCommand(id, Approve: false, await ReplyText ?? ""), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await ReplyText.UpdateAsync(_ => "", ct);
+        }
+    }
+
     /// <summary>Your go-ahead for a session that summarized new work: it carries on with the step it suggested.</summary>
     public async ValueTask GoAhead(string id, CancellationToken ct)
     {

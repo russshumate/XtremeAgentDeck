@@ -144,6 +144,8 @@ public partial class App : Application
                             HeavyJobs = heavyJobs,
                             // Today's spend, from the usage the agent tool records (made up on the sample host).
                             Spend = agents as ISpendMeter,
+                            // What a finished session changed, for review in the app (made up on the sample host).
+                            ChangesOf = agents is SampleSessionSource ? card => SampleDiffs.For(card.Branch) : card => GitDiff.Read(card.Folder),
                             // Finished work is followed to its pull request, merge, deployment and ticket (made up on the sample host).
                             Follower = new WorkFollower(
                                 agents is SampleSessionSource

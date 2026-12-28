@@ -890,6 +890,7 @@ public sealed class Autopilot : IHostAutomation
         GoAheadCommand go => await GoAheadAsync(go.Session, ct),
         SaveLimitsCommand limits => await SaveLimitsAsync(limits.Limits, ct),
         ResumeTriggersCommand => await ResumeAsync(ct),
+        ReviewCommand review => await ReviewAsync(review, ct),
         SaveGuardrailsCommand guardrails => await SaveGuardrailsAsync(guardrails.Guardrails, ct),
         _ => CommandResult.Failed("The host doesn't know that command."),
     };
@@ -937,6 +938,93 @@ public sealed class Autopilot : IHostAutomation
         await PumpAsync(ct);
         return CommandResult.Ok(saved.StateText);
     }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset At, DateTimeOffset Activity, ReviewData? Data)> _changes = new(StringComparer.Ordinal);
+
+    /// <summary>What a session's work changed, from its folder; the sample host makes it up.</summary>
+    public Func<SessionCard, ReviewData?> ChangesOf { get; init; } = card => GitDiff.Read(card.Folder);
+
+    /// <summary>
+    /// What a finished session changed, with its pull request beside it: for review in the app. Only sessions whose work
+    /// goes on past them (ended, on a branch of their own) have a review.
+    /// </summary>
+    public ValueTask<ReviewData?> ReviewAsync(SessionCard card, CancellationToken ct)
+    {
+        if (!WorkFollower.IsFollowed(card) || card.Status == SessionStatus.NeedsYou && !card.HasReport)
+        {
+            return ValueTask.FromResult<ReviewData?>(null);
+        }
+
+        return new(Task.Run(() =>
+        {
+            // The details refresh with every board change; git is asked again only now and then.
+            var now = Time.GetUtcNow();
+            ReviewData? changes;
+            if (_changes.TryGetValue(card.Id, out var cached) && now - cached.At < TimeSpan.FromSeconds(20) && cached.Activity == card.LastActivity)
+            {
+                changes = cached.Data;
+            }
+            else
+            {
+                changes = ChangesOf(card);
+                _changes[card.Id] = (now, card.LastActivity, changes);
+            }
+
+            if (changes is null)
+            {
+                return null;
+            }
+
+            var pr = _follower?.ProgressOf(card.Id)?.PullRequest;
+            return changes with { PullRequest = pr, MergeBlocked = ReviewData.WhyNotMerge(pr) };
+        }, ct));
+    }
+
+    /// <summary>Your review: approve and merge the pull request, or send the work back to its agent with your comment.</summary>
+    private async ValueTask<CommandResult> ReviewAsync(ReviewCommand review, CancellationToken ct)
+    {
+        if (_engine.Cards.FirstOrDefault(c => c.Id == review.Session) is not { } card)
+        {
+            return CommandResult.Failed("That session isn't on the host any more.");
+        }
+
+        var key = WorkOf(card)?.Key ?? TicketKeys.In(card).FirstOrDefault() ?? "";
+        if (!review.Approve)
+        {
+            if (string.IsNullOrWhiteSpace(review.Comment))
+            {
+                return CommandResult.Failed("Say what to change before you send it back.");
+            }
+
+            var sent = await _engine.Agents.ReplyAsync(card, SendBackText(review.Comment.Trim()), ct);
+            if (sent.Succeeded)
+            {
+                await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Progressed, key, card.Title, $"You sent it back: {review.Comment.Trim()}"), ct);
+            }
+
+            return sent;
+        }
+
+        // Approving merges: only what the guardrails allow, and only what is ready.
+        var pr = _follower?.ProgressOf(card.Id)?.PullRequest;
+        if (ReviewData.WhyNotMerge(pr) is { Length: > 0 } why)
+        {
+            return CommandResult.Failed(why);
+        }
+
+        var (merged, message) = await _follower!.Pulls.MergeAsync(pr!.Repository, pr.Number, ct);
+        if (merged)
+        {
+            await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Shipped, key, card.Title, $"You approved and merged PR #{pr.Number}."), ct);
+            await FollowAsync(force: true, ct);
+        }
+
+        return new CommandResult(merged, message);
+    }
+
+    /// <summary>What the agent is told when you send its work back.</summary>
+    public static string SendBackText(string comment) =>
+        $"Your work was reviewed and sent back with this comment:\n\n{comment}\n\nMake the change in this branch, then end with a report line as before.";
 
     /// <summary>True while the kill switch holds new work.</summary>
     public bool IsPaused => Triggers.IsPaused;

@@ -72,12 +72,13 @@ public sealed record DetailsData(
     ImmutableList<TimelineEntry> Timeline,
     ImmutableList<SessionMessage> Messages,
     DateTimeOffset? StartedAt = null,
-    bool IsPartial = false)
+    bool IsPartial = false,
+    Automation.ReviewData? Review = null)
 {
     public static DetailsData From(SessionDetails details) =>
-        new(CardData.From(details.Card), details.Timeline, details.Messages, details.StartedAt, details.IsPartial);
+        new(CardData.From(details.Card), details.Timeline, details.Messages, details.StartedAt, details.IsPartial, details.Review);
 
-    public SessionDetails ToDetails() => new(Card.ToCard(), Timeline, Messages) { StartedAt = StartedAt, IsPartial = IsPartial };
+    public SessionDetails ToDetails() => new(Card.ToCard(), Timeline, Messages) { StartedAt = StartedAt, IsPartial = IsPartial, Review = Review };
 }
 
 // ── Host to companion ────────────────────────────────────────────────────────────
@@ -194,6 +195,7 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(SaveLimitsCommand), "save-limits")]
 [JsonDerivedType(typeof(SaveGuardrailsCommand), "save-guardrails")]
 [JsonDerivedType(typeof(ResumeTriggersCommand), "resume-triggers")]
+[JsonDerivedType(typeof(ReviewCommand), "review")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -296,6 +298,13 @@ public sealed record SaveGuardrailsCommand(Automation.GuardrailSettings Guardrai
 public sealed record ResumeTriggersCommand : AutomationCommand
 {
     public override string Summary => "Resumed triggers";
+}
+
+/// <summary>Your review of a finished session: approve and merge its pull request, or send it back with a comment.</summary>
+public sealed record ReviewCommand(string Session, bool Approve, string? Comment = null) : AutomationCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => Approve ? "Approved and merged" : "Sent back";
 }
 
 /// <summary>How a command went, in one line for the person who sent it.</summary>

@@ -86,6 +86,26 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
+        await Check("A finished session is reviewed in the app, also at phone width: diff, approve and merge, send back", async () =>
+        {
+            InvokeCard("Turn a ticket into agent work");
+            await WaitFor(() => IsShown("ReviewSection") && Text("ReviewSummary") == "+64 \u22123 in 3 files, against origin/main", "the changes to review");
+            Expect(Text("ReviewPullRequest"), "PR #26", "checks passed", "approved");
+            Same(One<ItemsControl>("ReviewFiles").Items.Count, 3, "files in the review");
+            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));
+            await WaitFor(() => IsShown("ReviewSection") && IsShown("ApproveAndMergeButton"), "the review at phone width");
+            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 900));
+            await WaitFor(() => One<Button>("ApproveAndMergeButton") is { Command: { } merge } b && merge.CanExecute(b.CommandParameter), "Approve and merge to be ready");
+            Invoke("ApproveAndMergeButton");
+            await WaitFor(() => Text("ActionMessage").StartsWith("Merged example/agent-deck#26", StringComparison.Ordinal), "the pull request to be merged");
+            One<TextBox>("ReplyBox").Text = "Name the branch after the ticket's key in lower case.";
+            await WaitFor(() => One<Button>("SendBackButton").Command is { } back && back.CanExecute(null), "Send back to be ready");
+            Invoke("SendBackButton");
+            await WaitFor(() => Text("ActionMessage").StartsWith("Sent", StringComparison.Ordinal), "the work to go back to its agent");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
         await Check("A card opens in Claude Desktop, and one it can't take is offered a terminal", async () =>
         {
             Press(Find("CardOpenButton").OfType<Button>().First(b => ((CardView)b.DataContext).Title == "Arrow keys move between cards"));
