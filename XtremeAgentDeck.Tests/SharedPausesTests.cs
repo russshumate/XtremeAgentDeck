@@ -89,6 +89,39 @@ public class SharedPausesTests
     }
 
     [Test]
+    public async Task A_reply_to_a_paused_session_at_work_is_queued_like_any_other()
+    {
+        var engine = new HostEngine(new ListSource(), new FakeStarter(),
+            new ClaudeCodeControl(new HookBroker(TimeProvider.System), new ClaudeCodeLauncher(), new FakeProcesses(11)));
+        engine.Publish([Card("a") with { ProcessId = 11 }]);
+        await engine.ExecuteAsync(Phone, new PauseCommand("a"), CancellationToken.None);
+
+        var result = await engine.ExecuteAsync(Phone, new ReplyCommand("a", "Go on."), CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue(result.Message);
+        result.Message.Should().StartWith("Queued");
+    }
+
+    [Test]
+    public async Task A_read_only_teammate_sees_the_pause_but_not_its_note_and_cannot_pause()
+    {
+        var engine = new HostEngine(new ListSource([Card("a")]), new FakeStarter());
+        engine.Publish([Card("a")]);
+        var teammate = new DeviceRef("t-1", "Teammate") { Access = DeviceAccess.ReadOnly };
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new PauseCommand("a", "a private note"), CancellationToken.None);
+
+        var board = engine.ForViewer(teammate, engine.Snapshot()).Should().BeOfType<BoardSnapshot>().Subject;
+        var details = await engine.GetDetailsAsync(teammate, "a", CancellationToken.None);
+
+        board.Cards.Single().Status.Should().Be(SessionStatus.Paused);
+        board.Cards.Single().PauseNote.Should().BeEmpty();
+        details!.Card.PauseNote.Should().BeEmpty();
+        engine.Cards.Single().PauseNote.Should().Be("a private note", "your own devices still see it");
+        (await engine.ExecuteAsync(teammate, new ResumeCommand("a"), CancellationToken.None)).Succeeded.Should().BeFalse();
+        engine.Cards.Single().IsPaused.Should().BeTrue();
+    }
+
+    [Test]
     public async Task A_pause_from_one_device_shows_on_another_with_the_note_masked()
     {
         var engine = new HostEngine(new ListSource(), new FakeStarter());

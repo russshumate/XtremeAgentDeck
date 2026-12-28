@@ -293,7 +293,8 @@ public sealed class HostEngine
 
     /// <summary>
     /// A message as a read-only device may see it, or null when it may not: only the shared part of the board (sent
-    /// whole, so a card that leaves the shared part leaves its board), no decisions waiting, no notices but a revoke.
+    /// whole, so a card that leaves the shared part leaves its board), no pause notes, no decisions waiting, no notices
+    /// but a revoke.
     /// </summary>
     public HostMessage? ForViewer(DeviceRef device, HostMessage message)
     {
@@ -304,13 +305,16 @@ public sealed class HostEngine
 
         return message switch
         {
-            BoardUpdate update => For(device, new BoardSnapshot(update.Version, [.. Snapshot().Cards.Where(c => device.MaySee(c.ToCard()))])),
+            BoardUpdate update => For(device, new BoardSnapshot(update.Version, [.. Snapshot().Cards.Where(c => device.MaySee(c.ToCard())).Select(WithoutNote)])),
             ApprovalsUpdate => new ApprovalsUpdate([]),
             HostNotice { Kind: HostNotice.Revoked } notice => notice,
             HostNotice => null,
             _ => For(device, message),
         };
     }
+
+    /// <summary>A card without the note on what it waits for: that is the owner's own, never shown to a teammate.</summary>
+    private static CardData WithoutNote(CardData card) => card with { PauseNote = "" };
 
     /// <summary>Raised after every change to the board, with the change.</summary>
     public event EventHandler<BoardDelta>? BoardChanged;
@@ -527,6 +531,7 @@ public sealed class HostEngine
         {
             // Every look a teammate takes is in the log.
             await LogAsync(device, "Viewed a session", data.ToCard());
+            data = WithoutNote(data);
         }
 
         var details = await _source.GetDetailsAsync(data.ToCard(), ct);
@@ -579,7 +584,8 @@ public sealed class HostEngine
         {
             lock (_gate)
             {
-                session = _cards.TryGetValue(id, out var data) ? data.ToCard() : null;
+                // The agent's own state, not Paused: a paused session can still be at work, and a reply to it queues.
+                session = _cards.ContainsKey(id) ? _raw.FirstOrDefault(c => c.Id == id) : null;
             }
 
             if (session is null)

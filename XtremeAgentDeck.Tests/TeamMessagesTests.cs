@@ -91,6 +91,9 @@ public class TeamMessagesTests
         cards["s2"].Status.Should().Be(SessionStatus.ReadyToReview, "it did something after the reply");
         cards["s3"].Status.Should().Be(SessionStatus.ReadyToReview, "it isn't linked");
         linked.SourceText.Should().Be("Message");
+
+        var paused = linked with { Status = SessionStatus.Paused, PausedAt = Now };
+        TeamReplies.Raise([paused], [item]).Single().Should().Be(paused, "you put it on hold, so it stays there until you resume it");
     }
 
     [Test]

@@ -210,7 +210,7 @@ public static class TeamReplies
 {
     /// <summary>
     /// Every card started from a conversation (its Source link) that is now your turn, with a reply newer than the
-    /// session's last activity, goes back to Needs you, saying who replied.
+    /// session's last activity, goes back to Needs you, saying who replied. A paused card stays in Paused.
     /// </summary>
     public static ImmutableList<SessionCard> Raise(IEnumerable<SessionCard> cards, IEnumerable<FeedItem> items)
     {
@@ -227,7 +227,7 @@ public static class TeamReplies
         return [.. cards.Select(card =>
         {
             if (card.SourceLink is not { } link || !waiting.TryGetValue(link.AbsoluteUri, out var reply)
-                || card.Status == SessionStatus.NeedsYou || reply.When <= card.LastActivity)
+                || card.IsPaused || card.Status == SessionStatus.NeedsYou || reply.When <= card.LastActivity)
             {
                 return card;
             }
