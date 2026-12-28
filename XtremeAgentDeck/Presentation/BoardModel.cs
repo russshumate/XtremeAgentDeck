@@ -16,7 +16,10 @@ public partial record BoardModel(
     IDispatcher Dispatcher,
     ScopeSelection Scopes,
     INavigator Navigator,
-    FeedHub Hub)
+    FeedHub Hub,
+    HostRuntime Runtime,
+    CompanionConnection Companion,
+    DeckNotifications Notices)
 {
     /// <summary>The objects on screen, kept from one update to the next.</summary>
     private readonly BoardView _board = new();
@@ -105,10 +108,10 @@ public partial record BoardModel(
     public IFeed<bool> FeedIsEmpty => ScopedFeed.Select(f => f.Items.IsEmpty);
 
     /// <summary>What the empty feed says.</summary>
-    public IFeed<string> FeedEmptyText => ScopedFeed.Select(f => f.EmptyText);
+    public IFeed<string> FeedEmptyText => ScopedFeed.Select(f => Runtime.IsCompanion ? "The feed shows on your desktop, where its connections and tokens are." : f.EmptyText);
 
     /// <summary>How each source is doing.</summary>
-    public IFeed<string> FeedStatus => ScopedFeed.Select(f => f.StatusText);
+    public IFeed<string> FeedStatus => ScopedFeed.Select(f => Runtime.IsCompanion ? "" : f.StatusText);
 
     /// <summary>The feed's heading, with how many items it holds.</summary>
     public IFeed<string> FeedTitle => ScopedFeed.Select(f => f.Items.IsEmpty ? "Feed" : $"Feed ({f.Items.Count})");
@@ -224,12 +227,168 @@ public partial record BoardModel(
     public async ValueTask OpenCard(string id, CancellationToken ct)
     {
         await NewSessionOpen.UpdateAsync(_ => false, ct);
+        await InboxOpen.UpdateAsync(_ => false, ct);
         await OpenCardId.UpdateAsync(_ => id, ct);
     }
 
     /// <summary>True while the side panel shows something: a card's details or a new session.</summary>
     public IFeed<bool> IsSidePanelOpen =>
-        Feed.Combine(IsDetailsOpen, NewSessionOpen).Select(x => x.Item1 || x.Item2);
+        Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen).Select(x => x.Item1 || x.Item2 || x.Item3);
+
+    // ── Notifications ───────────────────────────────────────────────────────────
+
+    /// <summary>The notifications on screen, newest first.</summary>
+    public IListFeed<DeckNotification> Notifications => Feed.AsyncEnumerable(WatchNotifications).AsListFeed();
+
+    /// <summary>Approves the step a notification is about.</summary>
+    public async ValueTask NotificationApprove(string approvalId, CancellationToken ct) => await DecideFromNotification(approvalId, true, ct);
+
+    /// <summary>Denies the step a notification is about.</summary>
+    public async ValueTask NotificationDeny(string approvalId, CancellationToken ct) => await DecideFromNotification(approvalId, false, ct);
+
+    /// <summary>A quick reply from a notification: yes, carry on.</summary>
+    public async ValueTask NotificationGoAhead(string sessionId, CancellationToken ct) =>
+        await QuickReply(sessionId, "Yes, go ahead.", ct);
+
+    /// <summary>A quick reply from a notification: stop and sum up.</summary>
+    public async ValueTask NotificationStopHere(string sessionId, CancellationToken ct) =>
+        await QuickReply(sessionId, "Stop here for now, and sum up where things stand.", ct);
+
+    private async ValueTask QuickReply(string sessionId, string text, CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new ReplyCommand(sessionId, text), ct);
+        await StopAllMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            Notices.Stack.Dismiss($"needs:{sessionId}");
+        }
+    }
+
+    /// <summary>Opens the card a notification is about.</summary>
+    public async ValueTask NotificationOpen(string sessionId, CancellationToken ct)
+    {
+        Notices.Stack.Keep(n => n.SessionId != sessionId);
+        await OpenCard(sessionId, ct);
+    }
+
+    /// <summary>Takes a notification off the screen.</summary>
+    public ValueTask NotificationDismiss(string key)
+    {
+        Notices.Stack.Dismiss(key);
+        return ValueTask.CompletedTask;
+    }
+
+    private async ValueTask DecideFromNotification(string approvalId, bool allow, CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new DecideCommand(approvalId, allow), ct);
+        await StopAllMessage.UpdateAsync(_ => result.Message, ct);
+        Notices.Stack.Keep(n => n.ApprovalId != approvalId);
+    }
+
+    private async IAsyncEnumerable<IImmutableList<DeckNotification>> WatchNotifications([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, EventArgs e) => changes.Writer.TryWrite(true);
+        Notices.Stack.Changed += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Notices.Stack.Shown;
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Notices.Stack.Changed -= OnChanged;
+        }
+    }
+
+    // ── The kill switch ─────────────────────────────────────────────────────────
+
+    /// <summary>True while the kill switch asks to confirm.</summary>
+    public IState<bool> ConfirmingStopAll => State<bool>.Value(this, () => false);
+
+    /// <summary>The kill switch: asks once, then stops every running agent on the host.</summary>
+    public async ValueTask StopAll(CancellationToken ct) => await ConfirmingStopAll.UpdateAsync(_ => true, ct);
+
+    /// <summary>Confirmed: stops every running agent.</summary>
+    public async ValueTask ConfirmStopAll(CancellationToken ct)
+    {
+        await ConfirmingStopAll.UpdateAsync(_ => false, ct);
+        var result = await Runtime.Link.SendAsync(new StopAllCommand(), ct);
+        await StopAllMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
+    /// <summary>Not now: the agents keep running.</summary>
+    public async ValueTask CancelStopAll(CancellationToken ct) => await ConfirmingStopAll.UpdateAsync(_ => false, ct);
+
+    /// <summary>How the kill switch went.</summary>
+    public IState<string> StopAllMessage => State<string>.Value(this, () => "");
+
+    // ── The approvals inbox ─────────────────────────────────────────────────────
+
+    /// <summary>True while the inbox shows in the side panel.</summary>
+    public IState<bool> InboxOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>Every decision waiting on the host, most urgent first.</summary>
+    private IFeed<IImmutableList<Approval>> WaitingApprovals => Feed.AsyncEnumerable(WatchApprovals);
+
+    /// <summary>The decisions in the inbox.</summary>
+    public IListFeed<Approval> Approvals => WaitingApprovals.AsListFeed();
+
+    /// <summary>True when nothing waits for a decision.</summary>
+    public IFeed<bool> InboxIsEmpty => WaitingApprovals.Select(a => a.Count == 0);
+
+    /// <summary>The inbox button: how many decisions wait.</summary>
+    public IFeed<string> InboxText => WaitingApprovals.Select(a => a.Count == 0 ? "Inbox" : $"Inbox ({a.Count})");
+
+    /// <summary>Opens the inbox, or closes it.</summary>
+    public async ValueTask ToggleInbox(CancellationToken ct)
+    {
+        var open = !(await InboxOpen);
+        if (open)
+        {
+            await NewSessionOpen.UpdateAsync(_ => false, ct);
+            await OpenCardId.UpdateAsync(_ => "", ct);
+        }
+
+        await InboxOpen.UpdateAsync(_ => open, ct);
+    }
+
+    /// <summary>Approves a waiting step: the agent goes ahead.</summary>
+    public async ValueTask Approve(string approvalId, CancellationToken ct) => await Decide(approvalId, true, ct);
+
+    /// <summary>Denies a waiting step: the agent is told no.</summary>
+    public async ValueTask Deny(string approvalId, CancellationToken ct) => await Decide(approvalId, false, ct);
+
+    /// <summary>How the last decision went.</summary>
+    public IState<string> InboxMessage => State<string>.Value(this, () => "");
+
+    private async ValueTask Decide(string approvalId, bool allow, CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new DecideCommand(approvalId, allow), ct);
+        await InboxMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
+    private async IAsyncEnumerable<IImmutableList<Approval>> WatchApprovals([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, ImmutableList<Approval> e) => changes.Writer.TryWrite(true);
+        Runtime.Board.ApprovalsChanged += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Runtime.Board.Approvals;
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Runtime.Board.ApprovalsChanged -= OnChanged;
+        }
+    }
 
     /// <summary>True while the form for a new session is open.</summary>
     public IState<bool> NewSessionOpen => State<bool>.Value(this, () => false);
@@ -243,7 +402,7 @@ public partial record BoardModel(
         .OrderByDescending(c => c.LastActivity)
         .Select(c => SessionRules.RepositoryOf(c.Folder))
         .Distinct(StringComparer.OrdinalIgnoreCase)
-        .Where(r => Source is SampleSessionSource || Directory.Exists(r))
+        .Where(r => Runtime.IsSample || !Runtime.IsHost || Directory.Exists(r))
         .Take(8)
         .ToImmutableList()).AsListFeed();
 
@@ -471,6 +630,123 @@ public partial record BoardModel(
     /// <summary>Empties the search box.</summary>
     public async ValueTask ClearSearch(CancellationToken ct) =>
         await Search.UpdateAsync(_ => "", ct);
+
+    // ── Acting on a session ─────────────────────────────────────────────────────
+
+    /// <summary>The reply typed for the open session.</summary>
+    public IState<string> ReplyText => State<string>.Value(this, () => "");
+
+    /// <summary>How the last action on a session went.</summary>
+    public IState<string> ActionMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Sends the reply to the open session's agent, on the desktop.</summary>
+    public async ValueTask SendReply(CancellationToken ct)
+    {
+        var id = await OpenCardId ?? "";
+        var text = await ReplyText ?? "";
+        if (id.Length == 0)
+        {
+            return;
+        }
+
+        await ActionMessage.UpdateAsync(_ => "Sending…", ct);
+        var result = await Runtime.Link.SendAsync(new ReplyCommand(id, text), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await ReplyText.UpdateAsync(_ => "", ct);
+        }
+    }
+
+    /// <summary>Redirects the open session: the agent gets the typed text at its next step.</summary>
+    public async ValueTask SteerSession(CancellationToken ct)
+    {
+        var id = await OpenCardId ?? "";
+        if (id.Length == 0)
+        {
+            return;
+        }
+
+        var result = await Runtime.Link.SendAsync(new SteerCommand(id, await ReplyText ?? ""), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await ReplyText.UpdateAsync(_ => "", ct);
+        }
+    }
+
+    /// <summary>Stops the open session's agent.</summary>
+    public async ValueTask InterruptSession(CancellationToken ct)
+    {
+        var id = await OpenCardId ?? "";
+        if (id.Length > 0)
+        {
+            var result = await Runtime.Link.SendAsync(new InterruptCommand(id), ct);
+            await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        }
+    }
+
+    /// <summary>The host's status: Away mode, and whether answers reach the agents.</summary>
+    private IFeed<HostStatus> HostState => Feed.AsyncEnumerable(WatchHostStatus);
+
+    /// <summary>The label of the Away button.</summary>
+    public IFeed<string> AwayText => HostState.Select(s => s.Away ? "Away: on" : "Away");
+
+    /// <summary>Turns Away mode on or off, on the host.</summary>
+    public async ValueTask ToggleAway(CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new AwayCommand(!Runtime.Board.Status.Away), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
+    private async IAsyncEnumerable<HostStatus> WatchHostStatus([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, HostStatus e) => changes.Writer.TryWrite(true);
+        Runtime.Board.StatusChanged += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Runtime.Board.Status;
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Runtime.Board.StatusChanged -= OnChanged;
+        }
+    }
+
+    // ── The link to the host ────────────────────────────────────────────────────
+
+    /// <summary>True when this board is a companion's, reading a host elsewhere.</summary>
+    public bool IsCompanion => Runtime.IsCompanion;
+
+    /// <summary>True when this board is the host's own.</summary>
+    public bool IsHost => Runtime.IsHost;
+
+    /// <summary>On a companion: which host it reads, and whether it is connected right now.</summary>
+    public IFeed<string> LinkText => Feed.AsyncEnumerable(WatchLink);
+
+    private async IAsyncEnumerable<string> WatchLink([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, EventArgs e) => changes.Writer.TryWrite(true);
+        Companion.Changed += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Runtime.IsCompanion ? Companion.Status.Text : "";
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Companion.Changed -= OnChanged;
+        }
+    }
 
     /// <summary>Opens Settings.</summary>
     public async ValueTask OpenSettings(CancellationToken ct) =>

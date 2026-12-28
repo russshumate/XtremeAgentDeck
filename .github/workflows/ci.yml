@@ -23,6 +23,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet test XtremeAgentDeck.Tests/XtremeAgentDeck.Tests.csproj -c Release
+      - run: dotnet build XtremeAgentDeck.Relay/XtremeAgentDeck.Relay.csproj -c Release
 
   desktop:
     name: Desktop (${{ matrix.os }})
@@ -37,6 +38,43 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet build XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -p:AppTargets=net10.0-desktop
+
+  ui:
+    # Starts the desktop app with the sample sessions and runs its own UI checks (--ui-test): the board's columns and
+    # counts, folding, search, card details, the feed, the approvals inbox, Settings, light and dark, the narrow layout.
+    name: UI checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Install a virtual display
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libfontconfig1 libice6 libsm6 libgl1
+      - run: dotnet build XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -p:AppTargets=net10.0-desktop
+      - name: Run the UI checks (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath XtremeAgentDeck/bin/Release/net10.0-desktop/XtremeAgentDeck.exe `
+            -ArgumentList '--sample-sessions', '--ui-test', 'artifacts/ui/ui.xml' -Wait -PassThru
+          exit $app.ExitCode
+      - name: Run the UI checks (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a dotnet XtremeAgentDeck/bin/Release/net10.0-desktop/XtremeAgentDeck.dll --sample-sessions --ui-test artifacts/ui/ui.xml
+      - name: Keep the report and any screenshots of failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-checks-${{ matrix.os }}
+          path: artifacts/ui
+          if-no-files-found: ignore
+          retention-days: 14
 
   wasm:
     name: WebAssembly

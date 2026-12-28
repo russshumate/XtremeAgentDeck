@@ -182,10 +182,7 @@ public sealed class JsonFileScopeStore(string path) : IScopeStore
     public string Path { get; } = path;
 
     /// <summary>The scopes file in the app's data folder for this user.</summary>
-    public static string DefaultPath => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create),
-        "XtremeAgentDeck",
-        "scopes.json");
+    public static string DefaultPath => XtremeAgentDeck.Core.Settings.AppData.PathOf("scopes.json");
 
     public async ValueTask<ScopeSettings> LoadAsync(CancellationToken ct)
     {

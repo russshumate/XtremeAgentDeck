@@ -1,9 +1,14 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Managed cryptography (X25519, ChaCha20-Poly1305, HKDF) that runs on every platform, the browser included. -->
+    <PackageReference Include="BouncyCastle.Cryptography" />
+  </ItemGroup>
 
 </Project>

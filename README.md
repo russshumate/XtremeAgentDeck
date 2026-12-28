@@ -109,7 +109,7 @@ The board works from the keyboard: Tab to a card, the arrow keys move between ca
 
 - **The host** runs on your primary desktop. It discovers agent sessions on the machine, reads what the agent tools already write locally, starts and stops agents, polls the feeds and runs the triggers. It is the single source of truth.
 - **Companions** show the host's board and send it commands. They hold no state of their own. A companion runs on the host desktop too, because the board, the feed and the inbox are a better way to work than the agent app's own window alone. The same companion runs on a laptop, a phone or in a browser.
-- **The link** between a remote companion and the host is a paired, end-to-end encrypted connection through a relay. The relay only passes messages; it cannot read them. On the host desktop the companion talks to the host directly. Your code never leaves your desktop.
+- **The link** between a remote companion and the host is a paired, end-to-end encrypted connection, directly on the local network or through a relay from anywhere else. The relay only passes messages; it cannot read them. On the host desktop the companion talks to the host directly. Your code never leaves your desktop.
 
 ## Plan
 
@@ -171,6 +171,7 @@ The solution:
 | `XtremeAgentDeck` | The Uno Platform app (single project, Fluent theme, MVUX) for desktop, WebAssembly, Android and iOS |
 | `XtremeAgentDeck.Core` | Plain .NET: sessions, board columns and the rules that arrange them, with no UI |
 | `XtremeAgentDeck.Tests` | Unit tests for `XtremeAgentDeck.Core` |
+| `XtremeAgentDeck.Relay` | The optional [relay](docs/relay.md) that passes encrypted messages between a host and companions on other networks |
 
 On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead.
 
@@ -196,6 +197,28 @@ Starting a ticket twice doesn't make a second copy of the work. When the ticket 
 ### Settings and connections
 
 **Settings** (the gear in the header) holds every setting, in sections. **Connections** lists the services the app reads from, starting with Jira (the one thing it writes there: a ticket you start work on moves to In Progress): enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.
+
+### Companions: the board from another device
+
+The app on your desktop is the **host**. To see its board on a laptop, a phone or in a browser:
+
+1. On the desktop, open **Settings > Devices**. Companions are off until you choose **This computer only** or **Local network**; nothing is ever opened to the internet. From another network, add a [relay](docs/relay.md) address.
+2. **Show a pairing code**: a QR code of an invite link, and the address and code to type. The code works once, for five minutes.
+3. On the other device, open the app's **Connect** screen and paste the link (or type the address and code). Both screens show the desktop's key fingerprint to compare.
+
+From then on the companion connects on its own and shows the host's board. Everything between them is end-to-end encrypted, secrets in session text are hidden before they leave the desktop (`[hidden: API key]`), and every remote action is logged on the desktop. **Remove** a device in Settings > Devices to cut it off at once.
+
+From a companion (or the desktop) you can **reply** to a session, **steer** or **stop** one, start a new one, approve or deny steps in the **Inbox**, and stop every agent at once with **Stop all**. To reach Claude Code sessions, install the deck's hooks once (Settings > Answering from companions); turn on **Away** before you leave, and a session that stops waits for your answer from wherever you are. Notifications tell you when a session needs you, a step waits for your yes, or work finished, with quiet hours in Settings. Pausing a session is kept by the device you paused it on.
+
+To try it on one machine, run a second copy as a companion with its own data folder:
+
+```
+XtremeAgentDeck --companion --data-dir <another folder> --pair "<the invite link>"
+```
+
+### Checking the screens
+
+`XtremeAgentDeck --sample-sessions --ui-test ui.xml` runs the app's own UI checks on the sample board (columns, folding, search, details, the feed, the inbox, Settings, light and dark, the narrow layout), writes a JUnit report with a screenshot of each failure, and exits with 1 if any fails. CI runs them on every push.
 
 ### Feed sources
 
