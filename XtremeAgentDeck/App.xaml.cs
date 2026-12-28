@@ -141,6 +141,8 @@ public partial class App : Application
                         {
                             RepositoryExists = agents is SampleSessionSource ? _ => true : Directory.Exists,
                             HeavyJobs = heavyJobs,
+                            // Today's spend, from the usage the agent tool records (made up on the sample host).
+                            Spend = agents as ISpendMeter,
                             SourceNames = [.. hub.Sources.Select(s => s.Name)],
                             // A rule with no repository starts in the scope's, when the item's scope has exactly one.
                             RepositoryFor = async (item, ct) => (await scopes.LoadAsync(ct)).Scopes

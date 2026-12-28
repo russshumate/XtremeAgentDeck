@@ -36,8 +36,17 @@ public sealed record ClaudeCodeOptions
 /// <c>projects/&lt;folder&gt;/&lt;session&gt;.jsonl</c> for each session's transcript.
 /// It only reads; it never changes those files.
 /// </summary>
-public sealed partial class ClaudeCodeSessionSource : ISessionSource
+public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMeter
 {
+    private readonly UsageTracker _usage = new();
+
+    /// <summary>The estimated cost of every session's model calls on a day, from the usage in their transcripts.</summary>
+    public decimal SpentOn(DateTimeOffset day) => _usage.SpentOn(_usage.DayOf(day));
+
+    /// <summary>The card with what its session cost so far, from the usage its transcript records.</summary>
+    private SessionCard WithCost(SessionCard card, string? path) =>
+        path is null ? card : card with { Cost = Math.Round(_usage.Read(path).Total, 2) };
+
     private readonly ClaudeCodeOptions _options;
     private readonly TimeProvider _time;
     private readonly Func<int, bool> _isRunning;
@@ -110,7 +119,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             }
 
             var transcript = path is not null ? Summarize(path) : null;
-            cards.Add(ToCard(session, transcript ?? new TranscriptSummary { SessionId = session.SessionId, Folder = session.Folder }, now));
+            cards.Add(WithCost(ToCard(session, transcript ?? new TranscriptSummary { SessionId = session.SessionId, Folder = session.Folder }, now), path));
             seen.Add(session.SessionId);
         }
 
@@ -131,7 +140,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             {
                 transcript = transcript.LastActivity is null ? transcript with { LastActivity = new DateTimeOffset(file.LastWriteTimeUtc) } : transcript;
                 _transcripts[transcript.SessionId] = file.FullName;
-                cards.Add(ToCard(null, transcript, now));
+                cards.Add(WithCost(ToCard(null, transcript, now), file.FullName));
             }
         }
 

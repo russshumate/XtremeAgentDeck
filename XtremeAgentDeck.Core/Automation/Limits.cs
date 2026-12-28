@@ -17,11 +17,18 @@ public sealed record LimitSettings
     /// <summary>The most heavy builds and test runs at once, across every agent; the others wait their turn.</summary>
     public int MaxHeavyJobs { get; init; } = 2;
 
+    /// <summary>
+    /// What a day may cost, in US dollars at API prices; 0 for no limit. Once reached, triggers pause and waiting work
+    /// stays waiting until the next day, while running agents finish their turn.
+    /// </summary>
+    public decimal DailySpendLimit { get; init; } = 25m;
+
     /// <summary>The limits, each kept to a sensible range.</summary>
     public LimitSettings Checked() => this with
     {
         MaxAgents = Math.Clamp(MaxAgents, 1, 50),
         MaxHeavyJobs = Math.Clamp(MaxHeavyJobs, 1, 20),
+        DailySpendLimit = Math.Max(0m, Math.Round(DailySpendLimit, 2)),
     };
 }
 

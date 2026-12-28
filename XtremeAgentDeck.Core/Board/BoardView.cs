@@ -187,6 +187,10 @@ public sealed class CardView(SessionCard card) : ObservableObject
     public bool ShowsSourceOnly => Card.ShowsSourceOnly;
     public string ReadProblemText => Card.ReadProblemText;
     public bool HasReport => Card.HasReport;
+    public string CostText => Card.CostText;
+
+    /// <summary>The agent, after what the session cost so far: "$1.24 · Claude Code".</summary>
+    public string AgentText => Card.HasCost ? $"{Card.CostText} · {Card.Agent}" : Card.Agent;
     public string ReportText => Card.ReportText;
     public bool HasTrigger => Card.HasTrigger;
     public string Trigger => Card.Trigger;

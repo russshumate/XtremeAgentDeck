@@ -8,7 +8,7 @@ namespace XtremeAgentDeck.Core.Board;
 /// Made-up sessions for screenshots and demos: agents building this app, the deck building itself.
 /// The ticket keys, people, pull requests and links are fictional.
 /// </summary>
-public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
+public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Sessions.ClaudeCode.ISpendMeter
 {
     /// <summary>The made-up ticket site the sample tickets link to.</summary>
     public const string TicketSite = "https://tickets.example.com/browse/";
@@ -19,6 +19,12 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
     private readonly SemaphoreSlim _changed = new(0);
 
     public SampleSessionSource() : this(TimeProvider.System) { }
+
+    /// <summary>The sample sessions' made-up spend today: what their cards say they cost, plus anything added.</summary>
+    public decimal SpentOn(DateTimeOffset day) => GetSessionsAsync(CancellationToken.None).Result.Sum(c => c.Cost) + ExtraSpend;
+
+    /// <summary>Made-up spend on top of the cards', to show the daily limit in a demo.</summary>
+    public decimal ExtraSpend { get; set; }
 
     /// <summary>Changes a sample session, as if its agent had moved on (a demo's reply, approval or stop).</summary>
     public void Change(string id, Func<SessionCard, SessionCard> change)
@@ -106,8 +112,9 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
                 SessionStatus.ReadyToArchive, "Branch merged into main", Ago(60 * 3)),
         ];
 
-        // Made-up folders, one per project, so the details panel has one to show.
-        sessions = [.. sessions.Select(s => s with { Folder = Path.Combine("~", "code", s.Project) })];
+        // Made-up folders, one per project, so the details panel has one to show, and made-up costs.
+        decimal[] costs = [1.84m, 0.62m, 2.10m, 0.35m, 3.05m, 1.12m, 0m, 4.40m, 2.75m, 1.30m, 0.48m, 0.96m];
+        sessions = [.. sessions.Select((s, i) => s with { Folder = Path.Combine("~", "code", s.Project), Cost = costs[i % costs.Length] })];
         return sessions;
     }
 

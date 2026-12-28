@@ -243,6 +243,15 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
 
+        await Check("Cards show what their session cost, and Autopilot shows today's spend against the limit", async () =>
+        {
+            await WaitFor(() => Find("CardAgent").Any(e => e is TextBlock { Text: "$0.62 · Claude Code" }), "the cost on a card");
+            Invoke("AutopilotButton");
+            await WaitFor(() => Text("SpendText").StartsWith("Today: $", StringComparison.Ordinal) && Text("SpendText").Contains("of $25.00", StringComparison.Ordinal), "today's spend against the limit");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
         await Check("Settings opens and goes back", async () =>
         {
             Invoke("SettingsButton");

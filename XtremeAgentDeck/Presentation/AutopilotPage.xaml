@@ -135,12 +135,17 @@
           <Border Style="{StaticResource SectionCard}">
             <StackPanel Spacing="12">
               <TextBlock Text="{Binding SlotsText}" TextWrapping="Wrap" AutomationProperties.AutomationId="SlotsText" />
-              <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+              <TextBlock Text="{Binding SpendText}" TextWrapping="Wrap" AutomationProperties.AutomationId="SpendText" />
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
                 <TextBox Header="Agents at once" Text="{Binding MaxAgents, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          InputScope="Number" AutomationProperties.AutomationId="MaxAgentsBox" />
                 <TextBox Grid.Column="1" Header="Builds and test runs at once" Text="{Binding MaxHeavyJobs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          InputScope="Number" AutomationProperties.AutomationId="MaxHeavyJobsBox" />
+                <TextBox Grid.Column="2" Header="Daily spend limit ($, 0 for none)" Text="{Binding DailyLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         InputScope="Number" AutomationProperties.AutomationId="DailyLimitBox" />
               </Grid>
+              <TextBlock Style="{StaticResource Explain}"
+                         Text="Spend is estimated at the Claude API's list prices from the usage each session records, so a subscription's sessions count too. When the day's limit is reached, triggers wait until tomorrow and running agents finish their turn." />
               <Button Command="{Binding SaveLimits}" Content="Save limits" AutomationProperties.AutomationId="SaveLimitsButton" />
             </StackPanel>
           </Border>

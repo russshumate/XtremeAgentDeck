@@ -3,6 +3,7 @@ using XtremeAgentDeck.Core.Board;
 using XtremeAgentDeck.Core.Feed;
 using XtremeAgentDeck.Core.Remote;
 using XtremeAgentDeck.Core.Sessions;
+using XtremeAgentDeck.Core.Sessions.ClaudeCode;
 using XtremeAgentDeck.Core.Settings;
 
 namespace XtremeAgentDeck.Core.Automation;
@@ -35,6 +36,17 @@ public sealed record AutopilotState
     public int HeavyRunning { get; init; }
 
     public int HeavyWaiting { get; init; }
+
+    /// <summary>What the agents cost today, estimated at API prices.</summary>
+    public decimal SpentToday { get; init; }
+
+    /// <summary>True when today's spend reached the limit.</summary>
+    public bool SpendLimitReached { get; init; }
+
+    /// <summary>Today's spend against the limit: "Today: $6.40 of $25.00".</summary>
+    public string SpendText => Limits.DailySpendLimit > 0
+        ? $"Today: {SessionCard.Money(SpentToday)} of {SessionCard.Money(Limits.DailySpendLimit)}{(SpendLimitReached ? ". The limit is reached: triggers wait until tomorrow, and running agents finish their turn." : "")}"
+        : $"Today: {SessionCard.Money(SpentToday)}, with no limit";
 
     /// <summary>One line on the slots: "2 of 3 agents running · 1 waiting for a free slot · 1 of 2 builds".</summary>
     public string SlotsText
@@ -72,6 +84,7 @@ public sealed record AutopilotEvent(DateTimeOffset At, string Kind, string Key, 
     public const string Skipped = "skipped";
     public const string Finished = "finished";
     public const string Queued = "queued";
+    public const string Paused = "paused";
 
     /// <summary>The time, for the log: "14:05".</summary>
     public string AtText => At.ToLocalTime().ToString("HH:mm");
@@ -255,6 +268,7 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>Follows the feed until cancelled, acting on new work as the rules say.</summary>
     public async Task RunAsync(IAsyncEnumerable<FeedSnapshot> feed, CancellationToken ct)
     {
+        _ = TickAsync(ct);
         try
         {
             await foreach (var snapshot in feed.WithCancellation(ct))
@@ -274,6 +288,30 @@ public sealed class Autopilot : IHostAutomation
         }
     }
 
+    /// <summary>How often the autopilot looks again on its own: today's spend, and waiting work after a new day.</summary>
+    public TimeSpan TickEvery { get; init; } = TimeSpan.FromMinutes(1);
+
+    private async Task TickAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TickEvery, Time, ct);
+                await PumpAsync(ct);
+                Announce();
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception e)
+            {
+                await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Failed, "", "", $"The autopilot ran into a problem: {e.Message}"), CancellationToken.None);
+            }
+        }
+    }
+
     /// <summary>
     /// Looks at the feed for new work: an item that changed since triggers were turned on, that the autopilot hasn't
     /// dealt with, and that has no session on the board yet. The first matching rule decides what happens to it.
@@ -286,6 +324,20 @@ public sealed class Autopilot : IHostAutomation
             var triggers = Triggers;
             if (!triggers.IsOn || triggers.IsPaused)
             {
+                return;
+            }
+
+            if (SpendLimitReached())
+            {
+                // New work stays in the feed: it is still new tomorrow, when the day's spend starts again.
+                var today = DateOnly.FromDateTime(Time.GetLocalNow().DateTime);
+                if (_limitLogged != today)
+                {
+                    _limitLogged = today;
+                    await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Paused, "", "",
+                        $"Today's spend limit is reached ({SessionCard.Money(SpentToday())} of {SessionCard.Money(Limits.DailySpendLimit)}): triggers wait until tomorrow; running agents finish their turn."), ct);
+                }
+
                 return;
             }
 
@@ -354,14 +406,14 @@ public sealed class Autopilot : IHostAutomation
     /// </summary>
     private async ValueTask<CommandResult> StartOrQueueAsync(QueuedWork work, CancellationToken ct)
     {
-        if (StartsHeld() is { } held || RunningCount() >= Limits.MaxAgents)
+        if ((work.Mode != NewWorkAction.WaitForYou && StartsHeld() is not null) || RunningCount() >= Limits.MaxAgents)
         {
             lock (_gate)
             {
                 _memory = _memory with { Queue = _memory.Queue.Add(work) };
             }
 
-            var why = StartsHeld() ?? $"waiting for a free slot ({RunningCount()} of {Limits.MaxAgents} agents running)";
+            var why = (work.Mode != NewWorkAction.WaitForYou ? StartsHeld() : null) ?? $"waiting for a free slot ({RunningCount()} of {Limits.MaxAgents} agents running)";
             await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Queued, work.Key, work.Title, $"Queued: {why}."), ct);
             _engine.Republish();
             return CommandResult.Ok($"Queued: {why}. It starts on its own when there is room.");
@@ -371,7 +423,20 @@ public sealed class Autopilot : IHostAutomation
     }
 
     /// <summary>Why queued work may not start now even with a free slot; null when it may.</summary>
-    private string? StartsHeld() => null;
+    private string? StartsHeld() =>
+        SpendLimitReached() ? $"the day's spend limit is reached ({SessionCard.Money(SpentToday())} of {SessionCard.Money(Limits.DailySpendLimit)})" : null;
+
+    /// <summary>What the agents cost today, as the meter reads it; nothing without a meter.</summary>
+    public ISpendMeter? Spend { get; init; }
+
+    /// <summary>What the agents cost today, estimated at API prices.</summary>
+    public decimal SpentToday() => Spend?.SpentOn(Time.GetUtcNow()) ?? 0m;
+
+    /// <summary>True when today's spend reached the limit: triggers pause until tomorrow, running agents finish their turn.</summary>
+    public bool SpendLimitReached() => Limits.DailySpendLimit > 0 && SpentToday() >= Limits.DailySpendLimit;
+
+    // The day the limit was last logged as reached, so it is logged once a day.
+    private DateOnly? _limitLogged;
 
     /// <summary>Starts queued or new work now.</summary>
     private async ValueTask<CommandResult> LaunchAsync(QueuedWork queued, CancellationToken ct)
@@ -474,7 +539,9 @@ public sealed class Autopilot : IHostAutomation
             do
             {
                 _pumpAgain = false;
-                while (StartsHeld() is null && RunningCount() < Limits.MaxAgents && Memory.Queue.FirstOrDefault() is { } next)
+                // Work you started by hand starts whatever the day cost; triggered work waits for tomorrow past the limit.
+                while (RunningCount() < Limits.MaxAgents
+                    && Memory.Queue.FirstOrDefault(q => q.Mode == NewWorkAction.WaitForYou || StartsHeld() is null) is { } next)
                 {
                     lock (_gate)
                     {
@@ -659,6 +726,8 @@ public sealed class Autopilot : IHostAutomation
     {
         var running = RunningCount();
         var heavy = _heavy.State();
+        var spent = SpentToday();
+        var reached = SpendLimitReached();
         lock (_gate)
         {
             return new AutopilotState
@@ -671,6 +740,8 @@ public sealed class Autopilot : IHostAutomation
                 Queue = _memory.Queue,
                 HeavyRunning = heavy.Running.Count,
                 HeavyWaiting = heavy.Waiting.Count,
+                SpentToday = Math.Round(spent, 2),
+                SpendLimitReached = reached,
             };
         }
     }
@@ -698,7 +769,8 @@ public sealed class Autopilot : IHostAutomation
         _heavy.SetMax(limits.MaxHeavyJobs);
         Announce();
         await PumpAsync(ct);
-        return CommandResult.Ok($"Saved: up to {limits.MaxAgents} agents and {limits.MaxHeavyJobs} builds or test runs at once.");
+        return CommandResult.Ok($"Saved: up to {limits.MaxAgents} agents and {limits.MaxHeavyJobs} builds or test runs at once, "
+            + (limits.DailySpendLimit > 0 ? $"and {SessionCard.Money(limits.DailySpendLimit)} a day." : "and no daily spend limit."));
     }
 
     /// <summary>Work you started by hand: now when an agent slot is free, else it waits for one.</summary>

@@ -166,9 +166,11 @@
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                        TextTrimming="CharacterEllipsis" />
             <TextBlock Grid.Column="1"
-                       Text="{Binding Agent}"
+                       Text="{Binding AgentText}"
+                       ToolTipService.ToolTip="What the session cost so far, estimated at API prices, and its agent"
                        Style="{StaticResource CaptionTextBlockStyle}"
-                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                       AutomationProperties.AutomationId="CardAgent" />
           </Grid>
           <!-- Room for the Archive button below. -->
           <Border Height="30" Visibility="{Binding OffersArchive, Converter={StaticResource BoolToVisibility}}" />

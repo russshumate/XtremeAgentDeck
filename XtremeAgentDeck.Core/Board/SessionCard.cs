@@ -123,6 +123,18 @@ public sealed record SessionCard(
     /// <summary>True when the session read and summarized new work, and waits for your go-ahead to start on it.</summary>
     public bool AwaitsGoAhead { get; init; }
 
+    /// <summary>What the session cost so far, in US dollars, estimated at API prices from what the agent tool records.</summary>
+    public decimal Cost { get; init; }
+
+    /// <summary>True when the card shows a cost.</summary>
+    public bool HasCost => Cost > 0;
+
+    /// <summary>The cost as the card shows it: "$1.24".</summary>
+    public string CostText => HasCost ? Money(Cost) : "";
+
+    /// <summary>US dollars, two decimals, the same everywhere.</summary>
+    public static string Money(decimal amount) => "$" + amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 

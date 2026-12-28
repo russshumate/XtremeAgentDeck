@@ -120,7 +120,7 @@ public class LimitsTests
 
         var result = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 0, MaxHeavyJobs = 99 }), CancellationToken.None);
 
-        result.Message.Should().Be("Saved: up to 1 agents and 20 builds or test runs at once.");
+        result.Message.Should().Be("Saved: up to 1 agents and 20 builds or test runs at once, and $25.00 a day.");
         (await store.LoadAsync(LimitSettings.Section, new LimitSettings(), CancellationToken.None)).Should().Be(new LimitSettings { MaxAgents = 1, MaxHeavyJobs = 20 });
     }
 

@@ -82,16 +82,29 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     /// <summary>The most heavy builds and test runs at once, as typed.</summary>
     public IState<string> MaxHeavyJobs => State<string>.Value(this, () => Latest.Limits.MaxHeavyJobs.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
+    /// <summary>Today's spend against the limit.</summary>
+    public IFeed<string> SpendText => StateNow.Select(s => s.SpendText);
+
+    /// <summary>The daily spend limit in dollars, as typed; 0 for none.</summary>
+    public IState<string> DailyLimit => State<string>.Value(this, () => Latest.Limits.DailySpendLimit.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+
     /// <summary>Saves the limits on the host.</summary>
     public async ValueTask SaveLimits(CancellationToken ct)
     {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
         if (!int.TryParse(await MaxAgents, out var agents) || agents < 1 || !int.TryParse(await MaxHeavyJobs, out var heavy) || heavy < 1)
         {
             await Message.UpdateAsync(_ => "Write the limits as whole numbers, 1 or more.", ct);
             return;
         }
 
-        await Send(new SaveLimitsCommand(Latest.Limits with { MaxAgents = agents, MaxHeavyJobs = heavy }), ct);
+        if (!decimal.TryParse((await DailyLimit ?? "").Trim().TrimStart('$'), System.Globalization.NumberStyles.Number, invariant, out var spend) || spend < 0)
+        {
+            await Message.UpdateAsync(_ => "Write the daily limit in dollars, such as 25, or 0 for no limit.", ct);
+            return;
+        }
+
+        await Send(new SaveLimitsCommand(Latest.Limits with { MaxAgents = agents, MaxHeavyJobs = heavy, DailySpendLimit = spend }), ct);
     }
 
     // ── Triggers ────────────────────────────────────────────────────────────────
