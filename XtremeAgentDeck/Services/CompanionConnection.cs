@@ -14,7 +14,7 @@ public sealed record CompanionSettings(PairedHost? Host = null, string DeviceNam
 /// </summary>
 public sealed class CompanionConnection(HostRuntime runtime, ISettingsStore settings, ISecretStore secrets)
 {
-    private RemoteHostLink? _link;
+    private ConnectedHostLink? _link;
 
     /// <summary>True when this app is a companion.</summary>
     public bool IsAvailable => !runtime.IsHost;
@@ -48,6 +48,9 @@ public sealed class CompanionConnection(HostRuntime runtime, ISettingsStore sett
             await UseAsync(host, ct);
         }
     }
+
+    /// <summary>Uses the Hub on this machine, which needs no pairing. What this device was paired with stays saved.</summary>
+    public Task UseLocalHubAsync(string infoPath) => SwitchToAsync(new LocalHubLink(infoPath));
 
     /// <summary>Pairs with the host in an invite link, or at an address with a typed code.</summary>
     public async Task<CommandResult> PairAsync(string inviteOrAddress, string code, string deviceName, CancellationToken ct)
@@ -99,7 +102,7 @@ public sealed class CompanionConnection(HostRuntime runtime, ISettingsStore sett
         await SwitchToAsync(new RemoteHostLink(host, new CompanionIdentity(keys, DeviceName, Platform()), Connect));
     }
 
-    private async Task SwitchToAsync(RemoteHostLink? link)
+    private async Task SwitchToAsync(ConnectedHostLink? link)
     {
         var old = _link;
         _link = link;

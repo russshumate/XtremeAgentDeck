@@ -317,8 +317,7 @@ public sealed class HookEndpoint(HookBroker broker) : IAsyncDisposable
     {
         _listener.Start();
         _infoPath = infoPath;
-        Directory.CreateDirectory(Path.GetDirectoryName(infoPath)!);
-        File.WriteAllText(infoPath, JsonSerializer.Serialize(new HookEndpointInfo(Port, _token), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Settings.PrivateFile.Write(infoPath, JsonSerializer.Serialize(new HookEndpointInfo(Port, _token), new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         _ = _listener.RunAsync(async (socket, path, _, ct) =>
         {
             if (path != $"/hook/{_token}")

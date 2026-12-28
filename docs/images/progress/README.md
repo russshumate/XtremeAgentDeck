@@ -78,3 +78,4 @@ Phase 3, the feed and acting on items. Every shot uses made-up data: the sample 
 - `shelf.png` (sample): the Shelf after a restart, with a shelved session that needs you.
 - `read-only-teammate-view.png` (sample host): a teammate's read-only companion, with no reply box and no action buttons.
 - `feed-search-and-filters.png` (sample): the search box narrowing the board and the Feed, with the source buttons and Unread only.
+- `deck-connected-to-local-hub.png` (sample): a Deck in its own process showing the board through the Hub on the same machine, just after the Hub was started again.

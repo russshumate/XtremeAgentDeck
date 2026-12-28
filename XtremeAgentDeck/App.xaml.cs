@@ -124,7 +124,9 @@ public partial class App : Application
                         var pauses = agents is SampleSessionSource
                             ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
                             : JsonFilePauseStore.ForCurrentUser();
-                        return HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource, pauses);
+                        var runtime = HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource, pauses);
+                        OpenLocalDoor(runtime.Engine!);
+                        return runtime;
                     });
                     // Opening a session in Claude Desktop happens on the desktop that runs it.
                     services.AddSingleton<ISessionOpener>(_ => IsCompanionMode() ? new NoSessionOpener()
@@ -216,7 +218,7 @@ public partial class App : Application
                 MainWindow.SetWindowIcon();
 
         var invite = IsCompanionMode() ? ArgumentAfter("--pair") : null;
-        var paired = !IsCompanionMode() || invite is not null || IsPairedCompanion();
+        var paired = !IsCompanionMode() || IsLocalHubMode() || invite is not null || IsPairedCompanion();
         Host = await MainWindow.InitializeNavigationAsync(
             () => Task.FromResult(builder.Build()),
             initialRoute: paired ? "Board" : "Connect"
@@ -231,9 +233,29 @@ public partial class App : Application
         if (UiSelfTest.ReportPathFromArgs() is { } report)
         {
             var code = await new UiSelfTest(MainWindow, report).RunAsync();
-            Environment.Exit(code);
+            EndWith(code);
         }
     }
+
+    /// <summary>
+    /// Ends the UI checks with their exit code. On Linux it skips the native clean-up of a normal exit: the window's
+    /// drawing threads are still running then, and now and then crash on what was just cleaned up, which would fail
+    /// checks that all passed. The report is written by now, so nothing is lost.
+    /// </summary>
+    private static void EndWith(int code)
+    {
+        Console.Out.Flush();
+        Console.Error.Flush();
+        if (OperatingSystem.IsLinux())
+        {
+            ExitNow(code);
+        }
+
+        Environment.Exit(code);
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "_exit")]
+    private static extern void ExitNow(int code);
 
     /// <summary>
     /// The real Claude Code sessions on a desktop that has them; the made-up sample sessions
@@ -267,6 +289,12 @@ public partial class App : Application
     /// </summary>
     private static async Task StartCompanionAsync(CompanionConnection companion, string? invite)
     {
+        if (IsLocalHubMode())
+        {
+            await companion.UseLocalHubAsync(LocalHubPath());
+            return;
+        }
+
         await companion.InitializeAsync(CancellationToken.None);
         if (invite is not null)
         {
@@ -280,7 +308,28 @@ public partial class App : Application
     /// </summary>
     internal static bool IsCompanionMode() =>
         Environment.GetCommandLineArgs().Contains("--companion", StringComparer.OrdinalIgnoreCase)
+        || IsLocalHubMode()
         || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+
+    /// <summary>True when this copy is only a Deck for the Hub on the same machine: started with --local-hub.</summary>
+    private static bool IsLocalHubMode() =>
+        Environment.GetCommandLineArgs().Contains("--local-hub", StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Where the Hub on this machine says how to reach it; the sample sessions get a file of their own.</summary>
+    private static string LocalHubPath() => IsSampleMode() ? AppData.PathOf("sample-hub.json") : LocalHubInfo.DefaultPath;
+
+    /// <summary>Lets a Deck on this machine connect without pairing. The app works without it, so a failure is only logged.</summary>
+    private static void OpenLocalDoor(HostEngine engine)
+    {
+        try
+        {
+            new LocalHubEndpoint(engine, Environment.MachineName).Start(LocalHubPath());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Net.Sockets.SocketException)
+        {
+            RecentLog.Shared.Add($"{DateTimeOffset.Now:HH:mm:ss} The local connection for a separate Deck couldn't open: {e.Message}");
+        }
+    }
 
     /// <summary>True when the companion has a host saved, so the board can open first.</summary>
     private static bool IsPairedCompanion()
