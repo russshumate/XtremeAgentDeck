@@ -634,6 +634,7 @@
         <Button Command="{Binding StopAll}"
                 ToolTipService.ToolTip="Kill switch: stop every running agent on the desktop"
                 AutomationProperties.Name="Stop every agent"
+                Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}"
                 AutomationProperties.AutomationId="StopAllButton">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <FontIcon Glyph="&#xE7E8;" FontSize="16" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
@@ -643,6 +644,7 @@
         <Button Command="{Binding ToggleInbox}"
                 ToolTipService.ToolTip="The approvals inbox: steps waiting for your yes, most urgent first"
                 AutomationProperties.Name="Approvals inbox"
+                Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}"
                 AutomationProperties.AutomationId="InboxButton">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <FontIcon Glyph="&#xE7E7;" FontSize="16" />
@@ -653,6 +655,7 @@
         <Button Command="{Binding ToggleAway}"
                 ToolTipService.ToolTip="Away mode: sessions that stop wait for your answer from a companion"
                 AutomationProperties.Name="Away mode"
+                Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}"
                 AutomationProperties.AutomationId="AwayButton">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <FontIcon Glyph="&#xE8F7;" FontSize="16" />
@@ -961,6 +964,7 @@
       <!-- Answer the session from here: the reply reaches the agent on the desktop. -->
       <StackPanel Grid.Row="2" Spacing="8" Padding="16,8,20,16"
                   BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
+                  Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}"
                   AutomationProperties.AutomationId="ReplyBar">
         <TextBox PlaceholderText="Reply to the agent"
                  Text="{Binding ReplyText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"

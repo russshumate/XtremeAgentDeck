@@ -794,8 +794,36 @@ public partial record BoardModel(
     /// <summary>True while the form for a new session is open.</summary>
     public IState<bool> NewSessionOpen => State<bool>.Value(this, () => false);
 
-    /// <summary>True where this app can start sessions itself (the desktop that runs the agents).</summary>
-    public IFeed<bool> CanStartSessions => Feed.Async(ct => ValueTask.FromResult(Starter.IsSupported));
+    /// <summary>True where this app can start sessions itself (the desktop that runs the agents), unless it may only look.</summary>
+    public IFeed<bool> CanStartSessions => CanAct.Select(can => can && Starter.IsSupported);
+
+    /// <summary>
+    /// False on a teammate's read-only view: nothing here can answer, approve, steer, start or stop anything, so
+    /// those controls are hidden. The host refuses them either way.
+    /// </summary>
+    public IFeed<bool> CanAct => Feed.AsyncEnumerable(WatchCanAct);
+
+    /// <summary>True on a teammate's read-only view.</summary>
+    public IFeed<bool> IsReadOnlyView => CanAct.Select(can => !can);
+
+    private async IAsyncEnumerable<bool> WatchCanAct([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, EventArgs e) => changes.Writer.TryWrite(true);
+        Companion.Changed += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return !(Runtime.IsCompanion && Companion.IsReadOnly);
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Companion.Changed -= OnChanged;
+        }
+    }
 
     /// <summary>The repositories the recent sessions worked in, most recent first, to pick from.</summary>
     public IListFeed<string> Repositories => Sessions.Select(cards => (IImmutableList<string>)cards

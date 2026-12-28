@@ -135,11 +135,25 @@ public sealed class PairingWindow(TimeProvider time)
 
     private bool IsOpenLocked => _code is not null && time.GetUtcNow() < _expires;
 
-    /// <summary>Opens the window with a new code; any earlier code stops working.</summary>
-    public string Open()
+    /// <summary>What the device that pairs now may do.</summary>
+    public DeviceAccess Access { get; private set; } = DeviceAccess.FullControl;
+
+    /// <summary>For a read-only pairing, the part of the board it may see; every session when null.</summary>
+    public Board.BoardScope? Shares { get; private set; }
+
+    /// <summary>Opens the window with a new code for one of your own devices; any earlier code stops working.</summary>
+    public string Open() => Open(DeviceAccess.FullControl, null);
+
+    /// <summary>
+    /// Opens the window with a new code, for a device with the access given: your own (full control), or a
+    /// teammate's (read-only, seeing only the scope shared). Any earlier code stops working.
+    /// </summary>
+    public string Open(DeviceAccess access, Board.BoardScope? shares)
     {
         lock (_gate)
         {
+            Access = access;
+            Shares = access == DeviceAccess.ReadOnly ? shares : null;
             _code = PairingCode.Create();
             _expires = time.GetUtcNow() + Lifetime;
             _failures = 0;

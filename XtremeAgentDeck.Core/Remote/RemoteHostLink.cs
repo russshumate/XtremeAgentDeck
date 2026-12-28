@@ -18,6 +18,12 @@ public delegate Task<IFrameChannel> FrameConnector(Uri address, CancellationToke
 /// <param name="DeviceId">The id the host knows this device by.</param>
 public sealed record PairedHost(ImmutableList<string> Addresses, string HostKey, string HostName, string DeviceId)
 {
+    /// <summary>True when the host's owner shared a read-only view with this device.</summary>
+    public bool ReadOnly { get; init; }
+
+    /// <summary>The scope the owner shared with it; blank for every session.</summary>
+    public string SharedScope { get; init; } = "";
+
     public byte[] HostKeyBytes => Convert.FromBase64String(HostKey);
 
     /// <summary>Four groups of characters to compare with the host's screen.</summary>
@@ -79,7 +85,11 @@ public static class CompanionPairing
 
                 // Keep the address that worked first, and the others after it.
                 ImmutableList<string> addresses = [address, .. invite.Addresses.Where(a => a != address)];
-                return new PairedHost(addresses, Convert.ToBase64String(channel.PeerPublicKey), welcome.HostName, welcome.DeviceId);
+                return new PairedHost(addresses, Convert.ToBase64String(channel.PeerPublicKey), welcome.HostName, welcome.DeviceId)
+                {
+                    ReadOnly = welcome.ReadOnly,
+                    SharedScope = welcome.SharedScope,
+                };
             }
         }
 
@@ -103,8 +113,16 @@ public sealed class RemoteHostLink : IHostLink, IAsyncDisposable
     private int _nextRequest;
     private long _lastVersion;
 
+    /// <summary>True when the host lets this device only look, as it said when the link opened.</summary>
+    public bool IsReadOnly { get; private set; }
+
+    /// <summary>The part of the host's board shared with this device; blank for every session.</summary>
+    public string SharedScope { get; private set; } = "";
+
     public RemoteHostLink(PairedHost host, CompanionIdentity me, FrameConnector connect, TimeProvider? time = null)
     {
+        IsReadOnly = host.ReadOnly;
+        SharedScope = host.SharedScope;
         _host = host;
         _me = me;
         _connect = connect;
@@ -188,7 +206,7 @@ public sealed class RemoteHostLink : IHostLink, IAsyncDisposable
             var channel = await SecureChannel.ConnectAsync(frames, _me.Keys, _host.HostKeyBytes, ct);
             await channel.SendAsync(ProtocolCodec.Encode(new Introduce(_me.Name, _me.Platform)), ct);
             var first = await channel.ReceiveAsync(ct);
-            if (first is null || ProtocolCodec.DecodeHost(first) is not Welcome)
+            if (first is null || ProtocolCodec.DecodeHost(first) is not Welcome welcome)
             {
                 SetStatus(LinkState.Refused, $"{_host.HostName} turned this device away. Pair it again.");
                 return true;
@@ -196,7 +214,11 @@ public sealed class RemoteHostLink : IHostLink, IAsyncDisposable
 
             _channel = channel;
             Connections++;
-            SetStatus(LinkState.Connected, $"Connected to {_host.HostName}");
+            IsReadOnly = welcome.ReadOnly;
+            SharedScope = welcome.SharedScope;
+            SetStatus(LinkState.Connected, welcome.ReadOnly
+                ? $"Viewing {_host.HostName}, read-only" + (welcome.SharedScope.Length > 0 ? $" ({welcome.SharedScope})" : "")
+                : $"Connected to {_host.HostName}");
             await channel.SendAsync(ProtocolCodec.Encode(new Subscribe(_lastVersion)), ct);
             while (await channel.ReceiveAsync(ct) is { } bytes)
             {

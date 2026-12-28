@@ -25,6 +25,9 @@ public sealed class CompanionConnection(HostRuntime runtime, ISettingsStore sett
     /// <summary>What this device calls itself.</summary>
     public string DeviceName { get; private set; } = DefaultDeviceName();
 
+    /// <summary>True when the host lets this device only look: a teammate's read-only view.</summary>
+    public bool IsReadOnly => _link?.IsReadOnly ?? Host?.ReadOnly ?? false;
+
     /// <summary>Where the link stands.</summary>
     public LinkStatus Status => _link?.Status ?? new LinkStatus(LinkState.Offline, "Not paired with a host");
 

@@ -105,7 +105,14 @@ public sealed record HostStatus(bool Away, bool CanAnswer) : HostMessage;
 /// <summary>The host's answer to <see cref="Introduce"/>: the connection is open.</summary>
 /// <param name="HostName">The host's name, to show on the companion.</param>
 /// <param name="DeviceId">The id the host knows this device by.</param>
-public sealed record Welcome(string HostName, string DeviceId) : HostMessage;
+public sealed record Welcome(string HostName, string DeviceId) : HostMessage
+{
+    /// <summary>True when the device may only look: its owner shared a read-only view.</summary>
+    public bool ReadOnly { get; init; }
+
+    /// <summary>The scope its owner shared with it; blank for every session.</summary>
+    public string SharedScope { get; init; } = "";
+}
 
 /// <summary>Something the companion should show once: the device was revoked, the host is stopping.</summary>
 public sealed record HostNotice(string Kind, string Text) : HostMessage

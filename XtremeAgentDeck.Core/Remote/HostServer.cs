@@ -168,13 +168,14 @@ public sealed class HostServer : IAsyncDisposable
             PairedDevice device;
             if (code is not null)
             {
+                var (access, shares) = (Pairing.Access, Pairing.Shares);
                 if (!Pairing.TryUse(code))
                 {
                     return; // Someone else paired with the code first, or it expired meanwhile.
                 }
 
-                device = await Devices.AddAsync(channel.PeerPublicKey, intro.Name, intro.Platform, connection.Token);
-                await _engine.LogAsync(device.Ref, "Paired", detail: $"{device.Platform}, key {device.Fingerprint}");
+                device = await Devices.AddAsync(channel.PeerPublicKey, intro.Name, intro.Platform, connection.Token, access, shares);
+                await _engine.LogAsync(device.Ref, "Paired", detail: $"{device.Platform}, key {device.Fingerprint}, {device.AccessText}");
             }
             else
             {
@@ -184,7 +185,7 @@ public sealed class HostServer : IAsyncDisposable
 
             connection.Device = device.Ref;
             ConnectionsChanged?.Invoke(this, EventArgs.Empty);
-            await connection.SendAsync(new Welcome(HostName, device.Id));
+            await connection.SendAsync(new Welcome(HostName, device.Id) { ReadOnly = device.Access == DeviceAccess.ReadOnly, SharedScope = device.ScopeName });
             await RunAsync(connection);
         }
         catch (CryptographicException)

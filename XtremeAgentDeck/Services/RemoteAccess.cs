@@ -43,7 +43,11 @@ public sealed record RemoteView(
 }
 
 /// <summary>The pairing code on screen.</summary>
-public sealed record PairingView(string Link, string Code, string Addresses, string ExpiresText);
+public sealed record PairingView(string Link, string Code, string Addresses, string ExpiresText)
+{
+    /// <summary>Who the code is for, and what it lets them do.</summary>
+    public string AccessText { get; init; } = "";
+}
 
 /// <summary>One line of the audit log, as the Devices screen shows it.</summary>
 public sealed partial record ActivityRow(string Time, string Line, bool Succeeded)
@@ -59,7 +63,7 @@ public sealed partial record DeviceRow(string Id, string Name, string Detail, st
     public static DeviceRow From(PairedDevice device, bool isConnected) => new(
         device.Id,
         device.Name,
-        string.Join("  ·  ", new[] { device.Platform, isConnected ? "Connected now" : device.LastSeenText, device.PairedText }.Where(s => s.Length > 0)),
+        string.Join("  ·  ", new[] { device.AccessText, device.Platform, isConnected ? "Connected now" : device.LastSeenText, device.PairedText }.Where(s => s.Length > 0)),
         $"Key {device.Fingerprint}");
 }
 
@@ -202,7 +206,13 @@ public sealed class RemoteAccess
     }
 
     /// <summary>Shows a new pairing code. The door opens for this computer if it was closed, so the code can be used.</summary>
-    public async Task OpenPairingAsync(CancellationToken ct)
+    public Task OpenPairingAsync(CancellationToken ct) => OpenPairingAsync(DeviceAccess.FullControl, null, ct);
+
+    /// <summary>
+    /// Shows a new pairing code for a device with the access given: one of your own (full control), or a teammate's
+    /// (read-only, seeing only the scope shared). The door opens for this computer if it was closed.
+    /// </summary>
+    public async Task OpenPairingAsync(DeviceAccess access, BoardScope? shares, CancellationToken ct)
     {
         await InitializeAsync(ct);
         if (!_current.Enabled)
@@ -210,7 +220,7 @@ public sealed class RemoteAccess
             await SetAsync(true, _current.LocalNetwork, ct);
         }
 
-        _server?.Pairing.Open();
+        _server?.Pairing.Open(access, shares);
     }
 
     /// <summary>The words and patterns hidden from companions, on top of the built-in secret shapes.</summary>
@@ -311,7 +321,12 @@ public sealed class RemoteAccess
                 invite.ToLink(),
                 invite.Code,
                 string.Join(", ", invite.Addresses),
-                $"Works for one device, for {Math.Max(0, (int)left.TotalMinutes)}:{Math.Max(0, left.Seconds):00} more");
+                $"Works for one device, for {Math.Max(0, (int)left.TotalMinutes)}:{Math.Max(0, left.Seconds):00} more")
+            {
+                AccessText = _server.Pairing.Access == DeviceAccess.ReadOnly
+                    ? $"For a teammate: read-only, {(_server.Pairing.Shares is { IsAll: false } s ? $"sees only {s.Name}" : "sees every session")}. It can never answer, approve, steer, start or stop anything."
+                    : "For one of your own devices: full control.",
+            };
         }
 
         return new RemoteView(true, _current.Enabled, _current.LocalNetwork, status, DeviceKeys.FingerprintOf(_server.PublicKey), _current.RelayAddress,

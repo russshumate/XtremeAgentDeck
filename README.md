@@ -226,6 +226,8 @@ From then on the companion connects on its own and shows the host's board. Every
 
 From a companion (or the desktop) you can **reply** to a session, **steer** or **stop** one, start a new one, approve or deny steps in the **Inbox**, and stop every agent at once with **Stop all**. To reach Claude Code sessions, install the deck's hooks once (Settings > Answering from companions); turn on **Away** before you leave, and a session that stops waits for your answer from wherever you are. Notifications tell you when a session needs you, a step waits for your yes, or work finished, with quiet hours in Settings. Pausing a session is kept by the device you paused it on.
 
+**A teammate's read-only view.** Settings > Devices > **Show a code for a teammate (read-only)** pairs another person's companion so it can watch: it sees the board and session details live, only for the scope the board shows when you make the code, and can never answer, approve, steer, start or stop anything. The host enforces that, whatever the companion sends. Decisions waiting and notifications are not sent to it, every look it takes is in the activity log, secrets are masked as for any device, and **Remove** cuts it off at once.
+
 To try it on one machine, run a second copy as a companion with its own data folder:
 
 ```

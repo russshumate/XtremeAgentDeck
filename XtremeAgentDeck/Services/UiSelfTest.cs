@@ -157,6 +157,13 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Expect(Text("OutlookStatus"), "Not connected");
             Same(IsShown("TeamFolderBox") && IsShown("SaveTeamButton"), true, "the teammates' messages folder in Settings");
             Expect(Text("GitHubStatus"), "Not connected");
+            // Devices: a code for one of your own devices, or a read-only one for a teammate.
+            Invoke("OpenDevicesButton");
+            await WaitFor(() => IsShown("StartViewerPairingButton") && One<Button>("StartViewerPairingButton").Command is { } c && c.CanExecute(null), "Devices, ready");
+            Expect(Text("SharedScopeText"), "Shares every session");
+            await WaitFor(() => One<Button>("DevicesBackButton").Command is { } back && back.CanExecute(null), "Devices to be ready to go back");
+            Invoke("DevicesBackButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings again");
             Invoke("SettingsBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
