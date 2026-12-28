@@ -196,6 +196,28 @@ public partial record BoardModel(
     public IFeed<bool> IsSidePanelOpen =>
         Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen).Select(x => x.Item1 || x.Item2 || x.Item3);
 
+    // ── The kill switch ─────────────────────────────────────────────────────────
+
+    /// <summary>True while the kill switch asks to confirm.</summary>
+    public IState<bool> ConfirmingStopAll => State<bool>.Value(this, () => false);
+
+    /// <summary>The kill switch: asks once, then stops every running agent on the host.</summary>
+    public async ValueTask StopAll(CancellationToken ct) => await ConfirmingStopAll.UpdateAsync(_ => true, ct);
+
+    /// <summary>Confirmed: stops every running agent.</summary>
+    public async ValueTask ConfirmStopAll(CancellationToken ct)
+    {
+        await ConfirmingStopAll.UpdateAsync(_ => false, ct);
+        var result = await Runtime.Link.SendAsync(new StopAllCommand(), ct);
+        await StopAllMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
+    /// <summary>Not now: the agents keep running.</summary>
+    public async ValueTask CancelStopAll(CancellationToken ct) => await ConfirmingStopAll.UpdateAsync(_ => false, ct);
+
+    /// <summary>How the kill switch went.</summary>
+    public IState<string> StopAllMessage => State<string>.Value(this, () => "");
+
     // ── The approvals inbox ─────────────────────────────────────────────────────
 
     /// <summary>True while the inbox shows in the side panel.</summary>

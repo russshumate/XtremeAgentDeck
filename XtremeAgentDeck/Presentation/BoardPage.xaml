@@ -441,6 +441,15 @@
             <TextBlock Text="Feed" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
           </StackPanel>
         </Button>
+        <Button Command="{Binding StopAll}"
+                ToolTipService.ToolTip="Kill switch: stop every running agent on the desktop"
+                AutomationProperties.Name="Stop every agent"
+                AutomationProperties.AutomationId="StopAllButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE7E8;" FontSize="16" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+            <TextBlock Text="Stop all" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
         <Button Command="{Binding ToggleInbox}"
                 ToolTipService.ToolTip="The approvals inbox: steps waiting for your yes, most urgent first"
                 AutomationProperties.Name="Approvals inbox"
@@ -476,6 +485,23 @@
         </Button>
       </StackPanel>
     </Grid>
+
+    <!-- The kill switch asks once. -->
+    <Grid Grid.Row="0" Grid.ColumnSpan="3" VerticalAlignment="Bottom" Margin="24,0,24,0"
+          Visibility="{Binding ConfirmingStopAll, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="StopAllConfirm">
+      <Border Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}" CornerRadius="8" Padding="16,10">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+          <TextBlock Text="Stop every running agent on the desktop? Work in progress stops where it is." VerticalAlignment="Center" TextWrapping="Wrap" />
+          <Button Grid.Column="1" Command="{Binding ConfirmStopAll}" Content="Stop every agent"
+                  Background="{ThemeResource SystemFillColorCriticalBrush}" Foreground="White"
+                  AutomationProperties.AutomationId="ConfirmStopAllButton" />
+          <Button Grid.Column="2" Command="{Binding CancelStopAll}" Content="Cancel" AutomationProperties.AutomationId="CancelStopAllButton" />
+        </Grid>
+      </Border>
+    </Grid>
+    <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="{Binding StopAllMessage}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="24,0,24,2"
+               Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.LiveSetting="Assertive" AutomationProperties.AutomationId="StopAllMessage" />
 
     <!-- Wide: the column headers, lined up with every lane's columns below. -->
     <ItemsControl x:Name="ColumnHeaders"

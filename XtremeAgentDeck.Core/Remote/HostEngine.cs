@@ -154,6 +154,13 @@ public sealed class HostEngine
     /// <summary>The agents' control: replies, steering, approvals, the kill switch.</summary>
     public IAgentControl Agents => _agents;
 
+    /// <summary>
+    /// The sessions whose agent runs now: any with a live process, and any at work or blocked on you. What the kill
+    /// switch stops.
+    /// </summary>
+    public IReadOnlyList<SessionCard> Running() =>
+        [.. Cards.Where(c => c.ProcessId > 0 || c.Status == SessionStatus.Working || c.Wait is WaitKind.Permission or WaitKind.Question)];
+
     /// <summary>How the host stands now.</summary>
     public HostStatus Status() => new(_agents.IsAway, _agents.CanAnswer);
 
@@ -467,7 +474,7 @@ public sealed class HostEngine
             StartCommand start => await Start(start, ct),
             AwayCommand away => await _agents.SetAwayAsync(away.On, ct),
             DecideCommand decide => await _agents.DecideAsync(decide.ApprovalId, decide.Allow, decide.Message, ct),
-            StopAllCommand => await _agents.StopAllAsync(Cards.Where(c => c.Status == SessionStatus.Working || c.Wait != WaitKind.None).ToList(), ct),
+            StopAllCommand => await _agents.StopAllAsync(Running(), ct),
             _ => CommandResult.Failed("The host doesn't know that command."),
         };
     }
