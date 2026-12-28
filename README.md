@@ -173,7 +173,9 @@ The solution:
 | `XtremeAgentDeck.Tests` | Unit tests for `XtremeAgentDeck.Core` |
 | `XtremeAgentDeck.Relay` | The optional [relay](docs/relay.md) that passes encrypted messages between a host and companions on other networks |
 
-On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead.
+On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead, or `--claude-home <folder>` to read another Claude Code data folder.
+
+The board reads files Claude Code writes for itself, which are not a published format and can change with any update. The reader is checked against recorded files from several Claude Code versions (`XtremeAgentDeck.Tests/Recorded/claude-code`), skips record types it doesn't know, and falls back to what it can still read. A session whose file can't be read at all still gets a card, saying **Couldn't read this session** and why. When a Claude Code newer than the checked versions shows up, the header says so.
 
 To focus the board on one part of your work, describe it in `scopes.json` in the app's data folder (`%LOCALAPPDATA%\XtremeAgentDeck` on Windows, `~/.local/share/XtremeAgentDeck` on Linux, `~/Library/Application Support/XtremeAgentDeck` on macOS), or point `--scopes <file>` or `XTREMEAGENTDECK_SCOPES` at another file. A session belongs to a scope when it works in one of the scope's repositories (worktrees included), or when its title, first prompt or branch mentions one of its ticket keys. A picker in the header switches between the scopes and all sessions, and the board remembers the choice.
 

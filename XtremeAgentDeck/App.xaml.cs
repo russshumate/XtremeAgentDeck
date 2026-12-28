@@ -206,7 +206,10 @@ public partial class App : Application
         {
             // Read once at start: a new history window applies the next time the app starts.
             var board = settings.LoadAsync(BoardSettings.Section, new BoardSettings(), CancellationToken.None).AsTask().GetAwaiter().GetResult();
-            var claude = new ClaudeCodeSessionSource(new ClaudeCodeOptions { RecentWindow = board.HistoryWindow }, time);
+            // --claude-home <folder> reads another Claude Code data folder (CLAUDE_CONFIG_DIR does the same), for checks.
+            var options = new ClaudeCodeOptions { RecentWindow = board.HistoryWindow };
+            options = ArgumentAfter("--claude-home") is { } home ? options with { Home = Path.GetFullPath(home) } : options;
+            var claude = new ClaudeCodeSessionSource(options, time);
             if (claude.IsAvailable)
             {
                 return claude;

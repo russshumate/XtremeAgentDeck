@@ -22,6 +22,27 @@ public sealed record TranscriptSummary
 
     /// <summary>Tool calls the agent made that have no result yet, oldest first.</summary>
     public ImmutableList<PendingTool> PendingTools { get; init; } = [];
+
+    /// <summary>The Claude Code version that wrote the latest message, when it says.</summary>
+    public string? Version { get; init; }
+
+    /// <summary>An older transcript's own summary line, a title when there is no custom one.</summary>
+    public string? SummaryTitle { get; init; }
+
+    /// <summary>The lines that were read as JSON.</summary>
+    public int LinesRead { get; init; }
+
+    /// <summary>The lines that were not JSON (cut, half-written, or another format).</summary>
+    public int LinesUnreadable { get; init; }
+
+    /// <summary>The messages of the session's own conversation that were read (yours and the agent's).</summary>
+    public int MessagesRead { get; init; }
+
+    /// <summary>The record types the reader doesn't know, kept to tell a format change from a broken file.</summary>
+    public ImmutableHashSet<string> UnknownTypes { get; init; } = [];
+
+    /// <summary>Why the session couldn't be read, when it couldn't; null when it could.</summary>
+    public string? Problem { get; init; }
 }
 
 /// <summary>A tool call still waiting for its result: running, or held at a permission prompt or question.</summary>
@@ -39,20 +60,34 @@ public static class TranscriptReader
     private const int HeadBytes = 64 * 1024;
     private const int TailBytes = 512 * 1024;
 
+    /// <summary>
+    /// Reads what the board needs from a transcript. Never throws for a file it can't make sense of: the summary
+    /// then says why in <see cref="TranscriptSummary.Problem"/>, with whatever could still be read.
+    /// </summary>
     public static TranscriptSummary Read(string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var length = stream.Length;
-
         var summary = new TranscriptSummary { SessionId = Path.GetFileNameWithoutExtension(path) };
-
-        if (length <= HeadBytes + TailBytes)
+        try
         {
-            return Scan(ReadChunk(stream, 0, (int)length, dropFirstLine: false), summary, fromHead: true);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var length = stream.Length;
+
+            if (length <= HeadBytes + TailBytes)
+            {
+                summary = Scan(ReadChunk(stream, 0, (int)length, dropFirstLine: false), summary, fromHead: true);
+            }
+            else
+            {
+                summary = Scan(ReadChunk(stream, 0, HeadBytes, dropFirstLine: false), summary, fromHead: true);
+                summary = Scan(ReadChunk(stream, length - TailBytes, TailBytes, dropFirstLine: true), summary, fromHead: false);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return summary with { Problem = $"its file couldn't be opened ({e.Message.TrimEnd('.')})" };
         }
 
-        summary = Scan(ReadChunk(stream, 0, HeadBytes, dropFirstLine: false), summary, fromHead: true);
-        return Scan(ReadChunk(stream, length - TailBytes, TailBytes, dropFirstLine: true), summary, fromHead: false);
+        return summary with { Problem = ClaudeCodeFormat.ProblemOf(summary) };
     }
 
     /// <summary>Folds the given lines into the summary. Later lines win, except the first prompt.</summary>
@@ -64,6 +99,11 @@ public static class TranscriptReader
         {
             if (line.Length < 2 || line[0] != '{')
             {
+                if (!string.IsNullOrWhiteSpace(line))
+                {
+                    summary = summary with { LinesUnreadable = summary.LinesUnreadable + 1 };
+                }
+
                 continue;
             }
 
@@ -74,12 +114,23 @@ public static class TranscriptReader
             }
             catch (JsonException)
             {
-                continue; // A line still being written, or one cut by the tail window.
+                // A line still being written, or one cut by the tail window.
+                summary = summary with { LinesUnreadable = summary.LinesUnreadable + 1 };
+                continue;
             }
 
             using (doc)
             {
-                summary = Apply(doc.RootElement, summary, fromHead);
+                summary = summary with { LinesRead = summary.LinesRead + 1 };
+                try
+                {
+                    summary = Apply(doc.RootElement, summary, fromHead);
+                }
+                catch (Exception e) when (e is InvalidOperationException or FormatException or KeyNotFoundException)
+                {
+                    // A record whose fields aren't the shape expected: skip it, keep the rest.
+                    summary = summary with { LinesUnreadable = summary.LinesUnreadable + 1 };
+                }
             }
         }
 
@@ -95,8 +146,13 @@ public static class TranscriptReader
                 return Str(o, "customTitle") is { Length: > 0 } title ? s with { Title = title } : s;
             case "last-prompt":
                 return Str(o, "lastPrompt") is { Length: > 0 } prompt ? s with { LastPrompt = prompt } : s;
+            case "summary":
+                return Str(o, "summary") is { Length: > 0 } said ? s with { SummaryTitle = said } : s;
             case "user" or "assistant":
                 break;
+            case { } other when !ClaudeCodeFormat.KnownRecordTypes.Contains(other):
+                // A record type from a newer Claude Code: it changes nothing on the card.
+                return s.UnknownTypes.Contains(other) || s.UnknownTypes.Count >= 50 ? s : s with { UnknownTypes = s.UnknownTypes.Add(other) };
             default:
                 return s;
         }
@@ -108,6 +164,8 @@ public static class TranscriptReader
 
         s = s with
         {
+            MessagesRead = s.MessagesRead + 1,
+            Version = Str(o, "version") is { Length: > 0 } version ? version : s.Version,
             Folder = Str(o, "cwd") ?? s.Folder,
             Branch = Str(o, "gitBranch") is { Length: > 0 } branch ? branch : s.Branch,
             LastActivity = DateTimeOffset.TryParse(Str(o, "timestamp"), out var at) && (s.LastActivity is null || at > s.LastActivity) ? at : s.LastActivity,

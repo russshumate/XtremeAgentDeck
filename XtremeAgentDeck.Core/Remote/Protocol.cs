@@ -24,11 +24,13 @@ public sealed record CardData(
     WaitKind Wait = WaitKind.None,
     bool IsArchived = false,
     int ProcessId = 0,
-    DateTimeOffset? LastPromptAt = null)
+    DateTimeOffset? LastPromptAt = null,
+    string ToolVersion = "",
+    string ReadProblem = "")
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
-        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt);
+        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -38,6 +40,8 @@ public sealed record CardData(
         IsArchived = IsArchived,
         ProcessId = ProcessId,
         LastPromptAt = LastPromptAt,
+        ToolVersion = ToolVersion ?? "",
+        ReadProblem = ReadProblem ?? "",
     };
 }
 

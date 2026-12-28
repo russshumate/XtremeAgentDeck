@@ -83,6 +83,17 @@
                        MaxLines="2"
                        TextTrimming="CharacterEllipsis" />
           </StackPanel>
+          <!-- The agent tool's files couldn't be read: say so and why, rather than show a wrong card. -->
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5"
+                Visibility="{Binding HasReadProblem, Converter={StaticResource BoolToVisibility}}"
+                AutomationProperties.AutomationId="CardReadProblem">
+            <FontIcon Glyph="&#xE7BA;" FontSize="11" VerticalAlignment="Top" Margin="0,2,0,0"
+                      Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+            <TextBlock Grid.Column="1" Text="{Binding ReadProblemText}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="WrapWholeWords" MaxLines="4" TextTrimming="CharacterEllipsis" />
+          </Grid>
           <TextBlock Text="{Binding Title}"
                      Style="{StaticResource BodyStrongTextBlockStyle}"
                      TextWrapping="WrapWholeWords"
@@ -463,6 +474,13 @@
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    TextTrimming="CharacterEllipsis"
                    AutomationProperties.AutomationId="BoardSummary" />
+        <TextBlock Text="{Binding AgentToolWarning}"
+                   Visibility="{Binding HasAgentToolWarning, Converter={StaticResource BoolToVisibility}}"
+                   Style="{StaticResource CaptionTextBlockStyle}"
+                   Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                   TextWrapping="WrapWholeWords"
+                   AutomationProperties.LiveSetting="Polite"
+                   AutomationProperties.AutomationId="AgentToolWarning" />
         <TextBlock Text="{Binding LinkText}"
                    Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}"
                    Style="{StaticResource CaptionTextBlockStyle}"

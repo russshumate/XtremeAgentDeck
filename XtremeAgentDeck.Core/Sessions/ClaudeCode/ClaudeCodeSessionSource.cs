@@ -124,8 +124,12 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
         foreach (var file in recent)
         {
             ct.ThrowIfCancellationRequested();
-            if (Summarize(file.FullName) is { LastActivity: not null } transcript)
+            // A transcript with no times in it (an older or newer format, or a broken file) still gets a card,
+            // dated by its file, so a session never just disappears.
+            if (Summarize(file.FullName) is { } transcript
+                && (transcript.LastActivity is not null || transcript.Problem is not null || transcript.LinesRead > 0))
             {
+                transcript = transcript.LastActivity is null ? transcript with { LastActivity = new DateTimeOffset(file.LastWriteTimeUtc) } : transcript;
                 _transcripts[transcript.SessionId] = file.FullName;
                 cards.Add(ToCard(null, transcript, now));
             }
@@ -167,6 +171,26 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
     private SessionCard ToCard(LiveSession? live, TranscriptSummary transcript, DateTimeOffset now)
     {
         var folder = transcript.Folder ?? live?.Folder ?? "";
+        if (transcript.Problem is { } problem)
+        {
+            // Say so, rather than guess: a running one is still at work, an ended one needs a look.
+            return new SessionCard(
+                transcript.SessionId,
+                SessionRules.TitleOf(live, transcript, folder),
+                SessionRules.ProjectOf(folder),
+                SessionRules.BranchOf(transcript.Branch),
+                SessionRules.AgentName,
+                live is not null ? SessionStatus.Working : SessionStatus.ReadyToReview,
+                "",
+                transcript.LastActivity ?? now)
+            {
+                Folder = folder,
+                ProcessId = live?.Pid ?? 0,
+                ToolVersion = transcript.Version ?? "",
+                ReadProblem = problem,
+            };
+        }
+
         var status = SessionRules.StatusOf(
             live, transcript, isMerged: _mergeCheck.IsMerged, hasChanges: _mergeCheck.HasUncommittedChanges, isAhead: _mergeCheck.HasUnpushedCommits);
         var detail = SessionRules.DetailOf(status, live, transcript);
@@ -190,6 +214,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             FirstPrompt = transcript.FirstPrompt ?? "",
             ProcessId = live?.Pid ?? 0,
             LastPromptAt = transcript.LastPromptAt,
+            ToolVersion = transcript.Version ?? "",
             Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
         };
     }
@@ -299,12 +324,16 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             }
 
             var summary = TranscriptReader.Read(path);
-            _cache[path] = (info.Length, info.LastWriteTimeUtc, summary);
+            if (summary.Problem is null || !summary.Problem.StartsWith("its file couldn't be opened", StringComparison.Ordinal))
+            {
+                _cache[path] = (info.Length, info.LastWriteTimeUtc, summary);
+            }
+
             return summary;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return new TranscriptSummary { SessionId = Path.GetFileNameWithoutExtension(path), Problem = $"its file couldn't be opened ({e.Message.TrimEnd('.')})" };
         }
     }
 

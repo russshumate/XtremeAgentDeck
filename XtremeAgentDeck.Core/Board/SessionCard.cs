@@ -40,6 +40,18 @@ public sealed record SessionCard(
     /// <summary>A short name for the source, such as its ticket key.</summary>
     public string SourceText => WorkLink.NameOf(SourceLink);
 
+    /// <summary>The version of the agent tool that wrote the session, when it says ("2.1.358").</summary>
+    public string ToolVersion { get; init; } = "";
+
+    /// <summary>Why the session's files couldn't be read, when they couldn't; blank when they could.</summary>
+    public string ReadProblem { get; init; } = "";
+
+    /// <summary>True when the card shows that its session couldn't be read.</summary>
+    public bool HasReadProblem => ReadProblem.Length > 0;
+
+    /// <summary>The line the card shows when its session couldn't be read.</summary>
+    public string ReadProblemText => HasReadProblem ? $"Couldn't read this session: {ReadProblem}." : "";
+
     /// <summary>When you last sent the session a prompt, when known; new work after a pause ends the pause.</summary>
     public DateTimeOffset? LastPromptAt { get; init; }
 

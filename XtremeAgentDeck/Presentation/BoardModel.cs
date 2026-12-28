@@ -54,6 +54,15 @@ public partial record BoardModel(
             TicketLinks.Settle(x.Item2.IsAll ? x.Item1 : x.Item1.Where(x.Item2.Includes), x.Item3.Items),
             x.Item4 ?? SessionPauses.Empty));
 
+    /// <summary>
+    /// A warning when the sessions came from an agent tool newer than any the board was checked with: its files
+    /// may have changed, so a card may be wrong. Blank otherwise.
+    /// </summary>
+    public IFeed<string> AgentToolWarning => AllSessions.Select(cards => ClaudeCodeFormat.WarningFor(cards) ?? "");
+
+    /// <summary>True when there is such a warning.</summary>
+    public IFeed<bool> HasAgentToolWarning => AgentToolWarning.Select(w => w.Length > 0);
+
     // ── Pausing ─────────────────────────────────────────────────────────────────
 
     /// <summary>The sessions you put on hold, remembered between runs.</summary>
