@@ -97,7 +97,7 @@
                              Password="{Binding JiraToken, Mode=TwoWay}"
                              AutomationProperties.Name="Jira API token"
                              AutomationProperties.AutomationId="JiraTokenBox" />
-                <TextBlock Text="Create one at id.atlassian.com, under Security, then API tokens. The app only reads from Jira."
+                <TextBlock Text="Create one at id.atlassian.com, under Security, then API tokens. The app reads your tickets, and moves one to In Progress when you start work on it."
                            Style="{StaticResource CaptionTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            TextWrapping="WrapWholeWords" />
