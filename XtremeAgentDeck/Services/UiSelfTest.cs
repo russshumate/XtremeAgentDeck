@@ -79,6 +79,18 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
+        await Check("A card opens in Claude Desktop, and one it can't take is offered a terminal", async () =>
+        {
+            Press(Find("CardOpenButton").OfType<Button>().First(b => ((CardView)b.DataContext).Title == "Arrow keys move between cards"));
+            await WaitFor(() => Text("StopAllMessage").StartsWith("Opened", StringComparison.Ordinal), "the session to open");
+            Press(Find("CardOpenButton").OfType<Button>().First(b => ((CardView)b.DataContext).Title == "Publish the roadmap page"));
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("ResumeInTerminalButton"), "its details, offering a terminal");
+            Invoke("ResumeInTerminalButton");
+            await WaitFor(() => !IsShown("ResumeInTerminalButton"), "the terminal to be used");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
         await Check("The Feed column lists the open tickets that have no session and the mail that needs you, with filters", async () =>
         {
             // Two of the seven sample tickets have sessions on the board (DECK-23 by its branch, DECK-26 by its link);
@@ -215,10 +227,10 @@ public sealed class UiSelfTest(Window window, string reportPath)
         }
     }
 
-    // A card is one button; the Archive button on a Ready to archive card shares its data, so it is left out.
+    // A card is one button; the Open and Archive buttons laid over it share its data, so they are left out.
     private List<Button> VisibleCards() =>
         [.. All(window.Content!).OfType<Button>().Where(b => b.DataContext is CardView && IsVisible(b) && b.ActualHeight > 0
-            && AutomationProperties.GetAutomationId(b) != "CardArchiveButton")];
+            && AutomationProperties.GetAutomationId(b) is not ("CardArchiveButton" or "CardOpenButton"))];
 
     private static IEnumerable<DependencyObject> All(DependencyObject root)
     {

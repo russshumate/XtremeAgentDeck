@@ -23,6 +23,9 @@ public sealed record TranscriptSummary
     /// <summary>Tool calls the agent made that have no result yet, oldest first.</summary>
     public ImmutableList<PendingTool> PendingTools { get; init; } = [];
 
+    /// <summary>Where the session was started, as Claude Code records it: "claude-desktop", "cli", "sdk-ts".</summary>
+    public string? Entrypoint { get; init; }
+
     /// <summary>The Claude Code version that wrote the latest message, when it says.</summary>
     public string? Version { get; init; }
 
@@ -166,6 +169,7 @@ public static class TranscriptReader
         {
             MessagesRead = s.MessagesRead + 1,
             Version = Str(o, "version") is { Length: > 0 } version ? version : s.Version,
+            Entrypoint = s.Entrypoint ?? (Str(o, "entrypoint") is { Length: > 0 } entry ? entry : null),
             Folder = Str(o, "cwd") ?? s.Folder,
             Branch = Str(o, "gitBranch") is { Length: > 0 } branch ? branch : s.Branch,
             LastActivity = DateTimeOffset.TryParse(Str(o, "timestamp"), out var at) && (s.LastActivity is null || at > s.LastActivity) ? at : s.LastActivity,

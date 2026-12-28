@@ -19,8 +19,71 @@ public partial record BoardModel(
     FeedHub Hub,
     HostRuntime Runtime,
     CompanionConnection Companion,
-    DeckNotifications Notices)
+    DeckNotifications Notices,
+    ISessionOpener Opener)
 {
+    // ── Opening a session in Claude Desktop ─────────────────────────────────────
+
+    /// <summary>True where a card can be opened in the agent tool's app (the desktop that runs the sessions).</summary>
+    public bool CanOpenSessions => Opener.IsSupported;
+
+    /// <summary>The session offered a terminal, because Claude Desktop couldn't open it; blank when none is.</summary>
+    public IState<string> TerminalOfferId => State<string>.Value(this, () => "");
+
+    /// <summary>True when the open card's session is offered a terminal.</summary>
+    public IFeed<bool> OffersTerminal => Feed.Combine(TerminalOfferId, OpenCardId).Select(x => x.Item1.Length > 0 && x.Item1 == x.Item2);
+
+    /// <summary>
+    /// Brings the session up in Claude Desktop, ready to type, running or ended. When Claude Desktop can't take it,
+    /// its details open and say why, with a terminal to pick it up in instead.
+    /// </summary>
+    public async ValueTask OpenInDesktop(string id, CancellationToken ct)
+    {
+        if ((await Marked)?.FirstOrDefault(c => c.Id == id) is not { } card)
+        {
+            return;
+        }
+
+        var result = await Opener.OpenAsync(card, ct);
+        await ActionMessage.UpdateAsync(_ => result.OffersTerminal ? result.Message : "", ct);
+        await StopAllMessage.UpdateAsync(_ => result.Succeeded ? result.Message : "", ct);
+        if (!result.Succeeded && !result.OffersTerminal)
+        {
+            await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        }
+
+        await TerminalOfferId.UpdateAsync(_ => result.OffersTerminal ? id : "", ct);
+        if (!result.Succeeded && await OpenCardId != id)
+        {
+            await OpenCard(id, ct);
+        }
+    }
+
+    /// <summary>Opens the open card's session in Claude Desktop (Ctrl+O).</summary>
+    public async ValueTask OpenOpenCardInDesktop(CancellationToken ct)
+    {
+        if (await OpenCardId is { Length: > 0 } id)
+        {
+            await OpenInDesktop(id, ct);
+        }
+    }
+
+    /// <summary>Picks the open card's session up again in a terminal.</summary>
+    public async ValueTask ResumeInTerminal(CancellationToken ct)
+    {
+        if (await OpenCardId is not { Length: > 0 } id || (await Marked)?.FirstOrDefault(c => c.Id == id) is not { } card)
+        {
+            return;
+        }
+
+        var result = await Opener.ResumeInTerminalAsync(card, ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await TerminalOfferId.UpdateAsync(_ => "", ct);
+        }
+    }
+
     /// <summary>The objects on screen, kept from one update to the next.</summary>
     private readonly BoardView _board = new();
 

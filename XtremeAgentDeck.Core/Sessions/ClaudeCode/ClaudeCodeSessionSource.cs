@@ -215,6 +215,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             ProcessId = live?.Pid ?? 0,
             LastPromptAt = transcript.LastPromptAt,
             ToolVersion = transcript.Version ?? "",
+            Origin = transcript.Entrypoint ?? "",
             Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
         };
     }

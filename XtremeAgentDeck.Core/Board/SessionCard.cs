@@ -49,6 +49,9 @@ public sealed record SessionCard(
     /// <summary>True when the card links to its source but that isn't a ticket it can show (an email, a page).</summary>
     public bool ShowsSourceOnly => HasSource && !HasTickets;
 
+    /// <summary>Where the session was started, as the agent tool records it, such as "claude-desktop" or "cli".</summary>
+    public string Origin { get; init; } = "";
+
     /// <summary>The version of the agent tool that wrote the session, when it says ("2.1.358").</summary>
     public string ToolVersion { get; init; } = "";
 

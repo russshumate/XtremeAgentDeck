@@ -122,6 +122,10 @@ public partial class App : Application
 
                         return HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource);
                     });
+                    // Opening a session in Claude Desktop happens on the desktop that runs it.
+                    services.AddSingleton<ISessionOpener>(_ => IsCompanionMode() ? new NoSessionOpener()
+                        : IsSampleMode() ? new SampleSessionOpener()
+                        : new ClaudeDesktopOpener(new SystemProcessRunner(), new ClaudeCodeLauncher()));
                     services.AddSingleton<RemoteAccess>();
                     services.AddSingleton<DeckNotifications>();
                     services.AddSingleton<CompanionConnection>();
