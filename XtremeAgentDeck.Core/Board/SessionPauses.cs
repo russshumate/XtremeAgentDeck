@@ -68,10 +68,7 @@ public sealed class JsonFilePauseStore(string path) : IPauseStore
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>The store in the app's data folder for this user; the sample sessions get a file of their own.</summary>
-    public static JsonFilePauseStore ForCurrentUser(string fileName = "paused.json") => new(System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create),
-        "XtremeAgentDeck",
-        fileName));
+    public static JsonFilePauseStore ForCurrentUser(string fileName = "paused.json") => new(XtremeAgentDeck.Core.Settings.AppData.PathOf(fileName));
 
     public string Path { get; } = path;
 

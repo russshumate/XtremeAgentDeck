@@ -56,10 +56,7 @@ public sealed class JsonFileSettingsStore(string path) : ISettingsStore
     public string Path { get; } = path;
 
     /// <summary>settings.json in the app's data folder.</summary>
-    public static string DefaultPath => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "XtremeAgentDeck",
-        "settings.json");
+    public static string DefaultPath => XtremeAgentDeck.Core.Settings.AppData.PathOf("settings.json");
 
     public async ValueTask<T> LoadAsync<T>(string section, T fallback, CancellationToken ct)
     {

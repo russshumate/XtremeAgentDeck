@@ -43,3 +43,20 @@ From this day on, shots use the real project where they can: the app's own sessi
 - `check-ready-to-archive-buttons.jpg` (sample): taken while checking the Ready to archive column, with Archive on each card.
 - `check-paused-with-note.jpg` (sample): taken while checking Paused, with a card paused with a note.
 - `check-ticket-already-worked-on.jpg` (sample): taken while checking safer starts; Start work on a ticket that already has a session offers Go to it.
+
+### Phase 2: Remote
+
+Companions, pairing, answering sessions from another device, the approvals inbox, the kill switch and notifications. All of these shots use sample data: the sample sessions (`--sample-sessions`) on a throwaway sample host named "Demo desktop", with companions named "Phone" and "Laptop on the ship". The two pairing shots show the loopback address `127.0.0.1`, along with a pairing code and key fingerprint from that throwaway host. None of them can be used to reach a real machine.
+
+- `pairing-code.png` (sample): Devices on the host, with a pairing link, QR code and one-time code.
+- `companion-connect.png` (sample): Connect on a companion, showing the host's key fingerprint to compare.
+- `paired-devices-and-activity.png` (sample): the paired devices with Remove, and the activity log of what each device did.
+- `secret-masked.png` (sample): a companion's board with a token in a card hidden as `[hidden: token]`.
+- `card-details-reply.png` (sample): a card's details with Reply, Steer and Stop.
+- `new-session.png` (sample): the New session form, started from a companion.
+- `approvals-inbox-phone.png` (sample): the approvals inbox on a narrow screen, urgent steps first, with Approve and Deny.
+- `remote-board-light.png` (sample): the board with Stop all, Inbox and Away in the header, light theme.
+- `remote-board-dark.png` (sample): the same, dark theme.
+- `notification-phone.png` (sample): a notification on a narrow screen, with quick replies.
+- `settings-notifications.png` (sample): the Notifications and Answering from companions settings, with the hooks file shown as `~`.
+- `remote-board-phone.png` (sample): a companion's board on a narrow screen.

@@ -17,7 +17,7 @@ public class SampleDataTests
         sessions.Select(s => s.Project).Distinct().Should().OnlyContain(p => p.StartsWith("agent-deck"));
         sessions.Select(s => s.Status).Distinct().Should().HaveCount(4);
         sessions.Where(s => s.Status == SessionStatus.NeedsYou).Select(s => s.Wait)
-            .Should().BeEquivalentTo([WaitKind.Permission, WaitKind.Question, WaitKind.TurnEnded]);
+            .Should().BeEquivalentTo([WaitKind.Permission, WaitKind.Permission, WaitKind.Question, WaitKind.TurnEnded]);
     }
 
     [Test]

@@ -25,8 +25,153 @@ public partial record SettingsModel(
     ScopeSelection Scopes,
     FeedHub Hub,
     IThemeService Theme,
-    INavigator Navigator)
+    INavigator Navigator,
+    HostRuntime Runtime,
+    RemoteAccess Remote,
+    DeckNotifications Notices)
 {
+    // ── Notifications ───────────────────────────────────────────────────────────
+
+    public IState<bool> NotifyNeedsYou => State<bool>.Value(this, () => Notices.Settings.NeedsYou);
+
+    public IState<bool> NotifyApprovals => State<bool>.Value(this, () => Notices.Settings.Approvals);
+
+    public IState<bool> NotifyFinished => State<bool>.Value(this, () => Notices.Settings.Finished);
+
+    public IState<bool> NotifyFailed => State<bool>.Value(this, () => Notices.Settings.Failed);
+
+    public IState<bool> QuietHours => State<bool>.Value(this, () => Notices.Settings.QuietHours);
+
+    /// <summary>When quiet hours start, as "22:00".</summary>
+    public IState<string> QuietFrom => State<string>.Value(this, () => TimeText(Notices.Settings.QuietFrom));
+
+    /// <summary>When quiet hours end, as "07:00".</summary>
+    public IState<string> QuietTo => State<string>.Value(this, () => TimeText(Notices.Settings.QuietTo));
+
+    public IState<string> NotificationsMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Saves which notifications to show, and quiet hours.</summary>
+    public async ValueTask SaveNotifications(CancellationToken ct)
+    {
+        if (!TryMinutes(await QuietFrom, out var from) || !TryMinutes(await QuietTo, out var to))
+        {
+            await NotificationsMessage.UpdateAsync(_ => "Write quiet hours as times, such as 22:00 and 07:00.", ct);
+            return;
+        }
+
+        await Notices.SaveAsync(new NotificationSettings(
+            await NotifyNeedsYou, await NotifyApprovals, await NotifyFinished, await NotifyFailed, await QuietHours, from, to), ct);
+        await NotificationsMessage.UpdateAsync(_ => "Saved.", ct);
+    }
+
+    private static string TimeText(int minutes) => $"{minutes / 60:00}:{minutes % 60:00}";
+
+    private static bool TryMinutes(string? text, out int minutes)
+    {
+        minutes = 0;
+        if (TimeSpan.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var time) && time >= TimeSpan.Zero && time < TimeSpan.FromDays(1))
+        {
+            minutes = (int)time.TotalMinutes;
+            return true;
+        }
+
+        return false;
+    }
+
+    // ── Answering from companions: Claude Code's hooks ───────────────────────────
+
+    /// <summary>The Claude Code settings file the hooks go in.</summary>
+    public string ClaudeSettingsFile => HookInstaller.UserSettingsPath();
+
+    /// <summary>The same file as shown on screen: the home folder as "~", so a screenshot shows no user name.</summary>
+    public string ClaudeSettingsText =>
+        ClaudeSettingsFile.Replace(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "~", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether the deck's hooks are in Claude Code's settings.</summary>
+    public IState<string> HooksText => State.Async(this, ct => ValueTask.FromResult(HooksStatus()));
+
+    /// <summary>Puts the deck's hooks into Claude Code's settings, so replies, steering and approvals reach its sessions.</summary>
+    public async ValueTask InstallHooks(CancellationToken ct)
+    {
+        try
+        {
+            HookInstaller.Install(ClaudeSettingsFile, HookInstaller.CommandFor(Environment.ProcessPath ?? "XtremeAgentDeck"));
+            await HooksText.UpdateAsync(_ => HooksStatus() + " New sessions use them; restart open ones to pick them up.", ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            await HooksText.UpdateAsync(_ => $"Couldn't change {ClaudeSettingsFile}: {e.Message}", ct);
+        }
+    }
+
+    /// <summary>Takes the deck's hooks out of Claude Code's settings, leaving everything else.</summary>
+    public async ValueTask RemoveHooks(CancellationToken ct)
+    {
+        try
+        {
+            HookInstaller.Uninstall(ClaudeSettingsFile);
+            await HooksText.UpdateAsync(_ => HooksStatus(), ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            await HooksText.UpdateAsync(_ => $"Couldn't change {ClaudeSettingsFile}: {e.Message}", ct);
+        }
+    }
+
+    private string HooksStatus()
+    {
+        try
+        {
+            return HookInstaller.IsInstalled(ClaudeSettingsFile)
+                ? "Installed: companions can answer, steer and approve Claude Code sessions."
+                : "Not installed: companions can see sessions, but answers and approvals stay at the desktop.";
+        }
+        catch (InvalidOperationException e)
+        {
+            return e.Message;
+        }
+    }
+
+    // ── Privacy ─────────────────────────────────────────────────────────────────
+
+    /// <summary>Words to hide from companions, one per line: customer names, internal host names.</summary>
+    public IState<string> HiddenWords => State.Async(this, async ct => string.Join("\n", (await Remote.LoadMaskingAsync(ct)).WordList));
+
+    /// <summary>Patterns to hide from companions, one regular expression per line.</summary>
+    public IState<string> HiddenPatterns => State.Async(this, async ct => string.Join("\n", (await Remote.LoadMaskingAsync(ct)).PatternList));
+
+    /// <summary>How saving the privacy lists went.</summary>
+    public IState<string> PrivacyMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Saves the words and patterns to hide.</summary>
+    public async ValueTask SavePrivacy(CancellationToken ct)
+    {
+        static ImmutableList<string> Lines(string? text) =>
+            [.. (text ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+
+        var words = Lines(await HiddenWords);
+        var patterns = Lines(await HiddenPatterns);
+        var bad = patterns.Where(p => !SecretMasker.IsValidPattern(p)).ToList();
+        await Remote.SaveMaskingAsync(new MaskingSettings(words, [.. patterns.Except(bad)]), ct);
+        await PrivacyMessage.UpdateAsync(_ => bad.Count == 0
+            ? $"Saved. {words.Count} words and {patterns.Count} patterns are hidden from companions, on top of keys, tokens and passwords."
+            : $"Saved, without {string.Join(", ", bad)}: not a valid pattern.", ct);
+    }
+
+    // ── Devices ─────────────────────────────────────────────────────────────────
+
+    /// <summary>True on the host: it pairs devices and keeps the connections' tokens.</summary>
+    public bool IsHost => Runtime.IsHost;
+
+    /// <summary>True on a companion: it is paired with a host and keeps no tokens of its own.</summary>
+    public bool IsCompanion => Runtime.IsCompanion;
+
+    /// <summary>Opens the host's Devices screen: pairing, and the paired devices.</summary>
+    public async ValueTask OpenDevices(CancellationToken ct) => await Navigator.NavigateRouteAsync(this, "Devices", cancellation: ct);
+
+    /// <summary>Opens a companion's Connect screen: its host, and pairing again.</summary>
+    public async ValueTask OpenConnect(CancellationToken ct) => await Navigator.NavigateRouteAsync(this, "Connect", cancellation: ct);
+
     // ── Connections ─────────────────────────────────────────────────────────────
 
     /// <summary>The Jira row as it stands; renewed after connecting, testing or disconnecting.</summary>
