@@ -23,6 +23,9 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     /// <summary>The item's state in its source, such as "In Progress".</summary>
     public string Status { get; init; } = "";
 
+    /// <summary>True when the item is finished in its source (a closed ticket); work tied to an open one isn't ready to archive.</summary>
+    public bool IsDone { get; init; }
+
     /// <summary>How long ago it changed, as short text ("4m", "2h").</summary>
     public string AgeText { get; init; } = "";
 
@@ -87,6 +90,19 @@ public interface IFeedSource
     ValueTask<FeedFetch> FetchAsync(FeedQuery query, CancellationToken ct);
 }
 
+/// <summary>
+/// A source whose items can be marked as being worked on, such as a ticket moved to In Progress. Optional:
+/// a source that can't, simply doesn't implement it.
+/// </summary>
+public interface IWorkTracker
+{
+    /// <summary>Marks the item as being worked on. Should not throw: the result says how it went.</summary>
+    ValueTask<WorkStarted> StartedAsync(FeedItem item, CancellationToken ct);
+}
+
+/// <summary>How marking an item as being worked on went, in words fit to show.</summary>
+public sealed record WorkStarted(bool Succeeded, string Message);
+
 /// <summary>How one source is doing.</summary>
 public sealed record FeedSourceState(string Id, string Name, bool IsConnected, DateTimeOffset? LastFetched, string? Problem)
 {
@@ -148,6 +164,39 @@ public sealed class FeedHub
 
     /// <summary>The sources, in the order they were given.</summary>
     public ImmutableList<IFeedSource> Sources => _sources;
+
+    /// <summary>The source an item came from: the part of its id before the first colon names it.</summary>
+    public IFeedSource? SourceOf(FeedItem item)
+    {
+        var cut = item.Id.IndexOf(':');
+        var id = cut > 0 ? item.Id[..cut] : item.Id;
+        return _sources.FirstOrDefault(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Tells the item's source that work on it started, when the source can track that; null when it can't.
+    /// The source is asked again soon, so the feed shows the new state.
+    /// </summary>
+    public async ValueTask<WorkStarted?> MarkStartedAsync(FeedItem item, CancellationToken ct)
+    {
+        if (SourceOf(item) is not IWorkTracker tracker)
+        {
+            return null;
+        }
+
+        WorkStarted result;
+        try
+        {
+            result = await tracker.StartedAsync(item, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            result = new WorkStarted(false, e.Message);
+        }
+
+        RefreshSoon();
+        return result;
+    }
 
     /// <summary>How often <see cref="WatchAsync"/> checks whether a source is due.</summary>
     public TimeSpan Tick { get; init; } = TimeSpan.FromSeconds(5);
@@ -241,7 +290,9 @@ public sealed class FeedHub
     /// <summary>Yields the feed now, then each time it changes, until cancelled.</summary>
     public async IAsyncEnumerable<FeedSnapshot> WatchAsync([EnumeratorCancellation] CancellationToken ct)
     {
-        FeedSnapshot? last = null;
+        // What is known now comes first, so nothing waits for a slow source's first answer.
+        FeedSnapshot? last = Snapshot();
+        yield return last;
         while (!ct.IsCancellationRequested)
         {
             Task wake;

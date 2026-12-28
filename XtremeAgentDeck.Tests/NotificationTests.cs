@@ -77,9 +77,9 @@ public class NotificationTests
         planner.OnBoard([Card("a"), Card("b")]);
         planner.Settings = new NotificationSettings(Finished: false, QuietHours: true, QuietFrom: 22 * 60, QuietTo: 7 * 60);
 
-        planner.OnBoard([Card("a", SessionStatus.Done), Card("b")]).Should().BeEmpty("finished work is turned off");
+        planner.OnBoard([Card("a", SessionStatus.ReadyToArchive), Card("b")]).Should().BeEmpty("finished work is turned off");
         time.Advance(TimeSpan.FromHours(14)); // 23:00
-        planner.OnBoard([Card("a", SessionStatus.Done), Card("b", SessionStatus.NeedsYou) with { Wait = WaitKind.Question }]).Should().BeEmpty("it is quiet hours");
+        planner.OnBoard([Card("a", SessionStatus.ReadyToArchive), Card("b", SessionStatus.NeedsYou) with { Wait = WaitKind.Question }]).Should().BeEmpty("it is quiet hours");
     }
 
     [TestCase(22 * 60, 7 * 60, 23, true)]

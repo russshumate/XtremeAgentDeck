@@ -7,15 +7,16 @@ public static class BoardBuilder
 {
     /// <summary>The columns in board order. <see cref="SessionStatus.NeedsYou"/> always comes first.</summary>
     public static IReadOnlyList<SessionStatus> ColumnOrder { get; } =
-        [SessionStatus.NeedsYou, SessionStatus.Working, SessionStatus.ReadyToReview, SessionStatus.Done];
+        [SessionStatus.NeedsYou, SessionStatus.Working, SessionStatus.Paused, SessionStatus.ReadyToReview, SessionStatus.ReadyToArchive];
 
     /// <summary>The display title of a column.</summary>
     public static string TitleOf(SessionStatus status) => status switch
     {
         SessionStatus.NeedsYou => "Needs you",
         SessionStatus.Working => "Working",
+        SessionStatus.Paused => "Paused",
         SessionStatus.ReadyToReview => "Ready to review",
-        SessionStatus.Done => "Done",
+        SessionStatus.ReadyToArchive => "Ready to archive",
         _ => status.ToString(),
     };
 
@@ -27,7 +28,11 @@ public static class BoardBuilder
     public static ImmutableList<BoardColumn> Build(IEnumerable<SessionCard> sessions, DateTimeOffset now)
     {
         var byStatus = sessions
-            .Select(s => s with { AgeText = FormatAge(now - s.LastActivity) })
+            .Select(s => s with
+            {
+                AgeText = FormatAge(now - s.LastActivity),
+                PausedForText = s.PausedAt is { } paused ? PausedFor(now - paused) : "",
+            })
             .ToLookup(s => s.Status);
 
         return ColumnOrder
@@ -76,11 +81,15 @@ public static class BoardBuilder
             return true;
         }
 
-        string[] fields = [card.Title, card.Project, card.Branch, card.Folder, card.Detail, card.Agent, TitleOf(card.Status), card.WaitText];
+        string[] fields = [card.Title, card.Project, card.Branch, card.Folder, card.Detail, card.Agent, TitleOf(card.Status), card.WaitText, card.PauseNote];
         return search
             .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .All(word => fields.Any(f => f.Contains(word, StringComparison.OrdinalIgnoreCase)));
     }
+
+    /// <summary>How long a card has been paused, as text: "Paused just now", "Paused for 2h".</summary>
+    public static string PausedFor(TimeSpan age) =>
+        FormatAge(age) is "now" ? "Paused just now" : $"Paused for {FormatAge(age)}";
 
     /// <summary>Formats an age as short text: "now", "12m", "3h" or "2d".</summary>
     public static string FormatAge(TimeSpan age) => age switch

@@ -121,9 +121,9 @@ public sealed class NotificationPlanner(SecretMasker masker, TimeProvider time)
                 var what = card.Wait == WaitKind.Question ? "asks you" : "waits for you";
                 events.Add(new($"needs:{card.Id}", NotificationKind.NeedsYou, $"{masker.Mask(card.Title)} {what}", masker.Mask(card.Detail), now, card.Id));
             }
-            else if (card.Status is SessionStatus.ReadyToReview or SessionStatus.Done && old is { Status: SessionStatus.Working or SessionStatus.NeedsYou })
+            else if (card.Status is SessionStatus.ReadyToReview or SessionStatus.ReadyToArchive && old is { Status: SessionStatus.Working or SessionStatus.NeedsYou })
             {
-                var what = card.Status == SessionStatus.Done ? "is done" : "is ready for a review";
+                var what = card.Status == SessionStatus.ReadyToArchive ? "is ready to archive" : "is ready for a review";
                 events.Add(new($"done:{card.Id}", NotificationKind.Finished, $"{masker.Mask(card.Title)} {what}", masker.Mask(card.Detail), now, card.Id));
             }
         }

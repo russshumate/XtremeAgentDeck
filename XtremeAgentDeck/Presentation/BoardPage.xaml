@@ -10,8 +10,10 @@
   <Page.Resources>
     <converters:BoolToVisibilityConverter x:Key="BoolToVisibility" />
 
-    <!-- One session card. Click it (or press Enter on it) to open its details. -->
+    <!-- One session card. Click it (or press Enter on it) to open its details. A card whose work is done
+         offers Archive on its face, as a button laid over the card rather than inside it. -->
     <DataTemplate x:Key="CardTemplate">
+      <Grid>
       <Button HorizontalAlignment="Stretch"
               HorizontalContentAlignment="Stretch"
               VerticalContentAlignment="Stretch"
@@ -65,6 +67,22 @@
             <TextBlock Text="{Binding WaitText}" Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
           </StackPanel>
+          <!-- A card you paused: how long, and what it waits for. -->
+          <StackPanel Visibility="{Binding IsPaused, Converter={StaticResource BoolToVisibility}}" Spacing="2">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <FontIcon Glyph="&#xE769;" FontSize="11" Foreground="{ThemeResource StatusPausedBrush}" />
+              <TextBlock Text="{Binding PausedForText}" Style="{StaticResource CaptionTextBlockStyle}"
+                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontWeight="SemiBold" />
+            </StackPanel>
+            <TextBlock Text="{Binding PauseNote}"
+                       Visibility="{Binding HasPauseNote, Converter={StaticResource BoolToVisibility}}"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       FontStyle="Italic"
+                       TextWrapping="WrapWholeWords"
+                       MaxLines="2"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
           <TextBlock Text="{Binding Title}"
                      Style="{StaticResource BodyStrongTextBlockStyle}"
                      TextWrapping="WrapWholeWords"
@@ -93,9 +111,27 @@
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
           </Grid>
+          <!-- Room for the Archive button below. -->
+          <Border Height="30" Visibility="{Binding OffersArchive, Converter={StaticResource BoolToVisibility}}" />
         </StackPanel>
       </Grid>
       </Button>
+      <Button HorizontalAlignment="Right"
+              VerticalAlignment="Bottom"
+              Margin="0,0,10,10"
+              Padding="10,3"
+              Visibility="{Binding OffersArchive, Converter={StaticResource BoolToVisibility}}"
+              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.ArchiveCard}"
+              CommandParameter="{Binding Id}"
+              ToolTipService.ToolTip="Take this session off the board. It comes back if it does anything new."
+              AutomationProperties.Name="Archive this session"
+              AutomationProperties.AutomationId="CardArchiveButton">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <FontIcon Glyph="&#xE7B8;" FontSize="12" />
+          <TextBlock Text="Archive" Style="{StaticResource CaptionTextBlockStyle}" />
+        </StackPanel>
+      </Button>
+      </Grid>
     </DataTemplate>
 
     <!-- A column's header: status dot, title and card count. -->
@@ -677,7 +713,50 @@
           </StackPanel>
         </Button>
       </Grid>
-      <controls:SessionDetailsView Grid.Row="1" DataContext="{Binding Details}" />
+      <Grid Grid.Row="1" RowDefinitions="Auto,*">
+        <!-- Put the session on hold, or take it off hold. -->
+        <StackPanel Spacing="8" Padding="20,0,20,8">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                Visibility="{Binding Details.CanPause, Converter={StaticResource BoolToVisibility}}">
+            <TextBox PlaceholderText="Waiting for… (optional)"
+                     Text="{Binding PauseNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     AutomationProperties.Name="What the session waits for"
+                     AutomationProperties.AutomationId="PauseNoteBox" />
+            <Button Grid.Column="1"
+                    Command="{Binding PauseCard}"
+                    CommandParameter="{Binding Details.Card.Id}"
+                    ToolTipService.ToolTip="Put this session on hold. It stays in Paused until you resume it or send it new work."
+                    AutomationProperties.Name="Pause this session"
+                    AutomationProperties.AutomationId="PauseButton">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE769;" FontSize="14" />
+                <TextBlock Text="Pause" />
+              </StackPanel>
+            </Button>
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
+                Visibility="{Binding Details.CanResume, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text="{Binding Details.PauseText}"
+                       Style="{StaticResource BodyTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="WrapWholeWords"
+                       VerticalAlignment="Center"
+                       AutomationProperties.AutomationId="PauseText" />
+            <Button Grid.Column="1"
+                    Command="{Binding ResumeCard}"
+                    CommandParameter="{Binding Details.Card.Id}"
+                    ToolTipService.ToolTip="Take this session off hold"
+                    AutomationProperties.Name="Resume this session"
+                    AutomationProperties.AutomationId="ResumeButton">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE768;" FontSize="14" />
+                <TextBlock Text="Resume" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+        <controls:SessionDetailsView Grid.Row="1" DataContext="{Binding Details}" />
+      </Grid>
 
       <!-- Answer the session from here: the reply reaches the agent on the desktop. -->
       <StackPanel Grid.Row="2" Spacing="8" Padding="16,8,20,16"
@@ -828,6 +907,49 @@
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                      TextWrapping="WrapWholeWords" />
 
+          <!-- The ticket already has a session: go to it rather than start another. -->
+          <Border Visibility="{Binding HasTicketSessions, Converter={StaticResource BoolToVisibility}}"
+                  Padding="12"
+                  CornerRadius="6"
+                  BorderThickness="1"
+                  BorderBrush="{ThemeResource StatusNeedsYouBrush}"
+                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  AutomationProperties.AutomationId="TicketSessionsNotice">
+            <StackPanel Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE7BA;" FontSize="14" Foreground="{ThemeResource StatusNeedsYouBrush}" />
+                <TextBlock Text="This ticket is already being worked on" Style="{StaticResource BodyStrongTextBlockStyle}" />
+              </StackPanel>
+              <ItemsControl ItemsSource="{Binding TicketSessions}" IsTabStop="False" AutomationProperties.AutomationId="TicketSessions">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Spacing="6" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource BodyTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis">
+                          <Run Text="{Binding StatusTitle}" /><Run Text="  ·  " /><Run Text="{Binding Branch}" />
+                        </TextBlock>
+                      </StackPanel>
+                      <Button Grid.Column="1"
+                              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenCard}"
+                              CommandParameter="{Binding Id}"
+                              ToolTipService.ToolTip="Open this session instead of starting another"
+                              AutomationProperties.Name="Go to this session"
+                              AutomationProperties.AutomationId="GoToTicketSessionButton">
+                        <TextBlock Text="Go to it" />
+                      </Button>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
           <StackPanel Spacing="8">
             <TextBox Header="Repository"
                      PlaceholderText="A folder in a git repository"
@@ -877,6 +999,7 @@
           <Button Style="{StaticResource AccentButtonStyle}"
                   HorizontalAlignment="Stretch"
                   Command="{Binding StartSession}"
+                  Visibility="{Binding NoExistingBranch, Converter={StaticResource BoolToVisibility}}"
                   AutomationProperties.Name="Start the session"
                   AutomationProperties.AutomationId="StartSessionButton">
             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -884,6 +1007,32 @@
               <TextBlock Text="Start the session" />
             </StackPanel>
           </Button>
+
+          <!-- A branch for this work exists already: start on it, or make a second one only when asked. -->
+          <StackPanel Spacing="8"
+                      Visibility="{Binding HasExistingBranch, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="ExistingBranchChoice">
+            <TextBlock Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap">
+              <Run Text="A branch for this already exists: " /><Run Text="{Binding ExistingBranchText}" FontWeight="SemiBold" />
+            </TextBlock>
+            <Button Style="{StaticResource AccentButtonStyle}"
+                    HorizontalAlignment="Stretch"
+                    Command="{Binding StartOnExistingBranch}"
+                    AutomationProperties.Name="Start on the existing branch"
+                    AutomationProperties.AutomationId="StartOnExistingBranchButton">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE768;" FontSize="14" />
+                <TextBlock Text="Start on that branch" />
+              </StackPanel>
+            </Button>
+            <Button HorizontalAlignment="Stretch"
+                    Command="{Binding StartOnNewBranch}"
+                    ToolTipService.ToolTip="Make a second branch, with a free name, for this work"
+                    AutomationProperties.Name="Start on a new branch"
+                    AutomationProperties.AutomationId="StartOnNewBranchButton">
+              <TextBlock Text="Start on a new branch instead" />
+            </Button>
+          </StackPanel>
 
           <TextBlock Text="{Binding NewSessionMessage}"
                      Style="{StaticResource BodyTextBlockStyle}"

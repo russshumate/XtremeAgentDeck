@@ -59,10 +59,10 @@ public class HostEngineTests
         replica.Apply(engine.Snapshot()).Should().BeTrue();
 
         replica.Apply(engine.Publish([Card("b"), Card("c")])!).Should().BeTrue();
-        replica.Apply(engine.Publish([Card("b", SessionStatus.Done), Card("c")])!).Should().BeTrue();
+        replica.Apply(engine.Publish([Card("b", SessionStatus.ReadyToArchive), Card("c")])!).Should().BeTrue();
 
         replica.Version.Should().Be(3);
-        replica.Cards.Select(c => (c.Id, c.Status)).Should().Equal(("b", SessionStatus.Done), ("c", SessionStatus.Working));
+        replica.Cards.Select(c => (c.Id, c.Status)).Should().Equal(("b", SessionStatus.ReadyToArchive), ("c", SessionStatus.Working));
     }
 
     [Test]

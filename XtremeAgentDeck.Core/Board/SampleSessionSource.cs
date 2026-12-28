@@ -91,11 +91,11 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource
                 SessionStatus.ReadyToReview, "Pull request #31 opened, checks running", Ago(130)),
 
             new("s9", "Keep unchanged cards on screen when the board updates", Deck, "agent/deck-33-card-reuse", "Claude Code",
-                SessionStatus.Done, "Branch merged into main", Ago(60 * 5)),
+                SessionStatus.ReadyToArchive, "Branch merged into main", Ago(60 * 5)),
             new("s10", "Publish the roadmap page", Site, "docs/roadmap", "Claude Code",
-                SessionStatus.Done, "Merged, page published", Ago(60 * 26)),
+                SessionStatus.ReadyToArchive, "Merged, page published", Ago(60 * 26)),
             new("s11", "Focus the board on one scope", Deck, "agent/deck-35-scopes", "Claude Code",
-                SessionStatus.Done, "Branch merged into main", Ago(60 * 3)),
+                SessionStatus.ReadyToArchive, "Branch merged into main", Ago(60 * 3)),
         ];
 
         // Made-up folders, one per project, so the details panel has one to show.

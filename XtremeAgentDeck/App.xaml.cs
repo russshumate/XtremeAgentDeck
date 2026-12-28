@@ -119,6 +119,10 @@ public partial class App : Application
                     services.AddSingleton<CompanionConnection>();
                     services.AddSingleton<ISessionSource>(sp => sp.GetRequiredService<HostRuntime>().Board);
                     services.AddSingleton<ISessionStarter>(sp => sp.GetRequiredService<HostRuntime>().Starter);
+                    // Pauses are kept by whoever shows the board: on a companion they are that device's own.
+                    services.AddSingleton<IPauseStore>(_ => IsSampleMode()
+                        ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
+                        : JsonFilePauseStore.ForCurrentUser());
                     services.AddSingleton<IScopeStore>(_ => IsSampleMode()
                         ? new NoScopeStore()
                         : new JsonFileScopeStore(ScopesFilePath()));

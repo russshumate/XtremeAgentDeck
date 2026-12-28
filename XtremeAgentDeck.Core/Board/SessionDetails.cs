@@ -79,7 +79,23 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
 
     public string Branch => Card.Branch.Length > 0 ? Card.Branch : "No branch";
 
-    public string Folder => Card.Folder.Length > 0 ? Card.Folder : "Unknown folder";
+    public string Folder => Card.Folder.Length > 0 ? ShortFolder(Card.Folder) : "Unknown folder";
+
+    /// <summary>A folder as shown: the home folder becomes "~", so a shared screen doesn't show your user name.</summary>
+    public static string ShortFolder(string folder, string? home = null)
+    {
+        home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrEmpty(home))
+        {
+            return folder;
+        }
+
+        home = home.TrimEnd('\\', '/');
+        return folder.StartsWith(home, StringComparison.OrdinalIgnoreCase)
+            && (folder.Length == home.Length || folder[home.Length] is '\\' or '/')
+            ? "~" + folder[home.Length..]
+            : folder;
+    }
 
     public string Agent => Card.Agent;
 
@@ -101,6 +117,17 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
     public string LastActivityText => Card.LastActivity.ToLocalTime().ToString("MMM d, HH:mm");
 
     public bool HasTimeline => !Timeline.IsEmpty;
+
+    /// <summary>True when the session can be put on hold: it is on the board and not paused already.</summary>
+    public bool CanPause => !Card.IsArchived && !Card.IsPaused;
+
+    /// <summary>True when the session is on hold and can be resumed.</summary>
+    public bool CanResume => Card.IsPaused;
+
+    /// <summary>What a paused session waits for, and since when.</summary>
+    public string PauseText => !Card.IsPaused
+        ? ""
+        : Card.PauseNote.Length > 0 ? $"Paused since {Card.PausedAt!.Value.ToLocalTime():MMM d, HH:mm}. Waiting for: {Card.PauseNote}" : $"Paused since {Card.PausedAt!.Value.ToLocalTime():MMM d, HH:mm}.";
 
     /// <summary>True when the session can be taken off the board: anything but a session at work.</summary>
     public bool CanArchive => !Card.IsArchived && Card.Status != SessionStatus.Working;

@@ -53,7 +53,7 @@ One C# and XAML codebase covers all of them. That is what Uno Platform is for, a
 
 ## How it works
 
-The screenshots use made-up sample sessions (`--sample-sessions`).
+The board at the top, the search and the feed shots show the app at work on its own development: its real sessions and tickets, scoped to this project. The rest use made-up sample sessions (`--sample-sessions`), so no message, folder or account of a real session shows.
 
 1. Every session is a card on the board, and the ones in **Needs you** say what they need: a permission to grant, a question to answer, or just your turn to reply.
 
@@ -67,9 +67,13 @@ The screenshots use made-up sample sessions (`--sample-sessions`).
 
    <img src="docs/images/how-3-details-phone.png" alt="The card details as a page on a narrow screen" width="320">
 
-4. When a finished session no longer needs a place on the board, archive it from its details. Sessions whose branch is merged have already moved to **Done** on their own.
+4. When a finished session no longer needs a place on the board, archive it from its details. Sessions whose branch is merged move to **Ready to archive** on their own, with an Archive button on the card. A session that left uncommitted changes, commits not merged or pushed, or an open ticket stays in **Ready to review**.
 
    ![The Archive button in the details of a finished session](docs/images/how-4-archive-button.png)
+
+   Work that waits on something outside the agent (an answer to an email, a design review) can be **paused** from its details, with a note on what it waits for. It stays in **Paused**, showing how long, until you resume it or send it new work, and the board remembers it after a restart.
+
+   ![A paused card with its note, and Resume in its details](docs/images/paused-card.png)
 
 5. Archived cards leave the board, and the archive button shows them again, dimmed, so you can put one back.
 
@@ -78,6 +82,22 @@ The screenshots use made-up sample sessions (`--sample-sessions`).
 6. To start new work, open **New session**, pick a repository and describe the task: the agent starts in a new branch and worktree of its own.
 
    ![The New session form filled in with a repository and a task](docs/images/how-6-new-session.png)
+
+7. The feed sits beside the board: the tickets assigned to you and the ones you watch that changed, in the board's scope, each with **Start work** and a link back. The **Feed** button hides it.
+
+   ![The feed of tickets beside the board](docs/images/feed-beside-board.png)
+
+8. **Start work** on a ticket opens New session already filled in: the ticket as the task, with a link back, and a branch named after its key. If the ticket already has a session, the form offers to go to it instead.
+
+   ![New session filled in from a ticket](docs/images/feed-start-work.png)
+
+9. On a phone-sized window the board and the feed are two tabs.
+
+   <img src="docs/images/feed-phone-tab.png" alt="The Feed tab on a narrow screen" width="320">
+
+10. **Settings** (the gear) holds the connections. Jira takes a site, an email and an API token; the token goes to the system's secure store, never to a file.
+
+    ![Settings with the empty Jira connection form](docs/images/settings-connections.png)
 
 Search narrows the board to the sessions that match, in every column at once.
 
@@ -151,6 +171,7 @@ The solution:
 | `XtremeAgentDeck` | The Uno Platform app (single project, Fluent theme, MVUX) for desktop, WebAssembly, Android and iOS |
 | `XtremeAgentDeck.Core` | Plain .NET: sessions, board columns and the rules that arrange them, with no UI |
 | `XtremeAgentDeck.Tests` | Unit tests for `XtremeAgentDeck.Core` |
+| `XtremeAgentDeck.Relay` | The optional [relay](docs/relay.md) that passes encrypted messages between a host and companions on other networks |
 
 On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead.
 
@@ -171,9 +192,11 @@ The feed sits beside the board on wide screens (the **Feed** button hides it) an
 
 **Start work** on an item opens New session already filled in: the item's text as the task, a branch named after its key (`agent/shop-41-show-delivery-dates`), and the scope's repository. The task ends with a `Source:` link, so the session's card links back to the ticket.
 
+Starting a ticket twice doesn't make a second copy of the work. When the ticket already has a session, the form shows it with **Go to it**. When a branch for the ticket already exists (yours, or one a teammate pushed to origin), the form offers **Start on that branch**, in its worktree if it has one; a second branch is made only when you ask for one. Once the agent starts, the ticket moves to In Progress in Jira, and the form says if that didn't work.
+
 ### Settings and connections
 
-**Settings** (the gear in the header) holds every setting, in sections. **Connections** lists the services the app reads from, starting with Jira: enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.
+**Settings** (the gear in the header) holds every setting, in sections. **Connections** lists the services the app reads from, starting with Jira (the one thing it writes there: a ticket you start work on moves to In Progress): enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.
 
 ### Companions: the board from another device
 
@@ -185,7 +208,7 @@ The app on your desktop is the **host**. To see its board on a laptop, a phone o
 
 From then on the companion connects on its own and shows the host's board. Everything between them is end-to-end encrypted, secrets in session text are hidden before they leave the desktop (`[hidden: API key]`), and every remote action is logged on the desktop. **Remove** a device in Settings > Devices to cut it off at once.
 
-From a companion (or the desktop) you can **reply** to a session, **steer** or **stop** one, start a new one, approve or deny steps in the **Inbox**, and stop every agent at once with **Stop all**. To reach Claude Code sessions, install the deck's hooks once (Settings > Answering from companions); turn on **Away** before you leave, and a session that stops waits for your answer from wherever you are. Notifications tell you when a session needs you, a step waits for your yes, or work finished, with quiet hours in Settings.
+From a companion (or the desktop) you can **reply** to a session, **steer** or **stop** one, start a new one, approve or deny steps in the **Inbox**, and stop every agent at once with **Stop all**. To reach Claude Code sessions, install the deck's hooks once (Settings > Answering from companions); turn on **Away** before you leave, and a session that stops waits for your answer from wherever you are. Notifications tell you when a session needs you, a step waits for your yes, or work finished, with quiet hours in Settings. Pausing a session is kept by the device you paused it on.
 
 To try it on one machine, run a second copy as a companion with its own data folder:
 
@@ -199,7 +222,7 @@ XtremeAgentDeck --companion --data-dir <another folder> --pair "<the invite link
 
 ### Feed sources
 
-Everything that feeds your work comes through a feed source (`IFeedSource` in `XtremeAgentDeck.Core/Feed`). A source has a name, says how often to ask it, and answers with the items in the board's scope. The feed hub polls each source on its own schedule and merges their items, newest first; a source that fails keeps its last items and says what went wrong. Sessions work the same way: `CompositeSessionSource` puts the sessions of several agent tools on one board.
+Everything that feeds your work comes through a feed source (`IFeedSource` in `XtremeAgentDeck.Core/Feed`). A source has a name, says how often to ask it, and answers with the items in the board's scope. A source that can track work (`IWorkTracker`) is told when work on one of its items starts. The feed hub polls each source on its own schedule and merges their items, newest first; a source that fails keeps its last items and says what went wrong. Sessions work the same way: `CompositeSessionSource` puts the sessions of several agent tools on one board.
 
 ## License
 

@@ -16,8 +16,8 @@ public class LanesAndSearchTests
         var lanes = BoardBuilder.BuildLanes(
         [
             Card("1", "shop", SessionStatus.Working, 5),
-            Card("2", "Shop", SessionStatus.Done, 50),
-            Card("3", "docs", SessionStatus.Done, 1),
+            Card("2", "Shop", SessionStatus.ReadyToArchive, 50),
+            Card("3", "docs", SessionStatus.ReadyToArchive, 1),
         ], Now);
 
         lanes.Select(l => l.Project).Should().BeEquivalentTo(["shop", "docs"]);
@@ -33,7 +33,7 @@ public class LanesAndSearchTests
             Card("1", "busy", SessionStatus.Working, 1),
             Card("2", "waits-a-bit", SessionStatus.NeedsYou, 10),
             Card("3", "waits-long", SessionStatus.NeedsYou, 90),
-            Card("4", "quiet", SessionStatus.Done, 300),
+            Card("4", "quiet", SessionStatus.ReadyToArchive, 300),
         ], Now);
 
         lanes.Select(l => l.Project).Should().Equal("waits-long", "waits-a-bit", "busy", "quiet");
@@ -46,13 +46,13 @@ public class LanesAndSearchTests
         [
             Card("1", "shop", SessionStatus.NeedsYou, 5),
             Card("2", "shop", SessionStatus.NeedsYou, 6),
-            Card("3", "shop", SessionStatus.Done, 7),
+            Card("3", "shop", SessionStatus.ReadyToArchive, 7),
         ], Now, ImmutableHashSet.Create(StringComparer.OrdinalIgnoreCase, "SHOP"));
 
         var lane = lanes.Single();
         lane.IsFolded.Should().BeTrue();
         lane.CountsText.Should().Be("3 sessions · 2 need you");
-        lane.NonEmptyColumns.Select(c => c.Status).Should().Equal(SessionStatus.NeedsYou, SessionStatus.Done);
+        lane.NonEmptyColumns.Select(c => c.Status).Should().Equal(SessionStatus.NeedsYou, SessionStatus.ReadyToArchive);
     }
 
     [TestCase("", true)]

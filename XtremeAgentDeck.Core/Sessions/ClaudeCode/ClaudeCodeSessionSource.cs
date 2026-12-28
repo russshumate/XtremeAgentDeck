@@ -167,7 +167,15 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
     private SessionCard ToCard(LiveSession? live, TranscriptSummary transcript, DateTimeOffset now)
     {
         var folder = transcript.Folder ?? live?.Folder ?? "";
-        var status = SessionRules.StatusOf(live, transcript, isMerged: _mergeCheck.IsMerged);
+        var status = SessionRules.StatusOf(
+            live, transcript, isMerged: _mergeCheck.IsMerged, hasChanges: _mergeCheck.HasUncommittedChanges, isAhead: _mergeCheck.HasUnpushedCommits);
+        var detail = SessionRules.DetailOf(status, live, transcript);
+        if (status == SessionStatus.ReadyToReview
+            && SessionRules.ReviewReasonOf(transcript, _mergeCheck.HasUncommittedChanges, _mergeCheck.HasUnpushedCommits) is { } reason)
+        {
+            detail = detail.Length > 0 ? $"{reason} · {detail}" : reason;
+        }
+
         return new SessionCard(
             transcript.SessionId,
             SessionRules.TitleOf(live, transcript, folder),
@@ -175,12 +183,13 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource
             SessionRules.BranchOf(transcript.Branch),
             SessionRules.AgentName,
             status,
-            SessionRules.DetailOf(status, live, transcript),
+            detail,
             transcript.LastActivity ?? now)
         {
             Folder = folder,
             FirstPrompt = transcript.FirstPrompt ?? "",
             ProcessId = live?.Pid ?? 0,
+            LastPromptAt = transcript.LastPromptAt,
             Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
         };
     }

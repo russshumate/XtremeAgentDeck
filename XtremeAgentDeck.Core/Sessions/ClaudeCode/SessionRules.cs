@@ -18,34 +18,75 @@ public static partial class SessionRules
 
     /// <summary>
     /// The column a session belongs in.
-    /// Running and busy: Working, unless it is asking you something. Running and not busy: it has
-    /// stopped and waits for you. Ended on a work branch: ready to review, unless the branch is already
-    /// merged. Ended anywhere else: done.
+    /// <list type="bullet">
+    /// <item>Running and busy: Working, unless it is asking you something. Running and not busy: it has stopped and waits for you.</item>
+    /// <item>Ended, with its folder gone (a worktree cleaned up after its work shipped): ready to archive.</item>
+    /// <item>Ended with uncommitted changes in its folder: ready to review, whatever its branch.</item>
+    /// <item>Ended on a work branch: ready to archive once the branch is merged, else ready to review.</item>
+    /// <item>Ended on a main branch: ready to review while it has commits not yet pushed, else ready to archive.</item>
+    /// </list>
+    /// A new branch with no commits of its own counts as merged, which is right only when it left nothing
+    /// behind: that is why uncommitted changes are looked at first. An open ticket is the board's own
+    /// check, made later (<see cref="Board.TicketLinks.Settle"/>), since the agent's files don't know about tickets.
     /// </summary>
     public static SessionStatus StatusOf(
-        LiveSession? live, TranscriptSummary transcript, Func<string, bool>? folderExists = null, Func<string, string, bool>? isMerged = null)
+        LiveSession? live,
+        TranscriptSummary transcript,
+        Func<string, bool>? folderExists = null,
+        Func<string, string, bool>? isMerged = null,
+        Func<string, bool>? hasChanges = null,
+        Func<string, string, bool>? isAhead = null)
     {
         if (live is not null)
         {
             return WaitOf(live, transcript) == WaitKind.None ? SessionStatus.Working : SessionStatus.NeedsYou;
         }
 
-        // A session whose folder is gone (a worktree cleaned up after its work shipped) is done.
         folderExists ??= Directory.Exists;
-        if (transcript.Folder is { Length: > 0 } folder && !folderExists(folder))
+        if (transcript.Folder is not { Length: > 0 } folder)
         {
-            return SessionStatus.Done;
+            return SessionStatus.ReadyToArchive;
+        }
+
+        if (!folderExists(folder))
+        {
+            return SessionStatus.ReadyToArchive;
+        }
+
+        if (hasChanges?.Invoke(folder) == true)
+        {
+            return SessionStatus.ReadyToReview;
         }
 
         if (!IsWorkBranch(transcript.Branch))
         {
-            return SessionStatus.Done;
+            return transcript.Branch is { Length: > 0 } main && isAhead?.Invoke(folder, main) == true
+                ? SessionStatus.ReadyToReview
+                : SessionStatus.ReadyToArchive;
         }
 
-        // Its branch already landed in the main branch: nothing left to review.
-        return isMerged is not null && transcript.Folder is { Length: > 0 } repo && isMerged(repo, transcript.Branch!)
-            ? SessionStatus.Done
+        return isMerged?.Invoke(folder, transcript.Branch!) == true
+            ? SessionStatus.ReadyToArchive
             : SessionStatus.ReadyToReview;
+    }
+
+    /// <summary>Why an ended session waits for a review, when git is the reason; null otherwise.</summary>
+    public static string? ReviewReasonOf(
+        TranscriptSummary transcript, Func<string, bool>? hasChanges = null, Func<string, string, bool>? isAhead = null)
+    {
+        if (transcript.Folder is not { Length: > 0 } folder)
+        {
+            return null;
+        }
+
+        if (hasChanges?.Invoke(folder) == true)
+        {
+            return "Uncommitted changes";
+        }
+
+        return !IsWorkBranch(transcript.Branch) && transcript.Branch is { Length: > 0 } main && isAhead?.Invoke(folder, main) == true
+            ? "Commits not pushed yet"
+            : null;
     }
 
     /// <summary>

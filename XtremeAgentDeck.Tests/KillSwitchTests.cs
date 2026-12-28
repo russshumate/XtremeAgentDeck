@@ -15,7 +15,7 @@ public class KillSwitchTests
         engine.Publish([
             Card("a") with { ProcessId = 11 },
             Card("b", SessionStatus.NeedsYou) with { ProcessId = 12, Wait = WaitKind.TurnEnded },
-            Card("c", SessionStatus.Done),
+            Card("c", SessionStatus.ReadyToArchive),
             Card("d", SessionStatus.ReadyToReview) with { ProcessId = 99 },
         ]);
 
@@ -43,7 +43,7 @@ public class KillSwitchTests
     {
         var engine = new HostEngine(new ListSource(), new FakeStarter(),
             new ClaudeCodeControl(new HookBroker(TimeProvider.System), new ClaudeCodeLauncher(), new FakeProcesses()));
-        engine.Publish([Card("c", SessionStatus.Done)]);
+        engine.Publish([Card("c", SessionStatus.ReadyToArchive)]);
 
         var result = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new StopAllCommand(), CancellationToken.None);
 

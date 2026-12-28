@@ -99,8 +99,8 @@ public class ClaudeCodeSessionSourceTests
         var cards = await Source(running: []).GetSessionsAsync(CancellationToken.None);
 
         cards.Single(c => c.Id == "on-branch").Status.Should().Be(SessionStatus.ReadyToReview);
-        cards.Single(c => c.Id == "on-main").Status.Should().Be(SessionStatus.Done);
-        cards.Single(c => c.Id == "shipped").Status.Should().Be(SessionStatus.Done, "its folder no longer exists");
+        cards.Single(c => c.Id == "on-main").Status.Should().Be(SessionStatus.ReadyToArchive);
+        cards.Single(c => c.Id == "shipped").Status.Should().Be(SessionStatus.ReadyToArchive, "its folder no longer exists");
     }
 
     [Test]

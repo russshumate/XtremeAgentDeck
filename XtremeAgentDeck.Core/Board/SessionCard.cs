@@ -40,11 +40,35 @@ public sealed record SessionCard(
     /// <summary>A short name for the source, such as its ticket key.</summary>
     public string SourceText => WorkLink.NameOf(SourceLink);
 
+    /// <summary>When you last sent the session a prompt, when known; new work after a pause ends the pause.</summary>
+    public DateTimeOffset? LastPromptAt { get; init; }
+
+    /// <summary>When you paused the session; null when it isn't paused.</summary>
+    public DateTimeOffset? PausedAt { get; init; }
+
+    /// <summary>What a paused session waits for, in your words.</summary>
+    public string PauseNote { get; init; } = "";
+
+    /// <summary>How long it has been paused, as text ("Paused for 2h"); blank when it isn't paused.</summary>
+    public string PausedForText { get; init; } = "";
+
+    /// <summary>True when you put the session on hold.</summary>
+    public bool IsPaused => PausedAt is not null;
+
+    /// <summary>True when the paused card says what it waits for.</summary>
+    public bool HasPauseNote => IsPaused && PauseNote.Length > 0;
+
+    /// <summary>The name of the card's column, such as "Ready to review".</summary>
+    public string StatusTitle => BoardBuilder.TitleOf(Status);
+
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 
     /// <summary>True when the card was taken off the board (it shows only while archived cards are shown).</summary>
     public bool IsArchived { get; init; }
+
+    /// <summary>True when the card offers Archive on its face: its work is done and it is still on the board.</summary>
+    public bool OffersArchive => Status == SessionStatus.ReadyToArchive && !IsArchived;
 
     /// <summary>The card's opacity: archived cards are dimmed.</summary>
     public double Opacity => IsArchived ? 0.6 : 1.0;

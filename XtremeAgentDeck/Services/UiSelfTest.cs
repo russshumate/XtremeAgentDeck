@@ -30,13 +30,13 @@ public sealed class UiSelfTest(Window window, string reportPath)
         {
             await WaitFor(() => Text("BoardSummary").Contains("needs you"), "the board summary");
             await WaitFor(() => VisibleCards().Count == 12, "the twelve sample cards");
-            Expect(Text("BoardSummary"), "4 needs you", "3 working", "2 ready to review", "3 done");
+            Expect(Text("BoardSummary"), "4 needs you", "3 working", "2 ready to review", "3 ready to archive");
         });
 
-        await Check("Four columns, with their counts", () =>
+        await Check("Five columns, with their counts", () =>
         {
             var headers = One<ItemsControl>("ColumnHeaders");
-            Same(headers.Items.Count, 4, "columns");
+            Same(headers.Items.Count, 5, "columns");
             Same(VisibleCards().Count, 12, "cards on the board");
             return Task.CompletedTask;
         });
@@ -168,8 +168,10 @@ public sealed class UiSelfTest(Window window, string reportPath)
         }
     }
 
+    // A card is one button; the Archive button on a Ready to archive card shares its data, so it is left out.
     private List<Button> VisibleCards() =>
-        [.. All(window.Content!).OfType<Button>().Where(b => b.DataContext is CardView && IsVisible(b) && b.ActualHeight > 0)];
+        [.. All(window.Content!).OfType<Button>().Where(b => b.DataContext is CardView && IsVisible(b) && b.ActualHeight > 0
+            && AutomationProperties.GetAutomationId(b) != "CardArchiveButton")];
 
     private static IEnumerable<DependencyObject> All(DependencyObject root)
     {

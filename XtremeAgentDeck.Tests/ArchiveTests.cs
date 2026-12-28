@@ -5,7 +5,7 @@ public class ArchiveTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
 
-    private static SessionCard Card(string id, int minutesAgo, SessionStatus status = SessionStatus.Done) =>
+    private static SessionCard Card(string id, int minutesAgo, SessionStatus status = SessionStatus.ReadyToArchive) =>
         new(id, "Task", "shop", "feat/x", "Claude Code", status, "", Now.AddMinutes(-minutesAgo));
 
     [Test]
