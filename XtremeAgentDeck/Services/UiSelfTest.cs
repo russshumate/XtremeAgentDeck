@@ -89,6 +89,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
         {
             Invoke("SettingsButton");
             await WaitFor(() => Find("SettingsBackButton").Any(), "Settings");
+            // The back command arrives with the page's DataContext, a moment after the button appears.
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings to be ready");
             Invoke("SettingsBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });

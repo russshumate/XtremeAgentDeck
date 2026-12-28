@@ -36,7 +36,7 @@ public class MergedBranchTests
         Git(repo, "switch", "--quiet", "-c", "feat/merged");
         Commit(repo, "a.txt", "feature a");
         Git(repo, "switch", "--quiet", "main");
-        Git(repo, "merge", "--quiet", "--no-ff", "-m", "Merge feat/merged", "feat/merged");
+        Git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "merge", "--quiet", "--no-ff", "-m", "Merge feat/merged", "feat/merged");
         Git(repo, "switch", "--quiet", "-c", "feat/open");
         Commit(repo, "b.txt", "feature b");
         Git(repo, "switch", "--quiet", "main");
