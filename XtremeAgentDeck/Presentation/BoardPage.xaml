@@ -717,6 +717,49 @@
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                      TextWrapping="WrapWholeWords" />
 
+          <!-- The ticket already has a session: go to it rather than start another. -->
+          <Border Visibility="{Binding HasTicketSessions, Converter={StaticResource BoolToVisibility}}"
+                  Padding="12"
+                  CornerRadius="6"
+                  BorderThickness="1"
+                  BorderBrush="{ThemeResource StatusNeedsYouBrush}"
+                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  AutomationProperties.AutomationId="TicketSessionsNotice">
+            <StackPanel Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE7BA;" FontSize="14" Foreground="{ThemeResource StatusNeedsYouBrush}" />
+                <TextBlock Text="This ticket is already being worked on" Style="{StaticResource BodyStrongTextBlockStyle}" />
+              </StackPanel>
+              <ItemsControl ItemsSource="{Binding TicketSessions}" IsTabStop="False" AutomationProperties.AutomationId="TicketSessions">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Spacing="6" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" Style="{StaticResource BodyTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis">
+                          <Run Text="{Binding StatusTitle}" /><Run Text="  ·  " /><Run Text="{Binding Branch}" />
+                        </TextBlock>
+                      </StackPanel>
+                      <Button Grid.Column="1"
+                              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenCard}"
+                              CommandParameter="{Binding Id}"
+                              ToolTipService.ToolTip="Open this session instead of starting another"
+                              AutomationProperties.Name="Go to this session"
+                              AutomationProperties.AutomationId="GoToTicketSessionButton">
+                        <TextBlock Text="Go to it" />
+                      </Button>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
           <StackPanel Spacing="8">
             <TextBox Header="Repository"
                      PlaceholderText="A folder in a git repository"
@@ -766,6 +809,7 @@
           <Button Style="{StaticResource AccentButtonStyle}"
                   HorizontalAlignment="Stretch"
                   Command="{Binding StartSession}"
+                  Visibility="{Binding NoExistingBranch, Converter={StaticResource BoolToVisibility}}"
                   AutomationProperties.Name="Start the session"
                   AutomationProperties.AutomationId="StartSessionButton">
             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -773,6 +817,32 @@
               <TextBlock Text="Start the session" />
             </StackPanel>
           </Button>
+
+          <!-- A branch for this work exists already: start on it, or make a second one only when asked. -->
+          <StackPanel Spacing="8"
+                      Visibility="{Binding HasExistingBranch, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="ExistingBranchChoice">
+            <TextBlock Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap">
+              <Run Text="A branch for this already exists: " /><Run Text="{Binding ExistingBranchText}" FontWeight="SemiBold" />
+            </TextBlock>
+            <Button Style="{StaticResource AccentButtonStyle}"
+                    HorizontalAlignment="Stretch"
+                    Command="{Binding StartOnExistingBranch}"
+                    AutomationProperties.Name="Start on the existing branch"
+                    AutomationProperties.AutomationId="StartOnExistingBranchButton">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE768;" FontSize="14" />
+                <TextBlock Text="Start on that branch" />
+              </StackPanel>
+            </Button>
+            <Button HorizontalAlignment="Stretch"
+                    Command="{Binding StartOnNewBranch}"
+                    ToolTipService.ToolTip="Make a second branch, with a free name, for this work"
+                    AutomationProperties.Name="Start on a new branch"
+                    AutomationProperties.AutomationId="StartOnNewBranchButton">
+              <TextBlock Text="Start on a new branch instead" />
+            </Button>
+          </StackPanel>
 
           <TextBlock Text="{Binding NewSessionMessage}"
                      Style="{StaticResource BodyTextBlockStyle}"

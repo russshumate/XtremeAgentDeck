@@ -9,7 +9,34 @@ namespace XtremeAgentDeck.Core.Sessions;
 /// <param name="Repository">A folder in the repository.</param>
 /// <param name="Task">What the agent should do; it becomes the session's first prompt.</param>
 /// <param name="Branch">The branch to create; blank for one named after the task.</param>
-public sealed record NewSessionRequest(string Repository, string Task, string? Branch = null);
+public sealed record NewSessionRequest(string Repository, string Task, string? Branch = null)
+{
+    /// <summary>What to do when the branch already exists.</summary>
+    public BranchUse Use { get; init; } = BranchUse.Ask;
+}
+
+/// <summary>What to do when a new session's branch already exists.</summary>
+public enum BranchUse
+{
+    /// <summary>Start nothing, and say the branch exists, so you can choose.</summary>
+    Ask,
+
+    /// <summary>Start on the existing branch: in its worktree when it has one, else in a new worktree for it.</summary>
+    Existing,
+
+    /// <summary>Make a second branch with a free name ("-2", "-3"…).</summary>
+    NewName,
+}
+
+/// <summary>A branch that is already there for a piece of work.</summary>
+/// <param name="Name">The branch name, without "origin/".</param>
+/// <param name="IsRemoteOnly">True when only the remote has it, such as a branch a teammate pushed.</param>
+/// <param name="Folder">The worktree it is checked out in, when it is.</param>
+public sealed record ExistingBranch(string Name, bool IsRemoteOnly, string? Folder)
+{
+    /// <summary>One line about it, for the form.</summary>
+    public string Text => IsRemoteOnly ? $"{Name} (on origin)" : Folder is { Length: > 0 } f ? $"{Name} (in {f})" : Name;
+}
 
 /// <summary>How starting a session went.</summary>
 /// <param name="Succeeded">True when the worktree was made and the agent started.</param>
@@ -18,6 +45,9 @@ public sealed record NewSessionRequest(string Repository, string Task, string? B
 /// <param name="Branch">The new branch, when one was made.</param>
 public sealed record NewSessionResult(bool Succeeded, string Message, string? Folder = null, string? Branch = null)
 {
+    /// <summary>The branch that already exists, when that is why nothing started.</summary>
+    public string? ExistingBranch { get; init; }
+
     public static NewSessionResult Failed(string message) => new(false, message);
 }
 
@@ -68,26 +98,128 @@ public static partial class Worktrees
         && !branch.EndsWith('/') && !branch.EndsWith(".lock", StringComparison.Ordinal) && !branch.Contains("//", StringComparison.Ordinal);
 
     /// <summary>
-    /// Creates <paramref name="branch"/> (or the first free "-2", "-3"… variant) from the repository's
-    /// current commit, with a worktree for it under ".claude/worktrees" in the repository, where Claude
-    /// Code keeps its own worktrees.
+    /// Creates <paramref name="branch"/> from the repository's current commit, with a worktree for it under
+    /// ".claude/worktrees" in the repository, where Claude Code keeps its own worktrees. When the branch
+    /// already exists (here or on origin) nothing is made unless <paramref name="newName"/> asks for the
+    /// first free "-2", "-3"… variant: the result names the existing branch instead, so you can choose.
     /// </summary>
-    public static NewSessionResult Create(string repository, string branch)
+    public static NewSessionResult Create(string repository, string branch, bool newName = false)
     {
-        if (!Directory.Exists(repository))
+        if (RootOf(repository) is not { } root)
         {
-            return NewSessionResult.Failed($"The folder {repository} doesn't exist.");
+            return Unreachable(repository);
+        }
+
+        if (!newName && (BranchExists(root, branch) || RemoteBranchExists(root, branch)))
+        {
+            return NewSessionResult.Failed($"The branch {branch} already exists. Start on it, or ask for a new branch.") with { ExistingBranch = branch };
+        }
+
+        var name = branch;
+        for (var n = 2; BranchExists(root, name) || RemoteBranchExists(root, name) || Directory.Exists(FolderFor(root, name)); n++)
+        {
+            name = $"{branch}-{n}";
+        }
+
+        var folder = FolderFor(root, name);
+        var add = GitRunner.Run(root, ["worktree", "add", "-b", name, folder], TimeSpan.FromSeconds(60));
+        return add is { Succeeded: true }
+            ? new NewSessionResult(true, $"Created {name} in {folder}", folder, name)
+            : NewSessionResult.Failed($"Couldn't create the worktree: {Why(add)}");
+    }
+
+    /// <summary>
+    /// Starts on a branch that already exists: in the worktree that has it checked out, or in a new worktree
+    /// for it. A branch only on origin (a teammate's, say) gets a local branch that tracks it.
+    /// </summary>
+    public static NewSessionResult Attach(string repository, string branch)
+    {
+        if (RootOf(repository) is not { } root)
+        {
+            return Unreachable(repository);
+        }
+
+        if (CheckedOut(root).TryGetValue(branch, out var existing))
+        {
+            return new NewSessionResult(true, $"Using {branch} in {existing}", existing, branch);
+        }
+
+        var folder = FolderFor(root, branch);
+        for (var n = 2; Directory.Exists(folder); n++)
+        {
+            folder = FolderFor(root, branch) + $"-{n}";
+        }
+
+        string[] args;
+        if (BranchExists(root, branch))
+        {
+            args = ["worktree", "add", folder, branch];
+        }
+        else if (RemoteBranchExists(root, branch))
+        {
+            args = ["worktree", "add", "--track", "-b", branch, folder, $"origin/{branch}"];
+        }
+        else
+        {
+            return NewSessionResult.Failed($"There is no branch {branch} here or on origin.");
+        }
+
+        var add = GitRunner.Run(root, args, TimeSpan.FromSeconds(60));
+        return add is { Succeeded: true }
+            ? new NewSessionResult(true, $"Checked out {branch} in {folder}", folder, branch)
+            : NewSessionResult.Failed($"Couldn't check out {branch}: {Why(add)}");
+    }
+
+    /// <summary>
+    /// The branches already there for a ticket: local and on origin, named after its key
+    /// ("agent/shop-41-…", "SHOP-41"), with the worktree each is checked out in. Read-only.
+    /// </summary>
+    public static IReadOnlyList<ExistingBranch> FindFor(string repository, string key)
+    {
+        if (string.IsNullOrWhiteSpace(key) || RootOf(repository) is not { } root)
+        {
+            return [];
+        }
+
+        var refs = GitRunner.Run(root, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"]);
+        if (refs is not { Succeeded: true })
+        {
+            return [];
+        }
+
+        var local = new List<string>();
+        var remote = new List<string>();
+        foreach (var line in refs.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (line.StartsWith("refs/heads/", StringComparison.Ordinal))
+            {
+                local.Add(line["refs/heads/".Length..]);
+            }
+            else if (line.StartsWith("refs/remotes/origin/", StringComparison.Ordinal) && line != "refs/remotes/origin/HEAD")
+            {
+                remote.Add(line["refs/remotes/origin/".Length..]);
+            }
+        }
+
+        var checkedOut = CheckedOut(root);
+        return local.Concat(remote.Except(local, StringComparer.Ordinal))
+            .Where(b => Board.TicketLinks.BranchNames(b, key))
+            .Select(b => new ExistingBranch(b, !local.Contains(b, StringComparer.Ordinal), checkedOut.GetValueOrDefault(b)))
+            .ToList();
+    }
+
+    /// <summary>The main checkout of the repository that holds the folder; null when it isn't in one.</summary>
+    private static string? RootOf(string repository)
+    {
+        if (string.IsNullOrWhiteSpace(repository) || !Directory.Exists(repository))
+        {
+            return null;
         }
 
         var top = GitRunner.Run(repository, ["rev-parse", "--show-toplevel"]);
-        if (top is null)
+        if (top is not { Succeeded: true })
         {
-            return NewSessionResult.Failed("Git isn't available on this machine.");
-        }
-
-        if (!top.Succeeded)
-        {
-            return NewSessionResult.Failed($"{repository} isn't in a git repository.");
+            return null;
         }
 
         // A worktree's own top level is the worktree; new work starts from the main checkout.
@@ -95,24 +227,49 @@ public static partial class Worktrees
         var root = common is { Succeeded: true } && Path.GetFileName(common.Output.Trim().TrimEnd('/', '\\')) == ".git"
             ? Path.GetDirectoryName(common.Output.Trim().TrimEnd('/', '\\'))!
             : top.Output.Trim();
-        root = Path.GetFullPath(root);
-
-        var name = branch;
-        for (var n = 2; BranchExists(root, name) || Directory.Exists(FolderFor(root, name)); n++)
-        {
-            name = $"{branch}-{n}";
-        }
-
-        var folder = FolderFor(root, name);
-        var add = GitRunner.Run(root, ["worktree", "add", "-b", name, folder], TimeSpan.FromSeconds(60));
-        if (add is not { Succeeded: true })
-        {
-            var why = add?.Error.Trim() is { Length: > 0 } error ? error.Split('\n')[^1].Trim() : "git timed out";
-            return NewSessionResult.Failed($"Couldn't create the worktree: {why}");
-        }
-
-        return new NewSessionResult(true, $"Created {name} in {folder}", folder, name);
+        return Path.GetFullPath(root);
     }
+
+    /// <summary>Why a repository can't be used, in words.</summary>
+    private static NewSessionResult Unreachable(string repository)
+    {
+        if (string.IsNullOrWhiteSpace(repository) || !Directory.Exists(repository))
+        {
+            return NewSessionResult.Failed($"The folder {repository} doesn't exist.");
+        }
+
+        return GitRunner.Run(repository, ["--version"]) is null
+            ? NewSessionResult.Failed("Git isn't available on this machine.")
+            : NewSessionResult.Failed($"{repository} isn't in a git repository.");
+    }
+
+    /// <summary>Each branch checked out in a worktree of the repository, and where.</summary>
+    private static Dictionary<string, string> CheckedOut(string root)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (GitRunner.Run(root, ["worktree", "list", "--porcelain"]) is not { Succeeded: true } list)
+        {
+            return result;
+        }
+
+        string? folder = null;
+        foreach (var line in list.Output.Split('\n', StringSplitOptions.TrimEntries))
+        {
+            if (line.StartsWith("worktree ", StringComparison.Ordinal))
+            {
+                folder = Path.GetFullPath(line["worktree ".Length..]);
+            }
+            else if (line.StartsWith("branch refs/heads/", StringComparison.Ordinal) && folder is not null)
+            {
+                result[line["branch refs/heads/".Length..]] = folder;
+            }
+        }
+
+        return result;
+    }
+
+    private static string Why(GitResult? result) =>
+        result?.Error.Trim() is { Length: > 0 } error ? error.Split('\n')[^1].Trim() : "git timed out";
 
     /// <summary>The worktree folder for a branch: the branch's last part, under ".claude/worktrees".</summary>
     public static string FolderFor(string root, string branch) =>
@@ -120,6 +277,9 @@ public static partial class Worktrees
 
     private static bool BranchExists(string root, string branch) =>
         GitRunner.Run(root, ["rev-parse", "--verify", "--quiet", $"refs/heads/{branch}"]) is { Succeeded: true };
+
+    private static bool RemoteBranchExists(string root, string branch) =>
+        GitRunner.Run(root, ["rev-parse", "--verify", "--quiet", $"refs/remotes/origin/{branch}"]) is { Succeeded: true };
 
     [GeneratedRegex("[^a-z0-9]+")]
     private static partial Regex NotSlug();
@@ -159,7 +319,9 @@ public sealed class SessionStarter(IAgentLauncher launcher, bool isSupported = t
             return NewSessionResult.Failed($"\u201C{branch}\u201D isn't a valid branch name.");
         }
 
-        var made = Worktrees.Create(request.Repository.Trim(), branch);
+        var made = request.Use == BranchUse.Existing
+            ? Worktrees.Attach(request.Repository.Trim(), branch)
+            : Worktrees.Create(request.Repository.Trim(), branch, newName: request.Use == BranchUse.NewName);
         if (!made.Succeeded)
         {
             return made;

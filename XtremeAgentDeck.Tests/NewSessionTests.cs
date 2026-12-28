@@ -50,7 +50,7 @@ public class NewSessionTests
         var starter = new SessionStarter(launcher);
 
         var first = await starter.StartAsync(new NewSessionRequest(repo, "Add a cart page"), CancellationToken.None);
-        var second = await starter.StartAsync(new NewSessionRequest(repo, "Add a cart page"), CancellationToken.None);
+        var second = await starter.StartAsync(new NewSessionRequest(repo, "Add a cart page") { Use = BranchUse.NewName }, CancellationToken.None);
 
         first.Succeeded.Should().BeTrue(first.Message);
         first.Branch.Should().Be("agent/add-a-cart-page");
@@ -58,7 +58,7 @@ public class NewSessionTests
         Git(first.Folder!, "branch", "--show-current").Trim().Should().Be("agent/add-a-cart-page");
         launcher.Launches.Should().Equal((first.Folder!, "Add a cart page"), (second.Folder!, "Add a cart page"));
 
-        second.Branch.Should().Be("agent/add-a-cart-page-2", "the first name is taken");
+        second.Branch.Should().Be("agent/add-a-cart-page-2", "the first name is taken and a new branch was asked for");
         SessionRules.RepositoryOf(second.Folder!).Should().Be(repo);
         SessionRules.ProjectOf(second.Folder!).Should().Be(Path.GetFileName(repo));
     }

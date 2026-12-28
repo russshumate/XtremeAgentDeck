@@ -276,8 +276,63 @@ public partial record BoardModel(
         }
 
         await CloseDetails(ct);
+        await ForgetTicket(ct);
         await NewSessionMessage.UpdateAsync(_ => "", ct);
         await NewSessionOpen.UpdateAsync(_ => true, ct);
+    }
+
+    // ── Starting work on a ticket ──────────────────────────────────────────────
+
+    /// <summary>The feed item the form was filled from, if it was; told when its work starts.</summary>
+    public IState<FeedItem> StartedFrom => State<FeedItem>.Empty(this);
+
+    /// <summary>The sessions already working on that ticket, to go to instead of starting another.</summary>
+    public IState<IImmutableList<SessionCard>> TicketSessions =>
+        State<IImmutableList<SessionCard>>.Value(this, () => (IImmutableList<SessionCard>)ImmutableList<SessionCard>.Empty);
+
+    /// <summary>True when the ticket already has a session.</summary>
+    public IFeed<bool> HasTicketSessions => TicketSessions.Select(s => s is { Count: > 0 });
+
+    /// <summary>A branch that already exists for the work: found for the ticket, or reported by a start.</summary>
+    public IState<string> ExistingBranch => State<string>.Value(this, () => "");
+
+    /// <summary>The existing branch as one line: where it is checked out, or that only origin has it.</summary>
+    public IState<string> ExistingBranchText => State<string>.Value(this, () => "");
+
+    /// <summary>True when the form offers to start on the existing branch.</summary>
+    public IFeed<bool> HasExistingBranch => ExistingBranch.Select(b => !string.IsNullOrEmpty(b));
+
+    /// <summary>True when the plain Start button shows: no existing branch to choose about.</summary>
+    public IFeed<bool> NoExistingBranch => ExistingBranch.Select(b => string.IsNullOrEmpty(b));
+
+    private async ValueTask ForgetTicket(CancellationToken ct)
+    {
+        await StartedFrom.UpdateAsync(_ => null!, ct);
+        await TicketSessions.UpdateAsync(_ => ImmutableList<SessionCard>.Empty, ct);
+        await ExistingBranch.UpdateAsync(_ => "", ct);
+        await ExistingBranchText.UpdateAsync(_ => "", ct);
+    }
+
+    /// <summary>
+    /// Looks for work already under way on the item: sessions tied to its ticket, and branches named after
+    /// its key in the repository the form starts in.
+    /// </summary>
+    private async ValueTask FindExistingWork(FeedItem item, string repository, CancellationToken ct)
+    {
+        var all = await AllSessions ?? ImmutableList<SessionCard>.Empty;
+        var archive = await Archived ?? SessionArchive.Empty;
+        var sessions = SessionArchive.Mark(all, archive)
+            .Where(c => !c.IsArchived && TicketLinks.WorksOn(c, item.Key))
+            .OrderByDescending(c => c.LastActivity)
+            .ToImmutableList();
+        await TicketSessions.UpdateAsync(_ => (IImmutableList<SessionCard>)sessions, ct);
+
+        var branches = Source is SampleSessionSource || !Directory.Exists(repository)
+            ? []
+            : await Task.Run(() => Worktrees.FindFor(repository, item.Key), ct);
+        var branch = branches.OrderBy(b => b.IsRemoteOnly).ThenBy(b => b.Folder is null).FirstOrDefault();
+        await ExistingBranch.UpdateAsync(_ => branch?.Name ?? "", ct);
+        await ExistingBranchText.UpdateAsync(_ => branch?.Text ?? "", ct);
     }
 
     /// <summary>
@@ -304,8 +359,11 @@ public partial record BoardModel(
         await NewTask.UpdateAsync(_ => WorkLink.TaskFor(item.Key, item.Title, item.Body, item.Url), ct);
         await NewBranch.UpdateAsync(_ => WorkLink.BranchFor(item.Key, item.Title), ct);
         await CloseDetails(ct);
+        await ForgetTicket(ct);
+        await StartedFrom.UpdateAsync(_ => item, ct);
         await NewSessionMessage.UpdateAsync(_ => "", ct);
         await NewSessionOpen.UpdateAsync(_ => true, ct);
+        await FindExistingWork(item, await NewRepository ?? "", ct);
     }
 
     /// <summary>Closes the form for a new session.</summary>
@@ -316,18 +374,49 @@ public partial record BoardModel(
     public async ValueTask PickRepository(string repository, CancellationToken ct) =>
         await NewRepository.UpdateAsync(_ => repository, ct);
 
-    /// <summary>Makes the branch and worktree and starts the agent there. Its card appears once the agent is up.</summary>
-    public async ValueTask StartSession(CancellationToken ct)
+    /// <summary>
+    /// Makes the branch and worktree and starts the agent there. Its card appears once the agent is up. When
+    /// the branch exists already, nothing starts: the form offers that branch, or a new one.
+    /// </summary>
+    public async ValueTask StartSession(CancellationToken ct) =>
+        await Start(BranchUse.Ask, await NewBranch, ct);
+
+    /// <summary>Starts on the branch that already exists for the work.</summary>
+    public async ValueTask StartOnExistingBranch(CancellationToken ct) =>
+        await Start(BranchUse.Existing, await ExistingBranch, ct);
+
+    /// <summary>Starts on a second branch, with a free name, though one already exists.</summary>
+    public async ValueTask StartOnNewBranch(CancellationToken ct) =>
+        await Start(BranchUse.NewName, await NewBranch, ct);
+
+    private async ValueTask Start(BranchUse use, string? branch, CancellationToken ct)
     {
-        var request = new NewSessionRequest(await NewRepository ?? "", await NewTask ?? "", await NewBranch);
+        var request = new NewSessionRequest(await NewRepository ?? "", await NewTask ?? "", branch) { Use = use };
         await NewSessionMessage.UpdateAsync(_ => "Starting…", ct);
         var result = await Starter.StartAsync(request, ct);
-        await NewSessionMessage.UpdateAsync(_ => result.Message, ct);
-        if (result.Succeeded)
+        if (!result.Succeeded)
         {
-            await NewTask.UpdateAsync(_ => "", ct);
-            await NewBranch.UpdateAsync(_ => "", ct);
+            if (result.ExistingBranch is { Length: > 0 } existing)
+            {
+                await ExistingBranch.UpdateAsync(_ => existing, ct);
+                await ExistingBranchText.UpdateAsync(_ => existing, ct);
+            }
+
+            await NewSessionMessage.UpdateAsync(_ => result.Message, ct);
+            return;
         }
+
+        // The ticket moves to In Progress, and the form says whether it did.
+        var message = result.Message;
+        if (await StartedFrom is { } item && await Hub.MarkStartedAsync(item, ct) is { } marked)
+        {
+            message = $"{message}\n{marked.Message}";
+        }
+
+        await NewSessionMessage.UpdateAsync(_ => message, ct);
+        await NewTask.UpdateAsync(_ => "", ct);
+        await NewBranch.UpdateAsync(_ => "", ct);
+        await ForgetTicket(ct);
     }
 
     /// <summary>Closes the details and goes back to the board.</summary>

@@ -55,6 +55,9 @@ public sealed record SessionCard(
     /// <summary>True when the paused card says what it waits for.</summary>
     public bool HasPauseNote => IsPaused && PauseNote.Length > 0;
 
+    /// <summary>The name of the card's column, such as "Ready to review".</summary>
+    public string StatusTitle => BoardBuilder.TitleOf(Status);
+
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 

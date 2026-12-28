@@ -173,13 +173,15 @@ The feed sits beside the board on wide screens (the **Feed** button hides it) an
 
 **Start work** on an item opens New session already filled in: the item's text as the task, a branch named after its key (`agent/shop-41-show-delivery-dates`), and the scope's repository. The task ends with a `Source:` link, so the session's card links back to the ticket.
 
+Starting a ticket twice doesn't make a second copy of the work. When the ticket already has a session, the form shows it with **Go to it**. When a branch for the ticket already exists (yours, or one a teammate pushed to origin), the form offers **Start on that branch**, in its worktree if it has one; a second branch is made only when you ask for one. Once the agent starts, the ticket moves to In Progress in Jira, and the form says if that didn't work.
+
 ### Settings and connections
 
-**Settings** (the gear in the header) holds every setting, in sections. **Connections** lists the services the app reads from, starting with Jira: enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.
+**Settings** (the gear in the header) holds every setting, in sections. **Connections** lists the services the app reads from, starting with Jira (the one thing it writes there: a ticket you start work on moves to In Progress): enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.
 
 ### Feed sources
 
-Everything that feeds your work comes through a feed source (`IFeedSource` in `XtremeAgentDeck.Core/Feed`). A source has a name, says how often to ask it, and answers with the items in the board's scope. The feed hub polls each source on its own schedule and merges their items, newest first; a source that fails keeps its last items and says what went wrong. Sessions work the same way: `CompositeSessionSource` puts the sessions of several agent tools on one board.
+Everything that feeds your work comes through a feed source (`IFeedSource` in `XtremeAgentDeck.Core/Feed`). A source has a name, says how often to ask it, and answers with the items in the board's scope. A source that can track work (`IWorkTracker`) is told when work on one of its items starts. The feed hub polls each source on its own schedule and merges their items, newest first; a source that fails keeps its last items and says what went wrong. Sessions work the same way: `CompositeSessionSource` puts the sessions of several agent tools on one board.
 
 ## License
 

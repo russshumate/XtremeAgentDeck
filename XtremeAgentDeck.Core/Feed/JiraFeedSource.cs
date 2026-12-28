@@ -10,10 +10,10 @@ namespace XtremeAgentDeck.Core.Feed;
 
 /// <summary>
 /// Jira Cloud as a feed: the open tickets assigned to you, and the tickets you watch that changed lately.
-/// Read-only. In a scope with ticket keys only those projects are read; otherwise the projects the
-/// connection watches, or every project.
+/// In a scope with ticket keys only those projects are read; otherwise the projects the connection watches,
+/// or every project. Its one write: when you start work on a ticket, it moves the ticket to In Progress.
 /// </summary>
-public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource
+public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker
 {
     /// <summary>How many tickets one fetch reads at most, over as many pages as that takes.</summary>
     public const int MaxTickets = 500;
@@ -45,6 +45,36 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
             return FeedFetch.Failed(e.Message);
         }
     }
+
+    /// <summary>
+    /// Moves the ticket to In Progress: to the status named "In Progress" when a transition leads there,
+    /// else to the first one in Jira's In Progress category. A ticket already in progress is left alone.
+    /// </summary>
+    public async ValueTask<WorkStarted> StartedAsync(FeedItem item, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn)
+        {
+            return new WorkStarted(false, $"Couldn't move {item.Key} to In Progress: Jira isn't connected.");
+        }
+
+        if (!TicketKey().IsMatch(item.Key))
+        {
+            return new WorkStarted(false, $"\u201C{item.Key}\u201D isn't a Jira ticket key.");
+        }
+
+        try
+        {
+            var result = await client.StartProgressAsync(signIn.Connection, signIn.Token, item.Key, ct);
+            return new WorkStarted(true, result);
+        }
+        catch (JiraException e)
+        {
+            return new WorkStarted(false, $"Couldn't move {item.Key} to In Progress: {e.Message}");
+        }
+    }
+
+    [GeneratedRegex("^[A-Z][A-Z0-9_]+-[0-9]+$")]
+    private static partial Regex TicketKey();
 
     /// <summary>The projects to read: the scope's ticket keys when it has some, otherwise the connection's.</summary>
     public static ImmutableList<string> ProjectsFor(FeedQuery query, JiraConnection connection) =>
@@ -266,4 +296,68 @@ public static partial class JiraSearch
 
     [GeneratedRegex(@"\n{3,}")]
     private static partial Regex MultipleBlankLines();
+}
+
+/// <summary>Moving a ticket through its workflow.</summary>
+public static class JiraTransitions
+{
+    /// <summary>Jira's key for the In Progress status category.</summary>
+    public const string InProgressCategory = "indeterminate";
+
+    /// <summary>
+    /// Moves the ticket to In Progress unless it is there already, and says what happened. Throws
+    /// <see cref="JiraException"/> when Jira refuses or no transition leads to In Progress.
+    /// </summary>
+    public static async Task<string> StartProgressAsync(
+        this JiraClient client, JiraConnection connection, string token, string key, CancellationToken ct)
+    {
+        using (var get = JiraClient.Request(HttpMethod.Get, connection, token, $"/rest/api/3/issue/{key}?fields=status"))
+        using (var issue = await client.SendAsync(get, connection, ct))
+        {
+            if (issue.RootElement.TryGetProperty("fields", out var fields) && fields.TryGetProperty("status", out var status)
+                && status.TryGetProperty("statusCategory", out var category) && JiraClient.Text(category, "key") == InProgressCategory)
+            {
+                return $"{key} is already {JiraClient.Text(status, "name")}.";
+            }
+        }
+
+        string id, name;
+        using (var list = JiraClient.Request(HttpMethod.Get, connection, token, $"/rest/api/3/issue/{key}/transitions"))
+        using (var transitions = await client.SendAsync(list, connection, ct))
+        {
+            (id, name) = PickInProgress(transitions.RootElement)
+                ?? throw new JiraException("no transition leads to In Progress from where the ticket is.");
+        }
+
+        using var post = JiraClient.Request(HttpMethod.Post, connection, token, $"/rest/api/3/issue/{key}/transitions");
+        post.Content = JsonContent.Create(new { transition = new { id } });
+        await client.SendNoContentAsync(post, connection, ct);
+        return $"Moved {key} to {name}.";
+    }
+
+    /// <summary>
+    /// The transition to take: one to a status named "In Progress" first, else the first to a status in the
+    /// In Progress category. Null when there is none.
+    /// </summary>
+    public static (string Id, string Name)? PickInProgress(JsonElement root)
+    {
+        if (!root.TryGetProperty("transitions", out var transitions) || transitions.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var options = transitions.EnumerateArray()
+            .Select(t =>
+            {
+                t.TryGetProperty("to", out var to);
+                to.TryGetProperty("statusCategory", out var category);
+                return (Id: JiraClient.Text(t, "id"), Name: JiraClient.Text(to, "name"), Category: JiraClient.Text(category, "key"));
+            })
+            .Where(t => t.Id.Length > 0 && t.Category == InProgressCategory)
+            .ToList();
+
+        var pick = options.FirstOrDefault(t => t.Name.Equals("In Progress", StringComparison.OrdinalIgnoreCase));
+        pick = pick.Id is null ? options.FirstOrDefault() : pick;
+        return pick.Id is null ? null : (pick.Id, pick.Name);
+    }
 }

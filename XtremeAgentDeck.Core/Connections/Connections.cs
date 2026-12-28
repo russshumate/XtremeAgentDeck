@@ -81,7 +81,10 @@ public sealed class JiraException(string message, HttpStatusCode? status = null,
     public HttpStatusCode? Status { get; } = status;
 }
 
-/// <summary>Reads from Jira Cloud's REST API with an email and API token. It only ever reads.</summary>
+/// <summary>
+/// Talks to Jira Cloud's REST API with an email and API token. It reads, and its one write moves a ticket to
+/// In Progress when you start work on it.
+/// </summary>
 public sealed partial class JiraClient(HttpClient http)
 {
     /// <summary>The account the token signs in as: proves the site, email and token work together.</summary>
@@ -104,6 +107,27 @@ public sealed partial class JiraClient(HttpClient http)
 
     internal async Task<JsonDocument> SendAsync(HttpRequestMessage request, JiraConnection connection, CancellationToken ct)
     {
+        using var response = await SendCheckedAsync(request, connection, ct);
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            return await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        }
+        catch (JsonException e)
+        {
+            throw new JiraException($"{connection.Site} did not answer like a Jira site.", response.StatusCode, e);
+        }
+    }
+
+    /// <summary>Sends a request whose answer has no body, such as a transition.</summary>
+    internal async Task SendNoContentAsync(HttpRequestMessage request, JiraConnection connection, CancellationToken ct)
+    {
+        using var response = await SendCheckedAsync(request, connection, ct);
+    }
+
+    /// <summary>Sends the request; a failure, or an answer that isn't a success, becomes a <see cref="JiraException"/>.</summary>
+    private async Task<HttpResponseMessage> SendCheckedAsync(HttpRequestMessage request, JiraConnection connection, CancellationToken ct)
+    {
         HttpResponseMessage response;
         try
         {
@@ -118,29 +142,24 @@ public sealed partial class JiraClient(HttpClient http)
             throw new JiraException($"{connection.Site} took too long to answer.", null, e);
         }
 
+        if (response.IsSuccessStatusCode)
+        {
+            return response;
+        }
+
         using (response)
         {
-            if (!response.IsSuccessStatusCode)
+            var writing = request.Method != HttpMethod.Get;
+            throw new JiraException(response.StatusCode switch
             {
-                throw new JiraException(response.StatusCode switch
-                {
-                    HttpStatusCode.Unauthorized => "Jira did not accept the email and API token.",
-                    HttpStatusCode.Forbidden => "This account may not read from Jira here.",
-                    HttpStatusCode.NotFound => $"There is no Jira site at {connection.Site}.",
-                    HttpStatusCode.TooManyRequests => "Jira asked to slow down. Trying again later.",
-                    _ => $"Jira answered {(int)response.StatusCode} {response.ReasonPhrase}.",
-                }, response.StatusCode);
-            }
-
-            try
-            {
-                await using var stream = await response.Content.ReadAsStreamAsync(ct);
-                return await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-            }
-            catch (JsonException e)
-            {
-                throw new JiraException($"{connection.Site} did not answer like a Jira site.", response.StatusCode, e);
-            }
+                HttpStatusCode.Unauthorized => "Jira did not accept the email and API token.",
+                HttpStatusCode.Forbidden => writing ? "This account may not change that ticket." : "This account may not read from Jira here.",
+                HttpStatusCode.NotFound when request.RequestUri?.AbsolutePath.Contains("/issue/", StringComparison.Ordinal) == true
+                    => "Jira has no such ticket, or this account can't see it.",
+                HttpStatusCode.NotFound => $"There is no Jira site at {connection.Site}.",
+                HttpStatusCode.TooManyRequests => "Jira asked to slow down. Trying again later.",
+                _ => $"Jira answered {(int)response.StatusCode} {response.ReasonPhrase}.",
+            }, response.StatusCode);
         }
     }
 
