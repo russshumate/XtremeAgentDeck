@@ -111,7 +111,8 @@ public class HubProgramTests
         }, ct);
         await WaitUntil(() => board.Any(c => c.Id == "s1"));
 
-        // A session stops while you are away, and is answered.
+        // A session stops while you are away, and is answered. A reply sent before it waits is kept and given to it as
+        // soon as it stops, so it may have its answer before any reply counts as sent.
         (await link.SendAsync(new AwayCommand(true), ct)).Succeeded.Should().BeTrue();
         var stopped = Hook(new { hook_event_name = "Stop", session_id = "s1", cwd = _root }, ct);
         CommandResult reply;
@@ -120,7 +121,7 @@ public class HubProgramTests
             await Task.Delay(100, ct);
             reply = await link.SendAsync(new ReplyCommand("s1", "Yes, rename it"), ct);
         }
-        while (!reply.Succeeded);
+        while (!reply.Succeeded && !stopped.IsCompleted);
         JsonNode.Parse(await stopped)!["reason"]!.GetValue<string>().Should().EndWith("Yes, rename it");
 
         // A session asks for permission, and gets it.
