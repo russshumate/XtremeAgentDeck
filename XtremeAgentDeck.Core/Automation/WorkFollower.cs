@@ -92,6 +92,23 @@ public sealed partial class WorkFollower(IPullRequests pulls, TimeProvider time)
             }
         }
 
+        // Tickets change in their tracker, not where the code lives: a card not due for a read still gets its ticket's state.
+        foreach (var card in cards.Where(c => !due.Contains(c) && _progress.ContainsKey(c.Id)))
+        {
+            var before = _progress[card.Id];
+            var ticket = TicketOf(card);
+            var progress = before with { TicketKey = ticket?.Key ?? before.TicketKey, TicketClosed = ticket?.Closed ?? before.TicketClosed };
+            if (progress.TicketClosed != before.TicketClosed || progress.TicketKey != before.TicketKey)
+            {
+                _progress[card.Id] = progress;
+                changed = true;
+                foreach (var step in NewSteps(before, progress))
+                {
+                    Reached?.Invoke(this, (card, step));
+                }
+            }
+        }
+
         foreach (var gone in _progress.Keys.Where(id => cards.All(c => c.Id != id)).ToList())
         {
             _progress.TryRemove(gone, out _);

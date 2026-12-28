@@ -113,7 +113,7 @@ public sealed class GitHubPullRequests(GitHubConnection connection, GitHubClient
     /// <summary>The checks on a commit, as one state: any failed, else any still running, else passed.</summary>
     public static (ChecksState State, ImmutableList<string> Failed) ReadChecks(JsonElement root)
     {
-        if (!root.TryGetProperty("check_runs", out var runs) || runs.ValueKind != JsonValueKind.Array || runs.GetArrayLength() == 0)
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("check_runs", out var runs) || runs.ValueKind != JsonValueKind.Array || runs.GetArrayLength() == 0)
         {
             return (ChecksState.None, []);
         }

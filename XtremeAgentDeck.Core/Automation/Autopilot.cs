@@ -201,6 +201,7 @@ public sealed class Autopilot : IHostAutomation
                 {
                     var work = WorkOf(reached.Card);
                     var kind = reached.Step.StartsWith("Merged", StringComparison.Ordinal) || reached.Step.StartsWith("Deployed", StringComparison.Ordinal)
+                        || reached.Step.EndsWith(" was closed.", StringComparison.Ordinal)
                         ? AutopilotEvent.Shipped
                         : reached.Step.StartsWith("Checks failed", StringComparison.Ordinal) || reached.Step.StartsWith("Changes were asked", StringComparison.Ordinal)
                             ? AutopilotEvent.Stuck
@@ -402,6 +403,8 @@ public sealed class Autopilot : IHostAutomation
                 try
                 {
                     await OnFeedAsync(snapshot, ct);
+                    // The feed knows tickets' states: a ticket closed shows on its card's progress.
+                    await FollowAsync(force: false, ct);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
@@ -800,7 +803,7 @@ public sealed class Autopilot : IHostAutomation
 
             if (_follower?.ProgressOf(c.Id) is { } progress)
             {
-                c = c with { Progress = progress };
+                c = Settle(c with { Progress = progress }, progress);
             }
 
             return waitingForBuild.Contains(c.Id)
@@ -819,6 +822,34 @@ public sealed class Autopilot : IHostAutomation
             Trigger = q.Mode == NewWorkAction.WaitForYou ? "" : q.Mode == NewWorkAction.Summarize ? $"Summarizing {q.Key} for you" : $"Started on its own from {q.Key}",
         });
         return [.. decorated, .. queued];
+    }
+
+    /// <summary>
+    /// A card is done when its work is, not when its session ends: work whose pull request isn't merged (or whose ticket
+    /// is open) stays in Ready to review, and work that is merged with its ticket closed is ready to archive, unless the
+    /// session left uncommitted changes behind.
+    /// </summary>
+    public static SessionCard Settle(SessionCard card, WorkProgress progress)
+    {
+        if (progress.PullRequest is not { } pr)
+        {
+            return card;
+        }
+
+        if (card.Status == SessionStatus.ReadyToArchive && !progress.IsDone)
+        {
+            var why = pr.State != PullRequestState.Merged
+                ? $"PR #{pr.Number} isn't merged yet"
+                : $"{progress.TicketKey} is still open";
+            return card with { Status = SessionStatus.ReadyToReview, Detail = card.Detail.Length > 0 ? $"{why} · {card.Detail}" : why };
+        }
+
+        if (card.Status == SessionStatus.ReadyToReview && progress.IsDone && !card.Detail.Contains("Uncommitted changes", StringComparison.Ordinal))
+        {
+            return card with { Status = SessionStatus.ReadyToArchive, Detail = $"Done: {progress.Text}" };
+        }
+
+        return card;
     }
 
     private static string ProjectOf(string repository) => repository.Replace('\\', '/').TrimEnd('/').Split('/')[^1];

@@ -70,11 +70,13 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => VisibleCards().Count == 12, "the whole board again");
         });
 
-        await Check("Finished work is followed to its pull request: checks, review and merge", async () =>
+        await Check("Finished work is followed to the finish: pull request, checks, review, merge, deployment and ticket", async () =>
         {
             await WaitFor(() => Find("CardProgress").Any(e => e.DataContext is CardView { ProgressText: "PR #26 · checks passed · approved" }), "PR #26 on its card");
             await WaitFor(() => Find("CardProgress").Any(e => e.DataContext is CardView { ProgressText: "PR #31 · checks running · review asked" }), "PR #31 on its card");
-            await WaitFor(() => Find("CardProgress").Any(e => e.DataContext is CardView { ProgressText: var t } && t.StartsWith("PR #33 · checks passed · approved · merged", StringComparison.Ordinal)), "PR #33 merged");
+            await WaitFor(() => Find("CardProgress").Any(e => e.DataContext is CardView { ProgressText: "PR #33 · checks passed · approved · merged · deployed to production · DECK-33 closed" }),
+                "PR #33 merged, deployed and its ticket closed");
+            Expect(Text("BoardSummary"), "2 ready to review", "3 ready to archive");
         });
 
         await Check("A card's details open beside the board, with a reply box", async () =>
