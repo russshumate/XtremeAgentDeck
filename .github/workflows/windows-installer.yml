@@ -56,10 +56,21 @@ jobs:
           exit $LASTEXITCODE
       - run: ./installer/pack-windows.ps1 -Version $env:VERSION
       - name: Run the UI checks on the packaged app
+        timeout-minutes: 10
+        # The app has no console of its own. Piping its output makes the step wait for it, and puts each check's PASS or
+        # FAIL line, or the error of a crash, in this log. It writes in UTF-8.
         run: |
-          $app = Start-Process -FilePath "artifacts/publish/$env:VERSION/XtremeAgentDeck.exe" `
-            -ArgumentList '--sample-sessions', '--ui-test', 'artifacts/ui/ui.xml' -Wait -PassThru
-          exit $app.ExitCode
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          & "artifacts/publish/$env:VERSION/XtremeAgentDeck.exe" --sample-sessions --ui-test artifacts/ui/ui.xml | Out-Host
+          exit $LASTEXITCODE
+      - name: Keep the report and any screenshots of failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-checks-installer
+          path: artifacts/ui
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer

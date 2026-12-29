@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -103,7 +104,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<Button>("ApproveAndMergeButton") is { Command: { } merge } b && merge.CanExecute(b.CommandParameter), "Approve and merge to be ready");
             Invoke("ApproveAndMergeButton");
             await WaitFor(() => Text("ActionMessage").StartsWith("Merged example/agent-deck#26", StringComparison.Ordinal), "the pull request to be merged");
-            One<TextBox>("ReplyBox").Text = "Name the branch after the ticket's key in lower case.";
+            await TypeReplyAsync("Name the branch after the ticket's key in lower case.");
             await WaitFor(() => One<Button>("SendBackButton").Command is { } back && back.CanExecute(null), "Send back to be ready");
             Invoke("SendBackButton");
             await WaitFor(() => Text("ActionMessage").StartsWith("Sent", StringComparison.Ordinal), "the work to go back to its agent");
@@ -148,9 +149,9 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().All(i => FeedSearch.Matches(i, "relay"))
                 && One<ItemsControl>("FeedItems").Items.Count == 1, "the one feed item about the relay");
             One<TextBox>("SearchBox").Text = "";
-            Press(Find("FeedSourceButton").OfType<Button>().First(b => b.DataContext is FeedSourceChoice { Name: "Outlook" }));
+            await PickFeedSourceAsync("Outlook");
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 2, "the two emails");
-            Press(Find("FeedSourceButton").OfType<Button>().First(b => b.DataContext is FeedSourceChoice { Name: FeedSourceChoice.AllName }));
+            await PickFeedSourceAsync(FeedSourceChoice.AllName);
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 12, "every source again");
             One<CheckBox>("FeedUnreadOnly").IsChecked = true;
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count is > 0 and < 12
@@ -234,7 +235,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => IsShown("InboxPanel") && One<ItemsControl>("ApprovalList").Items.Count == 3, "the push in the inbox");
             var push = (Approval)One<ItemsControl>("ApprovalList").Items[0];
             Same(push.Guard, "Push", "guard on the first approval");
-            Expect(Text("InboxText"), "(3)");
+            await WaitFor(() => Text("InboxText").Contains("(3)", StringComparison.Ordinal), "the Inbox button to count three");
             await WaitFor(() => Find("ApprovalGuard").Any(), "the guard on the approval");
             await Shot("inbox-never-without-you");
             Button ApprovePush() => Find("ApproveButton").OfType<Button>().First(b => b.CommandParameter is string id && id == push.Id);
@@ -272,6 +273,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
+        var lastSessionStarted = DateTime.UtcNow;
         await Check("Work beyond the agent limit waits for a free slot, and starts when there is room", async () =>
         {
             Invoke("AutopilotButton");
@@ -295,6 +297,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("SaveLimitsButton");
             await WaitFor(() => Text("SlotsText").Contains("of 12 agents running", StringComparison.Ordinal), "the limit to be twelve");
             await WaitFor(() => !Text("SlotsText").Contains("waiting for a free slot", StringComparison.Ordinal), "the waiting work to start");
+            lastSessionStarted = DateTime.UtcNow;
             Invoke("AutopilotBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
@@ -325,7 +328,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             // Devices: a code for one of your own devices, or a read-only one for a teammate.
             Invoke("OpenDevicesButton");
             await WaitFor(() => IsShown("StartViewerPairingButton") && One<Button>("StartViewerPairingButton").Command is { } c && c.CanExecute(null), "Devices, ready");
-            Expect(Text("SharedScopeText"), "Shares every session");
+            await WaitFor(() => Text("SharedScopeText").StartsWith("Shares every session", StringComparison.Ordinal), "what is shared");
             await WaitFor(() => One<Button>("DevicesBackButton").Command is { } back && back.CanExecute(null), "Devices to be ready to go back");
             Invoke("DevicesBackButton");
             await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings again");
@@ -702,7 +705,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<Button>("CleanWorktreesButton").Command is { } c && c.CanExecute(null), "Clean up to be ready");
             Invoke("CleanWorktreesButton");
             await WaitFor(() => Text("AutopilotMessage").StartsWith("Removed 2 worktrees.", StringComparison.Ordinal), "the two merged worktrees to go");
-            Same(One<ItemsControl>("WorktreeList").Items.Cast<WorktreeInfo>().All(w => !w.CanClean), true, "only worktrees that hold work left");
+            await WaitFor(() => One<ItemsControl>("WorktreeList").Items.Cast<WorktreeInfo>().All(w => !w.CanClean), "only worktrees that hold work to be left");
             Invoke("AutopilotBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
             InvokeCard("Show the daily spend in the header");
@@ -713,6 +716,11 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("Every control on every screen has a name for screen readers, and Tab moves through the board", async () =>
         {
+            // The last sample session asks for permission eight seconds after it starts, which draws its column again.
+            // Let that happen first: the stops below are kept as buttons, and would be replaced halfway.
+            await WaitFor(() => DateTime.UtcNow > lastSessionStarted.AddSeconds(10)
+                || VisibleCards().Any(b => b.DataContext is CardView { Title: "Sample ticket 3 that arrived just now", IsUrgent: true }), "the last sample session to ask for permission");
+            await CardsToSettleAsync();
             NoNameless("the board");
             var card = VisibleCards().First(b => b.DataContext is CardView { Status: SessionStatus.NeedsYou });
             var spoken = AutomationProperties.GetName(card);
@@ -744,6 +752,25 @@ public sealed class UiSelfTest(Window window, string reportPath)
             NoNameless("a card's details");
             Invoke("CloseDetailsButton");
             await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is Button { DataContext: CardView { Id: var id } } && id == cardId, "the focus to come back to the card");
+
+            // When a project or a card changes place, its cards are drawn again with new buttons: the focus stays on its card.
+            var lanes = All(window.Content!).OfType<ItemsControl>().Select(c => c.ItemsSource).OfType<ObservableCollection<LaneView>>().First();
+            await MoveLastLaneFirst();
+            await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is Button { DataContext: CardView { Id: var id } } && id == cardId, "the focus to stay on its card when the cards are drawn again");
+
+            // But it isn't taken back once it was moved elsewhere.
+            One<TextBox>("SearchBox").Focus(FocusState.Keyboard);
+            await MoveLastLaneFirst();
+            await CardsToSettleAsync();
+            Same(FocusManager.GetFocusedElement(window.Content!.XamlRoot!) == One<TextBox>("SearchBox"), true, "the focus left in the search box");
+
+            async Task MoveLastLaneFirst()
+            {
+                Same(lanes.Count > 1, true, "more than one project on the board");
+                var before = VisibleCards();
+                lanes.Move(lanes.Count - 1, 0);
+                await WaitFor(() => VisibleCards() is { Count: > 0 } now && !now.Intersect(before).Any(), "the cards to be drawn again");
+            }
 
             foreach (var (open, panel, close) in new[] { ("InboxButton", "InboxPanel", "CloseInboxButton"), ("NewSessionButton", "NewSessionPanel", "CloseNewSessionButton"), ("ReportButton", "ReportPanel", "CloseReportButton"), ("ShelfButton", "ShelfPanel", "CloseShelfButton") })
             {
@@ -836,6 +863,38 @@ public sealed class UiSelfTest(Window window, string reportPath)
     {
         One<TextBox>("MaxAgentsBox").Text = agents;
         await WaitFor(() => Text("LimitsUnsavedText") == "Not saved yet.", $"the limit of {agents} to reach the screen's model");
+    }
+
+    /// <summary>
+    /// Picks a source in the Feed. The source buttons are drawn again whenever the Feed changes, and a new one gets its
+    /// command a moment after it appears: a click before that does nothing.
+    /// </summary>
+    private async Task PickFeedSourceAsync(string name)
+    {
+        Button? Ready() => Find("FeedSourceButton").OfType<Button>()
+            .FirstOrDefault(b => b.DataContext is FeedSourceChoice choice && choice.Name == name && b.Command?.CanExecute(b.CommandParameter) == true);
+        await WaitFor(() => Ready() is not null, $"the Feed's {name} button to be ready");
+        Press(Ready()!);
+    }
+
+    /// <summary>
+    /// Types a reply and waits until the words have reached the model: a click right after typing would otherwise send
+    /// what was there before.
+    /// </summary>
+    private async Task TypeReplyAsync(string reply)
+    {
+        One<TextBox>("ReplyBox").Text = reply;
+        var board = ((BoardViewModel)One<FrameworkElement>("ReplyBox").DataContext).Model;
+        var until = DateTime.UtcNow + Wait;
+        while (await board.ReplyText != reply)
+        {
+            if (DateTime.UtcNow > until)
+            {
+                throw new UiCheckFailed($"Waited {Wait.TotalSeconds:0} s for the reply to reach the screen's model.");
+            }
+
+            await Task.Delay(100);
+        }
     }
 
     /// <summary>
@@ -1000,6 +1059,19 @@ public sealed class UiSelfTest(Window window, string reportPath)
         }
 
         return false;
+    }
+
+    /// <summary>Waits until the board has kept the same card buttons for a moment.</summary>
+    private async Task CardsToSettleAsync()
+    {
+        List<Button> before;
+        var until = DateTime.UtcNow + Wait;
+        do
+        {
+            before = VisibleCards();
+            await Task.Delay(300);
+        }
+        while (!before.SequenceEqual(VisibleCards()) && DateTime.UtcNow < until);
     }
 
     private static bool HasName(Control c) =>
