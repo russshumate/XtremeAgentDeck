@@ -21,6 +21,9 @@ public sealed class UiTestReport
     /// <summary>0 when every check passed, 1 otherwise (none run counts as a failure).</summary>
     public int ExitCode => AllPassed ? 0 : 1;
 
+    /// <summary>How many checks have run.</summary>
+    public int Count => _checks.Count;
+
     /// <summary>
     /// Runs one check: it passes unless it throws. A failing check can leave a screenshot, taken first, and then
     /// <paramref name="recover"/> puts the app back where the next check starts, so one failure doesn't fail the rest.

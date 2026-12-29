@@ -470,6 +470,37 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => pops.Open.Count == 0 && pops.Saved.Windows.Count == 0, "every window closed and forgotten");
         });
 
+        await Check("The dashboard opens beside the feed with the key figures on top, follows the range and the scope, and pops out", async () =>
+        {
+            Invoke("DashboardButton");
+            await WaitFor(() => IsShown("Dashboard") && VisibleCards().Count == 0, "the dashboard in place of the board");
+            await WaitFor(() => Find("KeyFigure").Count() >= 4, "the key figures");
+            Expect(Text("DashboardHeading"), "Last 7 days", "All sessions");
+            var figures = Find("KeyFigure").Select(AutomationProperties.GetName).ToList();
+            Same(figures.Any(f => f.StartsWith("Tickets closed: ", StringComparison.Ordinal) && !f.StartsWith("Tickets closed: 0", StringComparison.Ordinal)), true, "tickets closed in the last 7 days");
+            Same(figures.Any(f => f.StartsWith("Sessions run: ", StringComparison.Ordinal)), true, "sessions run");
+            var week = Find("KeyFigureValue").OfType<TextBlock>().First().Text;
+            One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 30 days";
+            await WaitFor(() => Text("DashboardHeading").StartsWith("Last 30 days", StringComparison.Ordinal), "the 30-day range");
+            await WaitFor(() => int.Parse(Find("KeyFigureValue").OfType<TextBlock>().First().Text) > int.Parse(week), "more tickets closed in 30 days than in 7");
+            One<ComboBox>("DashboardRangePicker").SelectedItem = "Custom";
+            await WaitFor(() => IsShown("DashboardFrom") && IsShown("DashboardTo"), "the two dates of a custom range");
+            One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 7 days";
+            await Shot("dashboard");
+
+            var pops = PopOutWindows.Current ?? throw new UiCheckFailed("No pop-out windows on this desktop.");
+            Invoke("PopOutDashboardButton");
+            await WaitFor(() => pops.Open.ContainsKey("dashboard") && !IsShown("Dashboard") && VisibleCards().Count == 12, "the dashboard in a window of its own, the board back");
+            await WaitFor(() => In(pops.Open["dashboard"]).OfType<FrameworkElement>().Count(e => AutomationProperties.GetAutomationId(e) == "KeyFigure") >= 4, "the key figures there");
+            pops.Close("dashboard");
+            await WaitFor(() => !pops.Open.ContainsKey("dashboard") && pops.Saved.Windows.Count == 0, "the dashboard window closed and forgotten");
+            Invoke("DashboardButton");
+            await WaitFor(() => IsShown("Dashboard"), "the dashboard in the main window again");
+            NoNameless("the dashboard");
+            Invoke("DashboardButton");
+            await WaitFor(() => !IsShown("Dashboard") && VisibleCards().Count == 12, "the board again");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)
@@ -630,7 +661,20 @@ public sealed class UiSelfTest(Window window, string reportPath)
         return _report.ExitCode;
     }
 
-    private Task Check(string name, Func<Task> check) => _report.RunAsync(name, check, Screenshot, BackToBoardAsync);
+    /// <summary>
+    /// Runs a check. With XTREMEAGENTDECK_UI_ONLY set to some words, only the checks whose names have them run (and the
+    /// first, which waits for the board): for working on a few checks without running them all.
+    /// </summary>
+    private Task Check(string name, Func<Task> check)
+    {
+        var only = Environment.GetEnvironmentVariable("XTREMEAGENTDECK_UI_ONLY");
+        if (only is { Length: > 0 } && _report.Count > 0 && !name.Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            return Task.CompletedTask;
+        }
+
+        return _report.RunAsync(name, check, Screenshot, BackToBoardAsync);
+    }
 
     /// <summary>
     /// Types the agent limit and waits until the screen says it isn't saved yet: the words have reached the model, so
@@ -682,6 +726,11 @@ public sealed class UiSelfTest(Window window, string reportPath)
             }
 
             await Task.Delay(100);
+        }
+
+        if (IsShown("DashboardHost"))
+        {
+            Invoke("DashboardButton");
         }
 
         string[] panels = ["WelcomePanel", "DetailsPanel", "InboxPanel", "ShelfPanel", "DigestPanel", "ReportPanel", "ActPanel", "NewSessionPanel"];

@@ -655,6 +655,86 @@
       </Grid>
     </DataTemplate>
 
+    <!-- One key figure at the top of the dashboard. -->
+    <DataTemplate x:Key="KeyFigureTemplate">
+      <Border MinWidth="150" Padding="14,10" CornerRadius="8"
+              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+              AutomationProperties.Name="{Binding Name}"
+              AutomationProperties.AutomationId="KeyFigure">
+        <StackPanel Spacing="2">
+          <TextBlock Text="{Binding Label}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+          <TextBlock Text="{Binding Value}" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.AutomationId="KeyFigureValue" />
+          <TextBlock Text="{Binding Note}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <!-- The dashboard: the range and scope, the key figures, then the charts. In the main window or one of its own. -->
+    <DataTemplate x:Key="DashboardTemplate">
+      <Grid RowDefinitions="Auto,*" AutomationProperties.AutomationId="Dashboard">
+        <StackPanel Padding="24,8,24,8" Spacing="6">
+          <controls:WrapRow Spacing="8">
+            <TextBlock Text="Dashboard" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center" Margin="0,0,8,0"
+                       AutomationProperties.HeadingLevel="Level1" AutomationProperties.AutomationId="DashboardTitle" />
+            <ComboBox ItemsSource="{Binding DashboardRanges}"
+                      SelectedItem="{Binding DashboardRangeName, Mode=TwoWay}"
+                      MinWidth="150"
+                      ToolTipService.ToolTip="Which days to look at"
+                      AutomationProperties.Name="Date range"
+                      AutomationProperties.AutomationId="DashboardRangePicker" />
+            <DatePicker Date="{Binding DashboardFrom, Mode=TwoWay}"
+                        Visibility="{Binding DashboardIsCustom, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.Name="From"
+                        AutomationProperties.AutomationId="DashboardFrom" />
+            <DatePicker Date="{Binding DashboardTo, Mode=TwoWay}"
+                        Visibility="{Binding DashboardIsCustom, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.Name="To"
+                        AutomationProperties.AutomationId="DashboardTo" />
+            <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PopOut}"
+                    CommandParameter="dashboard"
+                    Visibility="{Binding ShowsDashboardPopOut, Converter={StaticResource BoolToVisibility}}"
+                    ToolTipService.ToolTip="Open the dashboard in a window of its own, to put on another screen"
+                    AutomationProperties.Name="Pop out the dashboard"
+                    AutomationProperties.AutomationId="PopOutDashboardButton">
+              <FontIcon Glyph="&#xE8A7;" FontSize="14" />
+            </Button>
+          </controls:WrapRow>
+          <TextBlock Text="{Binding Dashboard.Heading}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="DashboardHeading" />
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" AutomationProperties.AutomationId="DashboardScroller">
+          <StackPanel x:Name="DashboardSections" Padding="24,4,24,24" Spacing="16">
+            <TextBlock Text="{Binding DashboardProblem}" TextWrapping="WrapWholeWords"
+                       Visibility="{Binding HasDashboardProblem, Converter={StaticResource BoolToVisibility}}"
+                       AutomationProperties.AutomationId="DashboardProblem" />
+            <ItemsControl ItemsSource="{Binding DashboardFigures}" ItemTemplate="{StaticResource KeyFigureTemplate}" IsTabStop="False"
+                          AutomationProperties.Name="Key figures"
+                          AutomationProperties.AutomationId="KeyFigures">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <controls:WrapRow Spacing="10" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <TextBlock Text="{Binding Dashboard.EmptyText}" TextWrapping="WrapWholeWords"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Visibility="{Binding Dashboard.IsEmpty, Converter={StaticResource BoolToVisibility}}"
+                       AutomationProperties.AutomationId="DashboardEmpty" />
+            <!-- Charts -->
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </DataTemplate>
+
+    <!-- The dashboard in a window of its own. -->
+    <DataTemplate x:Key="PoppedDashboardTemplate">
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DashboardTemplate}" Padding="0,8,0,0"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False" />
+    </DataTemplate>
+
     <!-- The feed in a window of its own. -->
     <DataTemplate x:Key="PoppedFeedTemplate">
       <ContentControl Content="{Binding}" ContentTemplate="{StaticResource FeedPanelTemplate}" Margin="16"
@@ -840,6 +920,19 @@
                 AutomationProperties.AutomationId="PopOutBoardButton">
           <FontIcon Glyph="&#xE8A7;" FontSize="14" />
         </Button>
+        <Button Command="{Binding ToggleDashboard}"
+                ToolTipService.ToolTip="The dashboard: tickets, sessions and pull requests over time, and what they cost (Ctrl+D)"
+                AutomationProperties.Name="Dashboard"
+                AutomationProperties.AutomationId="DashboardButton">
+          <Button.KeyboardAccelerators>
+            <KeyboardAccelerator Key="D" Modifiers="Control" />
+          </Button.KeyboardAccelerators>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE9D2;" FontSize="16" />
+            <TextBlock Text="{Binding DashboardButtonText}" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
+                       AutomationProperties.AutomationId="DashboardButtonText" />
+          </StackPanel>
+        </Button>
         <Button x:Name="FeedButton"
                 Command="{Binding ToggleFeed}"
                 ToolTipService.ToolTip="Show or hide the feed"
@@ -1000,6 +1093,7 @@
                   Grid.Column="1"
                   AutomationProperties.AutomationId="WideBoard">
       <ItemsControl x:Name="WideLanes"
+                    Visibility="{Binding BoardInMain, Converter={StaticResource BoolToVisibility}}"
                     ItemsSource="{Binding Board.Lanes}"
                     ItemTemplate="{StaticResource WideLaneTemplate}"
                     Padding="24,0,24,24"
@@ -1014,7 +1108,7 @@
                   AutomationProperties.AutomationId="NarrowBoard">
       <ItemsControl x:Name="NarrowLanes"
                     ItemsSource="{Binding Board.Lanes}"
-                    Visibility="{Binding PhoneBoardTab, Converter={StaticResource BoolToVisibility}}"
+                    Visibility="{Binding PhoneBoardShown, Converter={StaticResource BoolToVisibility}}"
                     ItemTemplate="{StaticResource NarrowLaneTemplate}"
                     Padding="12,0,12,16"
                     IsTabStop="False" />
@@ -1072,6 +1166,18 @@
                       IsTabStop="False"
                       AutomationProperties.AutomationId="PhoneFeedPanel" />
     </Border>
+
+    <!-- The dashboard, over the board in the main window, beside the feed. -->
+    <Grid x:Name="DashboardHost"
+          Grid.Row="1"
+          Grid.RowSpan="2"
+          Grid.Column="1"
+          Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+          Visibility="{Binding DashboardInMain, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="DashboardHost">
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource DashboardTemplate}"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False" />
+    </Grid>
 
     <!-- The side panel: an open card's details, or a new session. Beside the board, or a page of its own. -->
     <Grid x:Name="SidePanel"
