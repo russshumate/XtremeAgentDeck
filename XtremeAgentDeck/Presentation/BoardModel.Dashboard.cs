@@ -46,6 +46,9 @@ public partial record BoardModel
         await DashboardOpen.UpdateAsync(open => !open, ct);
     }
 
+    /// <summary>On a phone: the Dashboard tab, beside Board and Feed.</summary>
+    public async ValueTask ShowDashboardTab(CancellationToken ct) => await DashboardOpen.UpdateAsync(_ => true, ct);
+
     public async ValueTask CloseDashboard(CancellationToken ct) => await DashboardOpen.UpdateAsync(_ => false, ct);
 
     // ── Range ─────────────────────────────────────────────────────────────────

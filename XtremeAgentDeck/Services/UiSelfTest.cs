@@ -606,6 +606,31 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("dashboard-weekly-summary", "SummarySection");
         });
 
+        await Check("Dashboard on a phone: a tab beside Board and Feed, key figures first, then one chart per screen", async () =>
+        {
+            await ClearNotificationsAsync();
+            await ResizeAsync(420, 860);
+            await WaitFor(() => IsShown("DashboardTabButton"), "the Dashboard tab");
+            Invoke("DashboardTabButton");
+            await WaitFor(() => IsShown("Dashboard") && IsShown("BoardTabButton") && VisibleCards().Count == 0, "the dashboard under the tabs");
+            var pager = One<Controls.DashboardPager>("DashboardPager");
+            await WaitFor(() => pager.IsPaged && IsShown("DashboardNextButton"), "one section at a time");
+            Same(pager.Titles.First(), "Key figures", "the key figures first");
+            Same(pager.Index, 0, "the first page");
+            await WaitFor(() => Find("KeyFigure").Count() >= 4 && !IsShown("TicketsClosedSection"), "only the key figures");
+            await Shot("dashboard-phone-key-figures");
+            Invoke("DashboardNextButton");
+            await WaitFor(() => IsShown("TicketsClosedSection") && !IsShown("KeyFigures") && Text("DashboardPage").StartsWith("Tickets closed · 2 of", StringComparison.Ordinal), "the first chart on a screen of its own");
+            await Shot("dashboard-phone-chart");
+            pager.Show(pager.Titles.Count - 1);
+            await WaitFor(() => IsShown("SummarySection") && !One<Button>("DashboardNextButton").IsEnabled, "the last page, with no Next");
+            NoNameless("the dashboard on a phone");
+            Invoke("BoardTabButton");
+            await WaitFor(() => !IsShown("Dashboard") && VisibleCards().Count > 0, "the board tab again");
+            await ResizeAsync(1440, 900);
+            await WaitFor(() => IsShown("WideBoard") && VisibleCards().Count == 12, "the wide board");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)
