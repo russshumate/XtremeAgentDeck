@@ -485,7 +485,7 @@ public partial record BoardModel(
     public IState<bool> FeedOpen => State<bool>.Value(this, () => true);
 
     /// <summary>True while the feed column shows: it steps aside while the side panel is open, so the board keeps its width.</summary>
-    public IFeed<bool> FeedColumnShown => Feed.Combine(FeedOpen, IsSidePanelOpen).Select(x => x.Item1 && !x.Item2);
+    public IFeed<bool> FeedColumnShown => Feed.Combine(FeedOpen, IsSidePanelOpen, FeedPoppedOut).Select(x => x.Item1 && !x.Item2 && !x.Item3);
 
     /// <summary>On a phone: true while the feed tab shows instead of the board.</summary>
     public IState<bool> PhoneFeedTab => State<bool>.Value(this, () => false);
@@ -608,7 +608,7 @@ public partial record BoardModel(
 
     /// <summary>True while a panel other than the welcome is open: the welcome waits behind it.</summary>
     private IFeed<bool> OtherPanelOpen =>
-        Feed.Combine(Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6), DigestOpen)
+        Feed.Combine(Feed.Combine(DetailsInPanel, NewSessionOpen, InboxInPanel, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6), DigestOpen)
             .Select(x => x.Item1 || x.Item2);
 
     /// <summary>True while the welcome shows in the side panel.</summary>

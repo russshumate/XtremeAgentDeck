@@ -427,6 +427,49 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
 
+        await Check("The feed, a card's details, the board and the approvals pop out into windows of their own, stay live, are remembered, and come back when closed", async () =>
+        {
+            var pops = PopOutWindows.Current ?? throw new UiCheckFailed("No pop-out windows on this desktop.");
+            await ClearNotificationsAsync();
+
+            Invoke("PopOutFeedButton");
+            await WaitFor(() => pops.Open.ContainsKey("feed") && !IsShown("FeedPanel"), "the feed in a window of its own");
+            await WaitFor(() => In(pops.Open["feed"]).OfType<ItemsControl>().Any(i => AutomationProperties.GetAutomationId(i) == "FeedItems" && i.Items.Count > 0), "the feed's items there");
+
+            var titles = VisibleCards().Select(b => ((CardView)b.DataContext).Title).Distinct().Take(2).ToList();
+            InvokeCard(titles[0]);
+            await WaitFor(() => IsShown("DetailsPanel") && One<Button>("PopOutDetailsButton").Command is { } c && c.CanExecute("details"), "the details beside the board");
+            Invoke("PopOutDetailsButton");
+            await WaitFor(() => pops.Open.ContainsKey("details") && !IsShown("DetailsPanel"), "the details in a window of their own");
+            await WaitFor(() => DetailsTitleIn(pops.Open["details"]) == titles[0], "the first card's details there");
+            InvokeCard(titles[1]);
+            await WaitFor(() => DetailsTitleIn(pops.Open["details"]) == titles[1] && !IsShown("DetailsPanel"), "the next card opened there, live");
+            await Shot("popped-out-details", root: pops.Open["details"].Content);
+
+            Invoke("PopOutBoardButton");
+            await WaitFor(() => pops.Open.ContainsKey("board") && In(pops.Open["board"]).OfType<Button>().Count(b => b.DataContext is CardView) >= 10, "the board in a window of its own");
+
+            Invoke("InboxButton");
+            await WaitFor(() => IsShown("InboxPanel") && One<Button>("PopOutInboxButton").Command is { } c && c.CanExecute("inbox"), "the inbox");
+            Invoke("PopOutInboxButton");
+            await WaitFor(() => pops.Open.ContainsKey("inbox") && !IsShown("InboxPanel")
+                && In(pops.Open["inbox"]).OfType<ItemsControl>().Any(i => AutomationProperties.GetAutomationId(i) == "ApprovalList" && i.Items.Count > 0), "the approvals in a window of their own");
+
+            await WaitFor(() => pops.Saved.Windows.Count == 4, "where the four windows are, kept for the next start");
+            await Shot("popped-out-feed", root: pops.Open["feed"].Content);
+
+            pops.Close("feed");
+            await WaitFor(() => IsShown("FeedPanel") && !pops.Open.ContainsKey("feed"), "the feed back beside the board");
+            pops.Close("details");
+            await WaitFor(() => !pops.Open.ContainsKey("details"), "the details window to close");
+            InvokeCard(titles[1]);
+            await WaitFor(() => IsShown("DetailsPanel"), "a card's details back beside the board");
+            Invoke("CloseDetailsButton");
+            pops.Close("board");
+            pops.Close("inbox");
+            await WaitFor(() => pops.Open.Count == 0 && pops.Saved.Windows.Count == 0, "every window closed and forgotten");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)
@@ -617,6 +660,11 @@ public sealed class UiSelfTest(Window window, string reportPath)
     /// </summary>
     private async Task BackToBoardAsync()
     {
+        foreach (var view in PopOutWindows.Current?.Open.Keys.ToList() ?? [])
+        {
+            PopOutWindows.Current!.Close(view);
+        }
+
         await ResizeAsync(1440, 900);
         string[] backs = ["DevicesBackButton", "SettingsBackButton", "AutopilotBackButton"];
         var until = DateTime.UtcNow + Wait;
@@ -650,7 +698,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
     /// With XTREMEAGENTDECK_UI_SHOTS set to a folder, keeps a named picture of the window at this point, for the
     /// progress screenshots; otherwise does nothing. A picture never replaces one already there.
     /// </summary>
-    private async Task Shot(string name, string? scrollTo = null)
+    private async Task Shot(string name, string? scrollTo = null, UIElement? root = null)
     {
         if (Environment.GetEnvironmentVariable("XTREMEAGENTDECK_UI_SHOTS") is not { Length: > 0 } folder)
         {
@@ -672,7 +720,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
         try
         {
             var bitmap = new RenderTargetBitmap();
-            await bitmap.RenderAsync((UIElement)window.Content!);
+            await bitmap.RenderAsync(root ?? (UIElement)window.Content!);
             var pixels = (await bitmap.GetPixelsAsync()).ToArray();
             Directory.CreateDirectory(folder);
             await File.WriteAllBytesAsync(path, PngWriter.FromBgra(pixels, bitmap.PixelWidth, bitmap.PixelHeight));
@@ -700,6 +748,26 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Console.WriteLine($"No screenshot for {name}: {e.Message}");
             return null;
         }
+    }
+
+    // ── Windows of their own ──
+
+    /// <summary>The visible elements of another window, such as a pop-out.</summary>
+    private static IEnumerable<FrameworkElement> In(Window other) =>
+        other.Content is null ? [] : All(other.Content).OfType<FrameworkElement>().Where(IsVisible);
+
+    /// <summary>The title of the card whose details a window shows.</summary>
+    private static string? DetailsTitleIn(Window other)
+    {
+        var views = In(other).OfType<XtremeAgentDeck.Controls.SessionDetailsView>().ToList();
+        static object? Get(object? on, string name) => on?.GetType().GetProperty(name)?.GetValue(on);
+        var title = views.Select(v => Get(Get(v.DataContext, "Card"), "Title") as string).FirstOrDefault(t => t is { Length: > 0 });
+        if (title is null)
+        {
+            Console.WriteLine($"Details window: {views.Count} views, contexts {string.Join(", ", views.Select(v => v.DataContext?.GetType().Name ?? "null"))}");
+        }
+
+        return title;
     }
 
     // ── Screen readers: every control says what it is ──

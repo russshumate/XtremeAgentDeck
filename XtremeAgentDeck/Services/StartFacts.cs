@@ -57,3 +57,14 @@ public static class WelcomeRequest
     /// <summary>True once per request.</summary>
     public static bool Take() => Interlocked.Exchange(ref _pending, 0) == 1;
 }
+
+/// <summary>A view asked to pop out into a window of its own; the board's page makes the window.</summary>
+public static class PopOutRequests
+{
+    /// <summary>Views open in windows of their own on the desktop; browsers and phones keep one window.</summary>
+    public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+
+    public static event Action<string>? Asked;
+
+    public static void Ask(string view) => Asked?.Invoke(view);
+}

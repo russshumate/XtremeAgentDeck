@@ -18,6 +18,15 @@ public sealed partial class BoardPage : Page
 
         // A side panel takes the keyboard focus when it opens, and gives it back to where it was when it closes, so a
         // keyboard or screen reader user lands in the panel and isn't left at the top of the page after it.
+        // Views popped out into windows of their own last time open again, once the board's model is here.
+        DataContextChanged += (_, e) =>
+        {
+            if (e.NewValue is not null)
+            {
+                PopOutWindows.StartFor(this);
+            }
+        };
+
         foreach (var panel in new FrameworkElement[] { DetailsPanel, WelcomePanel, DigestPanel, InboxPanel, ShelfPanel, ActPanel, ReportPanel, NewSessionPanel })
         {
             panel.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => OnPanelShownOrHidden(panel));
