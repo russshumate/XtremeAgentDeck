@@ -97,6 +97,11 @@ Phase 4, the host on its own: triggers, guardrails, following work to the finish
 - `while-you-were-away.png` (sample): the digest: what finished, what shipped, what is stuck, and what needs you first.
 - `housekeeping-worktrees.png` (sample): the worktrees made for sessions, which can go and which stay, with the disk space and the clean-up rule.
 
+Installing and updating on Windows, with a made-up new version (`--sample-sessions`).
+
+- `settings-new-version-ready.png` (sample): Settings > About, with a new version downloaded and Restart to update.
+- `restart-to-update.png` (sample): the board offering to restart into the new version.
+
 ## 2026-12-29
 
 Phase 5, polish: keyboard and screen readers, high contrast and reduced motion, the first-run welcome, the final Settings, and pop-out windows. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI checks (`XTREMEAGENTDECK_UI_SHOTS`); the high contrast ones also with `--high-contrast`.

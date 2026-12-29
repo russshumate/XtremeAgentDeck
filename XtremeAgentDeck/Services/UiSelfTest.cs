@@ -393,11 +393,11 @@ public sealed class UiSelfTest(Window window, string reportPath)
         {
             Invoke("SettingsButton");
             await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings to be ready");
-            string[] sections = ["WelcomeSection", "ConnectionsSection", "BoardSection", "DisplaySection", "AgentsSection", "AutopilotSection", "DevicesSection", "NotificationsSection", "PrivacySection"];
+            string[] sections = ["WelcomeSection", "ConnectionsSection", "BoardSection", "DisplaySection", "AgentsSection", "AutopilotSection", "DevicesSection", "NotificationsSection", "PrivacySection", "AboutSection"];
             await WaitFor(() => sections.All(IsShown), "every section");
             var tops = sections.Select(id => One<FrameworkElement>(id).TransformToVisual(window.Content!).TransformPoint(default).Y).ToList();
             Same(tops.SequenceEqual(tops.Order()), true, "sections in order");
-            Same(One<Panel>("SettingsJumps").Children.Count, 8, "links to the sections");
+            Same(One<Panel>("SettingsJumps").Children.Count, 9, "links to the sections");
             await WaitFor(() => One<ItemsControl>("AutopilotLines").Items.Count == 3, "the Autopilot in three lines");
             Expect(Text("AgentToolText"), "Claude Code found on this desktop");
             await Shot("settings-sections");
@@ -534,7 +534,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
         await Check("Housekeeping lists the worktrees, cleans up only what may go, and a finished card tidies up and archives in one click", async () =>
         {
             Invoke("AutopilotButton");
-            await WaitFor(() => Text("HousekeepingText").StartsWith("5 worktrees", StringComparison.Ordinal) && One<ItemsControl>("WorktreeList").Items.Count == 5, "the five sample worktrees");
+            await WaitFor(() => Text("HousekeepingText").StartsWith("5 worktrees", StringComparison.Ordinal) && Text("HousekeepingText").Contains(" free", StringComparison.Ordinal) && One<ItemsControl>("WorktreeList").Items.Count == 5, "the five sample worktrees");
             Expect(Text("HousekeepingText"), "2 can be cleaned up", "42.0 GB free");
             await Shot("housekeeping-worktrees", "HousekeepingSection");
             await WaitFor(() => One<Button>("CleanWorktreesButton").Command is { } c && c.CanExecute(null), "Clean up to be ready");
@@ -615,6 +615,26 @@ public sealed class UiSelfTest(Window window, string reportPath)
                 Invoke(back);
                 await WaitFor(() => Find("BoardSummary").Any(), "the board");
             }
+        });
+
+        await Check("A new version is found from Settings, and the board offers to restart into it", async () =>
+        {
+            Same(IsShown("RestartToUpdateButton"), false, "nothing to restart for yet");
+            Invoke("SettingsButton");
+            await WaitFor(() => Find("CheckForUpdatesButton").OfType<Button>().FirstOrDefault()?.Command is { } c && c.CanExecute(null), "Settings, ready to look for a new version");
+            Expect(Text("VersionText"), "XtremeAgentDeck ");
+            await WaitFor(() => Text("UpdateText") == "You have the newest version.", "the look at start to have found nothing");
+            Invoke("CheckForUpdatesButton");
+            await WaitFor(() => Text("UpdateText").StartsWith("Version 9.9.9 is ready.", StringComparison.Ordinal) && IsShown("SettingsRestartToUpdateButton"), "the new version");
+            await Shot("settings-new-version-ready", "AboutSection");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings to be ready to go back");
+            Invoke("SettingsBackButton");
+            await WaitFor(() => Find("BoardSummary").Any() && IsShown("RestartToUpdateButton"), "the board, offering to restart");
+            await Shot("restart-to-update");
+            await WaitFor(() => One<Button>("RestartToUpdateButton").Command is { } r && r.CanExecute(null), "Restart to update to be ready");
+            Invoke("RestartToUpdateButton");
+            await WaitFor(() => Text("StopAllMessage").Contains("Click again to restart anyway.", StringComparison.Ordinal)
+                || Text("StopAllMessage").StartsWith("The samples stay open", StringComparison.Ordinal), "the click to be answered");
         });
 
         await Check("A narrow window stacks the board", async () =>

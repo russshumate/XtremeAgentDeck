@@ -18,4 +18,5 @@ global using XtremeAgentDeck.Core.Settings;
 global using XtremeAgentDeck.Services;
 global using XtremeAgentDeck.Core.Remote;
 global using XtremeAgentDeck.Core.Automation;
+global using XtremeAgentDeck.Core.Updates;
 [assembly: Uno.Extensions.Reactive.Config.BindableGenerationTool(3)]

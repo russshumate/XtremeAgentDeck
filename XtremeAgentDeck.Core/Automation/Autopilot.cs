@@ -407,7 +407,7 @@ public sealed class Autopilot : IHostAutomation
         _ = FollowAsync(force: true, ct).AsTask();
         if (WorktreeKeeper is not null)
         {
-            _ = Task.Run(async () => await ScanAsync(ct), ct);
+            _ = Task.Run(() => ScanAtStartAsync(ct), ct);
         }
         try
         {
@@ -427,6 +427,39 @@ public sealed class Autopilot : IHostAutomation
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+        }
+    }
+
+    /// <summary>
+    /// The first look at the worktrees. The sessions say which repositories to look in, and may not be read yet: then it
+    /// looks once more when they are, rather than leave the list half empty until the next look.
+    /// </summary>
+    private async Task ScanAtStartAsync(CancellationToken ct)
+    {
+        var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool HasSessions() => _engine.Cards.Any(c => c.Folder.Length > 0);
+        void OnBoard(object? sender, BoardDelta e)
+        {
+            if (HasSessions())
+            {
+                read.TrySetResult();
+            }
+        }
+
+        _engine.BoardChanged += OnBoard;
+        try
+        {
+            var early = !HasSessions();
+            await ScanAsync(ct);
+            if (early)
+            {
+                await read.Task.WaitAsync(ct);
+                await ScanAsync(ct);
+            }
+        }
+        finally
+        {
+            _engine.BoardChanged -= OnBoard;
         }
     }
 

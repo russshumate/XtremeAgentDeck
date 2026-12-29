@@ -68,6 +68,7 @@
           <HyperlinkButton Content="Devices" Tag="DevicesSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Devices" />
           <HyperlinkButton Content="Notifications" Tag="NotificationsSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Notifications" />
           <HyperlinkButton Content="Privacy" Tag="PrivacySection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Privacy" />
+          <HyperlinkButton Content="About" Tag="AboutSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to About" />
         </controls:WrapRow>
 
         <!-- Getting started: the first-run welcome, again. -->
@@ -570,6 +571,38 @@
               <Button Command="{Binding SavePrivacy}" Content="Save" AutomationProperties.AutomationId="SavePrivacyButton" />
               <TextBlock Text="{Binding PrivacyMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                          AutomationProperties.AutomationId="PrivacyMessage" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- About: the version, and updates. -->
+        <StackPanel Spacing="8" x:Name="AboutSection" AutomationProperties.AutomationId="AboutSection">
+          <TextBlock Text="About" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="8">
+              <StackPanel>
+                <TextBlock Text="{Binding VersionText}" Style="{StaticResource BodyTextBlockStyle}" AutomationProperties.AutomationId="VersionText" />
+                <TextBlock Text="{Binding UpdateText}"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="WrapWholeWords"
+                           AutomationProperties.LiveSetting="Polite"
+                           AutomationProperties.AutomationId="UpdateText" />
+              </StackPanel>
+              <controls:WrapRow Spacing="8">
+                <Button Command="{Binding CheckForUpdates}" Content="Check for updates"
+                        Visibility="{Binding CanUpdate, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.AutomationId="CheckForUpdatesButton" />
+                <Button Command="{Binding RestartToUpdate}" Content="Restart to update"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Visibility="{Binding UpdateReady, Converter={StaticResource BoolToVisibility}}"
+                        AutomationProperties.AutomationId="SettingsRestartToUpdateButton" />
+              </controls:WrapRow>
+              <TextBlock Text="{Binding RestartMessage}"
+                         Style="{StaticResource CaptionTextBlockStyle}"
+                         TextWrapping="WrapWholeWords"
+                         AutomationProperties.LiveSetting="Assertive"
+                         AutomationProperties.AutomationId="RestartMessage" />
             </StackPanel>
           </Border>
         </StackPanel>

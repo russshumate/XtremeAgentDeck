@@ -779,6 +779,18 @@
                     HorizontalScrollBarVisibility="Hidden" HorizontalScrollMode="Enabled"
                     VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
       <StackPanel Orientation="Horizontal" Spacing="4">
+        <!-- Only when a new version is downloaded; the app never restarts by itself. -->
+        <Button Command="{Binding RestartToUpdate}"
+                Style="{StaticResource AccentButtonStyle}"
+                Visibility="{Binding UpdateReady, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="A new version is ready: close the app, put it in place and open it again"
+                AutomationProperties.Name="Restart to update"
+                AutomationProperties.AutomationId="RestartToUpdateButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE777;" FontSize="14" />
+            <TextBlock Text="Restart to update" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
         <ComboBox ItemsSource="{Binding ScopeNames}"
                   SelectedItem="{Binding ActiveScope, Mode=TwoWay}"
                   Visibility="{Binding HasScopes, Converter={StaticResource BoolToVisibility}}"

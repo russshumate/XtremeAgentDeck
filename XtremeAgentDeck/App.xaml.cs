@@ -174,6 +174,9 @@ public partial class App : Application
 
                     services.AddSingleton<ScopeSelection>();
 
+                    services.AddSingleton(sp => new AppUpdater(ChooseUpdateFeed(sp), sp.GetRequiredService<TimeProvider>(), Log));
+                    services.AddSingleton<UpdateRestart>();
+
                     // Settings: one file, a section per feature. Tokens go to the operating system's secure store.
                     services.AddSingleton<ISettingsStore>(_ => IsSampleMode() && (!IsCompanionMode() || IsLocalHubMode())
                         ? new InMemorySettingsStore()
@@ -228,6 +231,8 @@ public partial class App : Application
         var remote = Host.Services.GetRequiredService<RemoteAccess>();
         var companion = Host.Services.GetRequiredService<CompanionConnection>();
         _ = remote.IsAvailable ? remote.InitializeAsync(CancellationToken.None) : StartCompanionAsync(companion, invite);
+
+        _ = Host.Services.GetRequiredService<AppUpdater>().RunAsync(CancellationToken.None);
 
         // --ui-test <report.xml>: run the app's own UI checks, write the report, and end with their exit code.
         if (UiSelfTest.ReportPathFromArgs() is { } report)
@@ -288,6 +293,37 @@ public partial class App : Application
         }
 
         return new SampleSessionSource(time);
+    }
+
+    /// <summary>
+    /// Where this copy's new versions come from: the project's releases for an installed copy, made-up ones with the
+    /// sample sessions, none anywhere else.
+    /// </summary>
+    private static IUpdateFeed ChooseUpdateFeed(IServiceProvider services)
+    {
+#if __DESKTOP__
+        return IsSampleMode() ? new SampleUpdateFeed() : new InstalledApp(BuildInfo.UpdateFeed, () => CloseAsync(services));
+#else
+        return new NoUpdateFeed();
+#endif
+    }
+
+    /// <summary>Closes the host's doors before the app ends, without waiting long for one that hangs.</summary>
+    private static async Task CloseAsync(IServiceProvider services)
+    {
+        try
+        {
+            if (services.GetRequiredService<HostRuntime>().Hub is { } hub)
+            {
+                await hub.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            }
+
+            _hubLock?.Dispose();
+        }
+        catch (Exception e)
+        {
+            Log($"Closing before the update failed: {e.Message}");
+        }
     }
 
     /// <summary>

@@ -34,7 +34,7 @@ All are optional. Set them under **Settings > Secrets and variables > Actions**.
 
 - **A signed iOS app (`.ipa`)** needs an Apple Developer account, a distribution certificate and a provisioning profile for the app's identifier (`io.github.russshumate.agentdeck`). Once those exist, the iOS job can publish for `ios-arm64` with `-p:CodesignKey` and `-p:CodesignProvision`, like the macOS job.
 - **macOS notarization** (so Gatekeeper opens the app without a warning) needs an App Store Connect API key or app-specific password; Uno Platform's `-p:PackageFormat=dmg` with `-p:UnoMacOSNotarizeKeychainProfile` does it once that is set up.
-- **Installers**: MSIX for Windows and a snap for Linux are possible with `-p:PackageFormat=msix` and `-p:PackageFormat=snap` (each needs its own signing or tooling); the builds above are plain folders and archives.
+- **Other installers**: the Windows installer, with updates from GitHub releases, has its own workflow, `windows-installer.yml` (see [Make a release](../README.md#make-a-release)). MSIX for Windows and a snap for Linux are possible with `-p:PackageFormat=msix` and `-p:PackageFormat=snap` (each needs its own signing or tooling); the builds above are plain folders and archives.
 
 ## Building one locally
 

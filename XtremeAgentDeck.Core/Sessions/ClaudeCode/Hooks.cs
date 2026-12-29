@@ -585,6 +585,28 @@ public static class HookInstaller
         static string? AfterMarker(string text) => text.IndexOf(Marker, StringComparison.Ordinal) is >= 0 and var at ? text[(at + Marker.Length)..].Trim() : null;
     }
 
+    /// <summary>
+    /// Takes the deck's hooks out when they run this program, for its uninstall; hooks of another copy stay.
+    /// True when something changed.
+    /// </summary>
+    public static bool UninstallProgram(string settingsPath, string program)
+    {
+        if (program.Length == 0 || !File.Exists(settingsPath))
+        {
+            return false;
+        }
+
+        var root = Load(settingsPath);
+        var runsThis = Events.Any(name => (root["hooks"]?[name] as JsonArray)?.Where(IsOurs).Any(entry =>
+            ((JsonArray)entry!["hooks"]!).Any(h => h?["command"]?.GetValue<string>()?.StartsWith($"\"{program}\" {Marker}", StringComparison.OrdinalIgnoreCase) == true)) == true);
+        if (runsThis)
+        {
+            Uninstall(settingsPath);
+        }
+
+        return runsThis;
+    }
+
     /// <summary>Takes the deck's hooks out, leaving everything else as it was.</summary>
     public static void Uninstall(string settingsPath)
     {

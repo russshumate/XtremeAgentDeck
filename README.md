@@ -159,6 +159,24 @@ XtremeAgentDeck is built with AI-assisted development, the subject of the contes
 
 [docs/ai-tools.md](docs/ai-tools.md) is the short description for the submission, with every AI tool used and how the work was checked.
 
+## Install on Windows
+
+Download `XtremeAgentDeck.App-win-Setup.exe` from the newest [release](https://github.com/russshumate/XtremeAgentDeck/releases) and run it. It needs no administrator rights and no .NET, and adds a Start menu and a desktop shortcut. The installer isn't signed yet, so Windows may warn about it the first time: choose **More info**, then **Run anyway**.
+
+The app looks for a new version when it starts and every four hours, and downloads it in the background. **Restart to update** then shows at the top of the board; the app never restarts by itself. **Settings > About** shows the version and has **Check for updates**. Agents keep running through the restart, but while the app is closed nothing stops them at the steps that need you, so it warns first when one is working on its own.
+
+![Restart to update at the top of the board](docs/images/progress/2026-12-28/restart-to-update.png)
+
+Uninstall it from Windows Settings like any other app. That also takes its hooks out of Claude Code's settings. Your settings and history stay, in `%LocalAppData%\XtremeAgentDeck`.
+
+### Make a release
+
+1. In GitHub, open **Actions > Windows installer > Run workflow** on `main`, and give a version higher than the last one, such as `0.1.0`.
+2. It builds the installer, runs the UI checks on the packaged app, and puts the files in a **draft** release. Nobody gets it yet.
+3. Try the installer from the draft, write the release notes, and choose **Publish release**. Installed copies find it on their next look.
+
+To make an installer on your own machine, publishing nothing: `./installer/pack-windows.ps1 -Version 0.1.0`. The files land in `artifacts/installer`.
+
 ## Build and run
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and the Uno Platform tooling. Run [`uno-check`](https://aka.platform.uno/uno-check) once to install what is missing.
