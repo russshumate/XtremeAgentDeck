@@ -772,6 +772,13 @@
                               AutomationProperties.AutomationId="SessionEndings" />
               </StackPanel>
             </Border>
+            <Border Style="{StaticResource DashboardCard}" AutomationProperties.AutomationId="PullRequestsSection">
+              <StackPanel Spacing="8">
+                <ContentControl Content="{Binding Dashboard.PullRequests}" ContentTemplate="{StaticResource ChartCardTemplate}"
+                                HorizontalContentAlignment="Stretch" IsTabStop="False" />
+                <TextBlock Text="{Binding Dashboard.CheckPassText}" TextWrapping="WrapWholeWords" AutomationProperties.AutomationId="CheckPassText" />
+              </StackPanel>
+            </Border>
             <!-- Charts -->
           </StackPanel>
         </ScrollViewer>

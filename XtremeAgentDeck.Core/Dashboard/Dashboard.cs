@@ -119,6 +119,14 @@ public sealed record DashboardReport(DashboardRange Range, string ScopeName)
     /// <summary>XAD-89: how the sessions that ended in the range ended, and how many still run.</summary>
     public ImmutableList<Breakdown> SessionEndings { get; init; } = [];
 
+    /// <summary>XAD-90: pull requests opened and merged each day.</summary>
+    public Chart PullRequests { get; init; } = Chart.Empty;
+
+    /// <summary>XAD-90: how often checks passed on the first run, in percent; null when none finished.</summary>
+    public double? CheckPassRate { get; init; }
+
+    public string CheckPassText { get; init; } = "";
+
     public string EmptyText => IsEmpty ? "Nothing happened in these days yet. The host records tickets, sessions and pull requests as they go." : "";
 }
 
@@ -155,6 +163,7 @@ public static partial class DashboardBuilder
         report = WithTicketsClosed(report, history, input);
         report = WithOpenedClosed(report, history, input);
         report = WithSessions(report, history, input);
+        report = WithPullRequests(report, history, input);
         return report;
     }
 

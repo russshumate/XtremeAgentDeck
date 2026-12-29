@@ -537,6 +537,17 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("dashboard-sessions", "SessionsSection");
         });
 
+        await Check("Dashboard: pull requests opened and merged per day, and how often checks passed on the first run", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("PullRequestsSection");
+            Same(string.Join(",", chart.Series.Select(s => s.Name)), "Opened,Merged", "series");
+            Same(chart.Bars.Sum(b => b.Values[1]) > 0, true, "pull requests merged in the last 7 days");
+            Expect(Text("CheckPassText"), "Checks passed on the first run for", "%");
+            Same(Find("KeyFigure").Any(f => AutomationProperties.GetName(f).StartsWith("Checks passed first time: ", StringComparison.Ordinal)), true, "the pass rate among the key figures");
+            await Shot("dashboard-pull-requests", "PullRequestsSection");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)

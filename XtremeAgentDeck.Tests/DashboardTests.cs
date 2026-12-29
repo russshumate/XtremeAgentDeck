@@ -232,3 +232,33 @@ public partial class DashboardTests
         report.Sessions.Summary.Should().StartWith("4 started, 3 finished. At most 3 ran at once, on Sun Dec 27.");
     }
 }
+
+/// <summary>XAD-90: pull requests merged per day and check pass rate.</summary>
+public partial class DashboardTests
+{
+    [Test]
+    public void Pull_requests_opened_and_merged_each_day_and_the_first_run_pass_rate()
+    {
+        var history = new DailyHistory
+        {
+            PullRequests =
+            [
+                Pr(1, At(3), At(2), ChecksState.Passed),
+                Pr(2, At(3), At(1), ChecksState.Failed),
+                Pr(3, At(1), null, ChecksState.Passed),
+                Pr(4, At(1), null, ChecksState.None),
+                Pr(5, At(20), At(2), ChecksState.Failed),
+            ],
+        };
+
+        var report = Report(history);
+
+        report.PullRequests.Bars[3].Values.Should().Equal(2, 0);
+        report.PullRequests.Bars[4].Values.Should().Equal(0, 2);
+        report.PullRequests.Bars[4].Items.Should().Equal("#1  PR 1 (merged)", "#5  PR 5 (merged)");
+        report.CheckPassRate.Should().BeApproximately(66.67, 0.01, "two of the three opened in the range whose checks finished");
+        report.CheckPassText.Should().Be("Checks passed on the first run for 2 of 3 (67%).");
+        report.PullRequests.Summary.Should().Be("4 opened, 3 merged. Checks passed on the first run for 2 of 3 (67%).");
+        report.Figures.Should().Contain(f => f.Label == "Checks passed first time" && f.Value == "67%" && f.Note == "2 of 3");
+    }
+}
