@@ -177,6 +177,31 @@ public sealed partial class BarChart : UserControl
 
     private Brush SeriesBrush(int index) => BrushOf($"ChartSeries{(index % 3) + 1}Brush");
 
+    /// <summary>
+    /// A bar, or a legend's swatch, for a series. High contrast leaves few colours, so there a series is told apart by its
+    /// shape too: the first filled, the second outlined, the third outlined with dashes.
+    /// </summary>
+    private Rectangle SeriesMark(int index, double width, double height)
+    {
+        var mark = new Rectangle { Width = width, Height = height, RadiusX = 1.5, RadiusY = 1.5 };
+        var brush = SeriesBrush(index);
+        if (!SystemDisplay.Current.HighContrast || index % 3 == 0)
+        {
+            mark.Fill = brush;
+            return mark;
+        }
+
+        mark.Fill = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        mark.Stroke = brush;
+        mark.StrokeThickness = 2;
+        if (index % 3 == 2)
+        {
+            mark.StrokeDashArray = [2, 1.5];
+        }
+
+        return mark;
+    }
+
     private void Draw()
     {
         _plot.Children.Clear();
@@ -235,8 +260,7 @@ public sealed partial class BarChart : UserControl
                     continue;
                 }
 
-                _plot.Children.Add(Placed(new Rectangle { Width = Math.Max(1, barWidth - 1), Height = height, Fill = SeriesBrush(s), RadiusX = 1.5, RadiusY = 1.5 },
-                    x0 + (s * barWidth), PlotHeight - height));
+                _plot.Children.Add(Placed(SeriesMark(s, Math.Max(1, barWidth - 1), height), x0 + (s * barWidth), PlotHeight - height));
             }
 
             // The day under its bar: every one when they fit, else every few.
@@ -303,7 +327,7 @@ public sealed partial class BarChart : UserControl
     {
         for (var s = 0; s < chart.Series.Count; s++)
         {
-            _legend.Children.Add(Key(new Rectangle { Width = 12, Height = 12, Fill = SeriesBrush(s), RadiusX = 2, RadiusY = 2 }, chart.Series[s].Name, text));
+            _legend.Children.Add(Key(SeriesMark(s, 12, 12), chart.Series[s].Name, text));
         }
 
         if (chart.Reference is { } reference)
