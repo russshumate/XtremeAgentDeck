@@ -2,6 +2,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using XtremeAgentDeck.Core.Testing;
 
 namespace XtremeAgentDeck.Services;
@@ -403,6 +404,72 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !VisibleCards().Any(b => b.DataContext is CardView { Title: "Show the daily spend in the header" }), "the card to be archived");
         });
 
+        await Check("Every control on every screen has a name for screen readers, and Tab moves through the board", async () =>
+        {
+            NoNameless("the board");
+            var card = VisibleCards().First(b => b.DataContext is CardView { Status: SessionStatus.NeedsYou });
+            var spoken = AutomationProperties.GetName(card);
+            Expect(spoken, ((CardView)card.DataContext).Title + ". Needs you");
+
+            // Tab from the search box: every stop has a name, and the cards are reached.
+            One<TextBox>("SearchBox").Focus(FocusState.Keyboard);
+            var stops = new List<Control>();
+            for (var i = 0; i < 80 && !stops.Any(c => c.DataContext is CardView); i++)
+            {
+                FocusManager.TryMoveFocus(FocusNavigationDirection.Next, new FindNextElementOptions { SearchRoot = window.Content!.XamlRoot!.Content });
+                await Task.Delay(20);
+                if (FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is Control focused)
+                {
+                    stops.Add(focused);
+                }
+            }
+
+            Same(stops.Any(c => c.DataContext is CardView), true, "a card reached with Tab from the search box");
+            var unnamed = stops.Where(c => !HasName(c)).Select(Describe).Distinct().ToList();
+            Same(string.Join(", ", unnamed), "", "unnamed Tab stops");
+
+            // Opening a card moves the focus into its details; closing them gives it back to the card.
+            var focusedCard = stops.Last(c => c.DataContext is CardView);
+            Press((ButtonBase)focusedCard);
+            await WaitFor(() => IsShown("DetailsPanel") && FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is DependencyObject f && IsInside(f, "DetailsPanel"), "the focus to move into the details");
+            NoNameless("a card's details");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) == focusedCard, "the focus to come back to the card");
+
+            foreach (var (open, panel, close) in new[] { ("InboxButton", "InboxPanel", "CloseInboxButton"), ("NewSessionButton", "NewSessionPanel", "CloseNewSessionButton"), ("ReportButton", "ReportPanel", "CloseReportButton"), ("ShelfButton", "ShelfPanel", "CloseShelfButton") })
+            {
+                Invoke(open);
+                await WaitFor(() => IsShown(panel), panel);
+                NoNameless(panel);
+                Invoke(close);
+                await WaitFor(() => !IsShown(panel), panel + " to close");
+            }
+
+            Press(Find("FeedActButton").OfType<Button>().First());
+            await WaitFor(() => IsShown("ActPanel"), "the actions on a feed item");
+            NoNameless("the actions on a feed item");
+            Invoke("CloseActionsButton");
+
+            foreach (var (open, ready, back) in new[] { ("SettingsButton", "SettingsBackButton", "SettingsBackButton"), ("AutopilotButton", "AutopilotBackButton", "AutopilotBackButton") })
+            {
+                Invoke(open);
+                await WaitFor(() => One<Button>(ready).Command is { } c && c.CanExecute(null), open + " to be ready");
+                await Task.Delay(300);
+                NoNameless(open.Replace("Button", "", StringComparison.Ordinal));
+                if (open == "SettingsButton")
+                {
+                    Invoke("OpenDevicesButton");
+                    await WaitFor(() => One<Button>("DevicesBackButton").Command is { } d && d.CanExecute(null), "Devices to be ready");
+                    NoNameless("Devices");
+                    Invoke("DevicesBackButton");
+                    await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings again");
+                }
+
+                Invoke(back);
+                await WaitFor(() => Find("BoardSummary").Any(), "the board");
+            }
+        });
+
         await Check("A narrow window stacks the board", async () =>
         {
             await ResizeAsync(420, 860);
@@ -532,6 +599,63 @@ public sealed class UiSelfTest(Window window, string reportPath)
         }
     }
 
+    // ── Screen readers: every control says what it is ──
+
+    /// <summary>Fails with the controls on screen that a screen reader would read out with no name.</summary>
+    private void NoNameless(string where)
+    {
+        var nameless = All(window.Content!).OfType<Control>()
+            .Where(c => IsInteractive(c) && IsVisible(c) && c.ActualWidth > 0 && !IsPartOfAnother(c) && !HasName(c))
+            .Select(Describe).Distinct().ToList();
+        if (nameless.Count > 0)
+        {
+            throw new UiCheckFailed($"Controls with no name for screen readers on {where}: {string.Join(", ", nameless)}.");
+        }
+    }
+
+    private static bool IsInteractive(Control c) =>
+        c is ButtonBase or TextBox or PasswordBox or ToggleSwitch or ComboBox or Slider or NumberBox or AutoSuggestBox;
+
+    /// <summary>A part of another control's own template, such as a text box's clear button or a scroll bar's arrows.</summary>
+    private static bool IsPartOfAnother(DependencyObject element)
+    {
+        for (var node = VisualTreeHelper.GetParent(element); node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is TextBox or PasswordBox or ComboBox or AutoSuggestBox or NumberBox or ScrollBar or ToggleSwitch)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasName(Control c) =>
+        AutomationProperties.GetName(c) is { Length: > 0 }
+        || AutomationProperties.GetLabeledBy(c) is not null
+        || c is ContentControl { Content: string { Length: > 0 } }
+        || c is TextBox { Header: string { Length: > 0 } }
+        || c is PasswordBox { Header: string { Length: > 0 } }
+        || c is ToggleSwitch { Header: string { Length: > 0 } }
+        || c is ComboBox { Header: string { Length: > 0 } }
+        || c is NumberBox { Header: string { Length: > 0 } };
+
+    private static string Describe(Control c) =>
+        AutomationProperties.GetAutomationId(c) is { Length: > 0 } id ? $"{c.GetType().Name} {id}" : c.GetType().Name;
+
+    private bool IsInside(DependencyObject element, string automationId)
+    {
+        for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is FrameworkElement f && AutomationProperties.GetAutomationId(f) == automationId)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // ── Finding and using controls, by automation id, as a person (or a screen reader) would ──
 
     private IEnumerable<FrameworkElement> Find(string automationId) =>
@@ -548,7 +672,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
     private void Invoke(string automationId) => Press(One<ButtonBase>(automationId));
 
     private void InvokeCard(string title) =>
-        Press(VisibleCards().FirstOrDefault(b => AutomationProperties.GetName(b) == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
+        Press(VisibleCards().FirstOrDefault(b => b.DataContext is CardView { Title: var t } && t == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
 
     private static void Press(ButtonBase button)
     {

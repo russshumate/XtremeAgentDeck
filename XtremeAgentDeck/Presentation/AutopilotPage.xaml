@@ -76,6 +76,7 @@
                 <TextBlock Text="{Binding TriggersText}" TextWrapping="Wrap" VerticalAlignment="Center"
                            AutomationProperties.AutomationId="TriggersText" />
                 <Button Grid.Column="1" Command="{Binding ToggleTriggers}" Content="{Binding TriggersButtonText}"
+                        AutomationProperties.Name="{Binding TriggersButtonText}"
                         AutomationProperties.AutomationId="ToggleTriggersButton" />
               </Grid>
               <Button Command="{Binding ResumeTriggers}" Content="Resume triggers" Style="{StaticResource AccentButtonStyle}"
@@ -182,6 +183,7 @@
                               Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.ToggleGuard}"
                               CommandParameter="{Binding Name}"
                               ToolTipService.ToolTip="Turn this on or off"
+                              AutomationProperties.Name="{Binding ToggleName}"
                               AutomationProperties.AutomationId="ToggleGuardButton" />
                     </Grid>
                   </DataTemplate>
@@ -194,7 +196,8 @@
                 <Button Grid.Column="2" VerticalAlignment="Bottom" Command="{Binding AddGuardPattern}" Content="Add" AutomationProperties.AutomationId="AddGuardButton" />
               </Grid>
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Command="{Binding ToggleEverySession}" Content="{Binding EverySessionText}" AutomationProperties.AutomationId="EverySessionButton" />
+                <Button Command="{Binding ToggleEverySession}" Content="{Binding EverySessionText}" AutomationProperties.Name="{Binding EverySessionText}"
+                                                                                                    AutomationProperties.AutomationId="EverySessionButton" />
               </StackPanel>
             </StackPanel>
           </Border>

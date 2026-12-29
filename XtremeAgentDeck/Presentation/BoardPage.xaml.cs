@@ -15,6 +15,74 @@ public sealed partial class BoardPage : Page
         // Arrow keys move between cards. Handled here, before the scroll viewer would scroll with them.
         WideLanes.AddHandler(KeyDownEvent, new KeyEventHandler((_, e) => MoveFocus(WideLanes, e, narrow: false)), handledEventsToo: true);
         NarrowLanes.AddHandler(KeyDownEvent, new KeyEventHandler((_, e) => MoveFocus(NarrowLanes, e, narrow: true)), handledEventsToo: true);
+
+        // A side panel takes the keyboard focus when it opens, and gives it back to where it was when it closes, so a
+        // keyboard or screen reader user lands in the panel and isn't left at the top of the page after it.
+        foreach (var panel in new FrameworkElement[] { DetailsPanel, DigestPanel, InboxPanel, ShelfPanel, ActPanel, ReportPanel, NewSessionPanel })
+        {
+            panel.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => OnPanelShownOrHidden(panel));
+        }
+    }
+
+    private readonly Dictionary<FrameworkElement, Control> _focusBeforePanel = [];
+
+    private void OnPanelShownOrHidden(FrameworkElement panel)
+    {
+        if (XamlRoot is null)
+        {
+            return;
+        }
+
+        if (panel.Visibility == Visibility.Visible)
+        {
+            // From the keyboard, the focus shows where it went; from a click or a tap, it moves without a ring.
+            var how = FocusState.Programmatic;
+            if (FocusManager.GetFocusedElement(XamlRoot) is Control before && !IsInside(before, panel))
+            {
+                _focusBeforePanel[panel] = before;
+                how = before.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic;
+            }
+
+            // After the panel is laid out, so its first control can take the focus.
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (panel.Visibility == Visibility.Visible && FocusManager.FindFirstFocusableElement(panel) is Control first)
+                {
+                    first.Focus(how);
+                }
+            });
+        }
+        else if (_focusBeforePanel.Remove(panel, out var before) && before.XamlRoot is not null && IsShown(before))
+        {
+            var inPanel = FocusManager.GetFocusedElement(XamlRoot) as Control;
+            before.Focus(inPanel?.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic);
+        }
+    }
+
+    private static bool IsInside(DependencyObject element, DependencyObject container)
+    {
+        for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node == container)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsShown(DependencyObject element)
+    {
+        for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is UIElement { Visibility: Visibility.Collapsed })
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // Tracked from the key events too, since not every platform reports the key state on demand.

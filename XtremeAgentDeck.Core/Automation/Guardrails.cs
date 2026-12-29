@@ -15,6 +15,9 @@ public sealed record GuardedAction(string Name, ImmutableList<string> Commands, 
     /// <summary>"Stops" or "Off", for its row.</summary>
     public string StateText => Enabled ? "Stops for you" : "Off";
 
+    /// <summary>What a screen reader says for its on/off button: "Push: stops for you. Turn off".</summary>
+    public string ToggleName => Enabled ? $"{Name}: stops for you. Turn off" : $"{Name}: off. Turn on";
+
     /// <summary>True when the tool call does this.</summary>
     public bool Matches(string tool, string command) =>
         Enabled

@@ -23,7 +23,7 @@
               Background="Transparent"
               Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenCard}"
               CommandParameter="{Binding Id}"
-              AutomationProperties.Name="{Binding Title}"
+              AutomationProperties.Name="{Binding SpokenName}"
               ToolTipService.ToolTip="Open the details (Enter). Arrow keys move between cards.">
       <Grid ColumnDefinitions="4,*"
             Opacity="{Binding Opacity}"
@@ -443,6 +443,7 @@
                        IsChecked="{Binding FeedFilterIsAll}"
                        Command="{Binding SetFeedFilter}" CommandParameter="All"
                        ToolTipService.ToolTip="All the open work waiting to be started"
+                       AutomationProperties.Name="{Binding FeedAllText}"
                        AutomationProperties.AutomationId="FeedFilterAll">
             <TextBlock Text="{Binding FeedAllText}" Style="{StaticResource CaptionTextBlockStyle}" />
           </RadioButton>
@@ -450,6 +451,7 @@
                        IsChecked="{Binding FeedFilterIsMine}"
                        Command="{Binding SetFeedFilter}" CommandParameter="AssignedToYou"
                        ToolTipService.ToolTip="Only what is assigned to you"
+                       AutomationProperties.Name="{Binding FeedMineText}"
                        AutomationProperties.AutomationId="FeedFilterMine">
             <TextBlock Text="{Binding FeedMineText}" Style="{StaticResource CaptionTextBlockStyle}" />
           </RadioButton>
@@ -457,6 +459,7 @@
                        IsChecked="{Binding FeedFilterIsChanged}"
                        Command="{Binding SetFeedFilter}" CommandParameter="ChangedRecently"
                        ToolTipService.ToolTip="Only what changed in the last week"
+                       AutomationProperties.Name="{Binding FeedChangedText}"
                        AutomationProperties.AutomationId="FeedFilterChanged">
             <TextBlock Text="{Binding FeedChangedText}" Style="{StaticResource CaptionTextBlockStyle}" />
           </RadioButton>
@@ -1112,6 +1115,7 @@
         <StackPanel Orientation="Horizontal" Spacing="8">
           <Button Command="{Binding SendReply}" Style="{StaticResource AccentButtonStyle}"
                   ToolTipService.ToolTip="Send your answer to the agent on the desktop"
+                  AutomationProperties.Name="Reply"
                   AutomationProperties.AutomationId="SendReplyButton">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <FontIcon Glyph="&#xE724;" FontSize="14" />
@@ -1121,6 +1125,7 @@
           <Button Command="{Binding SendBack}"
                   Visibility="{Binding Details.HasReview, Converter={StaticResource BoolToVisibility}}"
                   ToolTipService.ToolTip="Send the work back to its agent with what you wrote: the session picks up again with it"
+                  AutomationProperties.Name="Send back"
                   AutomationProperties.AutomationId="SendBackButton">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <FontIcon Glyph="&#xE7A7;" FontSize="14" />
@@ -1130,6 +1135,7 @@
           <Button Command="{Binding SteerSession}"
                   Visibility="{Binding Details.IsRunning, Converter={StaticResource BoolToVisibility}}"
                   ToolTipService.ToolTip="Redirect the agent: it gets your text at its next step"
+                  AutomationProperties.Name="Steer"
                   AutomationProperties.AutomationId="SteerButton">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <FontIcon Glyph="&#xE7AD;" FontSize="14" />
@@ -1139,6 +1145,7 @@
           <Button Command="{Binding InterruptSession}"
                   Visibility="{Binding Details.IsRunning, Converter={StaticResource BoolToVisibility}}"
                   ToolTipService.ToolTip="Stop this session's agent on the desktop"
+                  AutomationProperties.Name="Stop this session"
                   AutomationProperties.AutomationId="InterruptButton">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <FontIcon Glyph="&#xE71A;" FontSize="14" />
@@ -1434,6 +1441,7 @@
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Command="{Binding ActAssign}"
                     Visibility="{Binding ActActions.CanAssign, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.Name="Assign to me"
                     AutomationProperties.AutomationId="ActAssignButton">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <FontIcon Glyph="&#xE77B;" FontSize="14" />
@@ -1442,6 +1450,7 @@
             </Button>
             <Button Command="{Binding ActClose}"
                     Visibility="{Binding ActActions.CanClose, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.Name="Close the ticket"
                     AutomationProperties.AutomationId="ActCloseButton">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <FontIcon Glyph="&#xE73E;" FontSize="14" />
