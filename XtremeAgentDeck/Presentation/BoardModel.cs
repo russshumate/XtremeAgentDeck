@@ -23,8 +23,22 @@ public partial record BoardModel(
     IFeedHiddenStore HiddenStore,
     IShelfStore ShelfStore,
     IFeedSeenStore SeenStore,
-    ISettingsStore Settings)
+    ISettingsStore Settings,
+    AppUpdater Updater,
+    UpdateRestart Restart)
 {
+    // ── Updates ─────────────────────────────────────────────────────────────────
+
+    /// <summary>True when a new version is downloaded and waits for a restart.</summary>
+    public IState<bool> UpdateReady => State.FromFeed(this, Feed.AsyncEnumerable(Updater.WatchAsync).Select(u => u.IsReady));
+
+    /// <summary>Restarts into the new version; warns first when agents are at work on their own.</summary>
+    public async ValueTask RestartToUpdate(CancellationToken ct)
+    {
+        var message = await Restart.ClickAsync();
+        await StopAllMessage.UpdateAsync(_ => message, ct);
+    }
+
     // ── Searching and filtering the feed ────────────────────────────────────────
 
     /// <summary>Which feed items you have seen here.</summary>
@@ -630,10 +644,7 @@ public partial record BoardModel(
     public IState<string> ReportIncluded => State<string>.Value(this, () => "");
 
     /// <summary>The app's version, as the report gives it.</summary>
-    public static string AppVersion =>
-        typeof(BoardModel).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
-            .OfType<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "AppVersion")?.Value
-        ?? "unknown";
+    public static string AppVersion => BuildInfo.Version;
 
     /// <summary>Opens the form to report a problem, saying what it will send besides your words.</summary>
     public async ValueTask OpenReport(CancellationToken ct)

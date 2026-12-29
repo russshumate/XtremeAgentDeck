@@ -96,3 +96,8 @@ Phase 4, the host on its own: triggers, guardrails, following work to the finish
 - `kill-switch-pauses-triggers.png` (sample): the board after the kill switch, saying triggers are paused, with Resume.
 - `while-you-were-away.png` (sample): the digest: what finished, what shipped, what is stuck, and what needs you first.
 - `housekeeping-worktrees.png` (sample): the worktrees made for sessions, which can go and which stay, with the disk space and the clean-up rule.
+
+Installing and updating on Windows, with a made-up new version (`--sample-sessions`).
+
+- `settings-new-version-ready.png` (sample): Settings > About, with a new version downloaded and Restart to update.
+- `restart-to-update.png` (sample): the board offering to restart into the new version.

@@ -30,8 +30,40 @@ public partial record SettingsModel(
     INavigator Navigator,
     HostRuntime Runtime,
     RemoteAccess Remote,
-    DeckNotifications Notices)
+    DeckNotifications Notices,
+    AppUpdater Updater,
+    UpdateRestart Restart)
 {
+    // ── About: the version, and updates ─────────────────────────────────────────
+
+    /// <summary>The app and its version.</summary>
+    public string VersionText => $"XtremeAgentDeck {BuildInfo.Version}";
+
+    /// <summary>True when this copy was installed, so it updates itself.</summary>
+    public bool CanUpdate => Updater.CanUpdate;
+
+    private IFeed<UpdateState> Updates => Feed.AsyncEnumerable(Updater.WatchAsync);
+
+    /// <summary>How far an update is.</summary>
+    public IState<string> UpdateText => State.FromFeed(this, Updates.Select(u =>
+        Updater.CanUpdate ? u.Text : "This copy wasn't installed, so it doesn't update itself."));
+
+    /// <summary>True when a new version is downloaded and waits for a restart.</summary>
+    public IState<bool> UpdateReady => State.FromFeed(this, Updates.Select(u => u.IsReady));
+
+    /// <summary>What a click on Restart to update has to say, when the app stays open.</summary>
+    public IState<string> RestartMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Looks for a new version now.</summary>
+    public async ValueTask CheckForUpdates(CancellationToken ct) => await Updater.CheckAsync(ct);
+
+    /// <summary>Restarts into the new version; warns first when agents are at work on their own.</summary>
+    public async ValueTask RestartToUpdate(CancellationToken ct)
+    {
+        var message = await Restart.ClickAsync();
+        await RestartMessage.UpdateAsync(_ => message, ct);
+    }
+
     // ── Notifications ───────────────────────────────────────────────────────────
 
     public IState<bool> NotifyNeedsYou => State<bool>.Value(this, () => Notices.Settings.NeedsYou);

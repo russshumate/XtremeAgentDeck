@@ -4,6 +4,10 @@
     <!-- Draws the pairing QR code; managed, no System.Drawing. -->
     <PackageReference Include="QRCoder" />
   </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-desktop'">
+    <!-- The installer, and updates from the project's releases. -->
+    <PackageReference Include="Velopack" />
+  </ItemGroup>
   <PropertyGroup>
     <TargetFrameworks>net10.0-android;net10.0-ios;net10.0-browserwasm;net10.0-desktop;net10.0</TargetFrameworks>
     <!-- CI builds one platform at a time: pass -p:AppTargets=net10.0-desktop (for example) to build only that. -->
@@ -19,6 +23,8 @@
     <!-- Versions -->
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
+    <!-- Where an installed copy looks for new versions: a GitHub project, or a folder to try an update from. -->
+    <UpdateFeed Condition="'$(UpdateFeed)' == ''">https://github.com/russshumate/XtremeAgentDeck</UpdateFeed>
     <!-- Package Publisher -->
     <ApplicationPublisher>O=XtremeAgentDeck</ApplicationPublisher>
     <!-- Package Description -->
@@ -45,5 +51,6 @@
   <ItemGroup>
     <!-- The version the app reports about itself, such as in a report of a problem. -->
     <AssemblyMetadata Include="AppVersion" Value="$(ApplicationDisplayVersion)" />
+    <AssemblyMetadata Include="UpdateFeed" Value="$(UpdateFeed)" />
   </ItemGroup>
 </Project>

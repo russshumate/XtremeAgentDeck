@@ -478,6 +478,40 @@
             </StackPanel>
           </Border>
         </StackPanel>
+
+        <!-- About: the version, and updates. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="AboutSection">
+          <TextBlock Text="About" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="8">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel>
+                  <TextBlock Text="{Binding VersionText}" Style="{StaticResource BodyTextBlockStyle}" AutomationProperties.AutomationId="VersionText" />
+                  <TextBlock Text="{Binding UpdateText}"
+                             Style="{StaticResource CaptionTextBlockStyle}"
+                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                             TextWrapping="WrapWholeWords"
+                             AutomationProperties.LiveSetting="Polite"
+                             AutomationProperties.AutomationId="UpdateText" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                  <Button Command="{Binding CheckForUpdates}" Content="Check for updates"
+                          Visibility="{Binding CanUpdate, Converter={StaticResource BoolToVisibility}}"
+                          AutomationProperties.AutomationId="CheckForUpdatesButton" />
+                  <Button Command="{Binding RestartToUpdate}" Content="Restart to update"
+                          Style="{StaticResource AccentButtonStyle}"
+                          Visibility="{Binding UpdateReady, Converter={StaticResource BoolToVisibility}}"
+                          AutomationProperties.AutomationId="SettingsRestartToUpdateButton" />
+                </StackPanel>
+              </Grid>
+              <TextBlock Text="{Binding RestartMessage}"
+                         Style="{StaticResource CaptionTextBlockStyle}"
+                         TextWrapping="WrapWholeWords"
+                         AutomationProperties.LiveSetting="Assertive"
+                         AutomationProperties.AutomationId="RestartMessage" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
   </Grid>

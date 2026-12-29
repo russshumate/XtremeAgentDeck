@@ -13,5 +13,7 @@
     <PackageVersion Include="NUnit" Version="4.1.0" />
     <PackageVersion Include="QRCoder" Version="1.6.0" />
     <PackageVersion Include="NUnit3TestAdapter" Version="4.5.0" />
+    <!-- Installer and updates. Keep it the same as vpk in .config/dotnet-tools.json, which makes the packages. -->
+    <PackageVersion Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 </Project>
