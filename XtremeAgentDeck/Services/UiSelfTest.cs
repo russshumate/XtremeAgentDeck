@@ -574,12 +574,13 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Same(string.Join(", ", unnamed), "", "unnamed Tab stops");
 
             // Opening a card moves the focus into its details; closing them gives it back to the card.
+            // Take the card's id now: a session arriving meanwhile can rebuild the column and reuse this button.
             var focusedCard = stops.Last(c => c.DataContext is CardView);
+            var cardId = ((CardView)focusedCard.DataContext).Id;
             Press((ButtonBase)focusedCard);
             await WaitFor(() => IsShown("DetailsPanel") && FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is DependencyObject f && IsInside(f, "DetailsPanel"), "the focus to move into the details");
             NoNameless("a card's details");
             Invoke("CloseDetailsButton");
-            var cardId = ((CardView)focusedCard.DataContext).Id;
             await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is Button { DataContext: CardView { Id: var id } } && id == cardId, "the focus to come back to the card");
 
             foreach (var (open, panel, close) in new[] { ("InboxButton", "InboxPanel", "CloseInboxButton"), ("NewSessionButton", "NewSessionPanel", "CloseNewSessionButton"), ("ReportButton", "ReportPanel", "CloseReportButton"), ("ShelfButton", "ShelfPanel", "CloseShelfButton") })

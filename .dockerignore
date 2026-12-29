@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+**/artifacts/
+.git/
+.github/
+.claude/
+.vs/
+docs/
+XtremeAgentDeck/
+XtremeAgentDeck.Hub/
+XtremeAgentDeck.Tests/
