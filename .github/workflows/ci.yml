@@ -30,7 +30,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-15]
+        os: [windows-latest, ubuntu-latest]
+        # macOS builds in its own workflow, macos.yml, so a stalled macOS runner doesn't fail this one.
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
