@@ -28,10 +28,10 @@ public static class SystemDisplay
     public static void Apply(DisplaySettings settings, IReadOnlyList<string> args)
     {
         System = Read();
-        var fromArgs = new DisplaySettings(
+        _fromArgs = new DisplaySettings(
             args.Contains("--high-contrast", StringComparer.OrdinalIgnoreCase),
             args.Contains("--reduce-motion", StringComparer.OrdinalIgnoreCase));
-        Current = System.With(settings).With(fromArgs);
+        Current = WouldBe(settings);
         if (Current.HighContrast)
         {
             Uno.WinRTFeatureConfiguration.Accessibility.HighContrast = true;
@@ -43,7 +43,12 @@ public static class SystemDisplay
     /// when the window is made, so a change to it applies the next time the app starts.
     /// </summary>
     public static void Update(DisplaySettings settings) =>
-        Current = Current with { ReduceMotion = System.With(settings).ReduceMotion };
+        Current = Current with { ReduceMotion = WouldBe(settings).ReduceMotion };
+
+    /// <summary>What the app would do with these settings: the system's, the settings', and the arguments'.</summary>
+    public static DisplayPreferences WouldBe(DisplaySettings settings) => System.With(settings).With(_fromArgs);
+
+    private static DisplaySettings _fromArgs = new();
 
     private static DisplayPreferences Read()
     {

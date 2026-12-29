@@ -509,7 +509,7 @@ public partial record SettingsModel(
         var saved = change(await Settings.LoadAsync(DisplaySettings.Section, new DisplaySettings(), ct));
         await Settings.SaveAsync(DisplaySettings.Section, saved, ct);
         SystemDisplay.Update(saved);
-        var restart = SystemDisplay.System.With(saved).HighContrast != SystemDisplay.Current.HighContrast;
+        var restart = SystemDisplay.WouldBe(saved).HighContrast != SystemDisplay.Current.HighContrast;
         await DisplayMessage.UpdateAsync(_ => DisplayNow() + (restart ? " High contrast changes the next time the app starts." : ""), ct);
     }
 
