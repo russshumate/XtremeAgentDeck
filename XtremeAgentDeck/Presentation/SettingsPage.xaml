@@ -58,6 +58,20 @@
     <ScrollViewer Grid.Row="1">
       <StackPanel x:Name="Sections" Spacing="24" Padding="24,0,24,32" MaxWidth="760" HorizontalAlignment="Left">
 
+        <!-- Getting started: the first-run welcome, again. -->
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" AutomationProperties.AutomationId="WelcomeSection"
+              Visibility="{Binding HasConnections, Converter={StaticResource BoolToVisibility}}">
+          <StackPanel>
+            <TextBlock Text="Getting started" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+            <TextBlock Text="The welcome: what was found on this desktop, and the steps to set up, each skippable."
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="WrapWholeWords" />
+          </StackPanel>
+          <Button Grid.Column="1" Command="{Binding ShowWelcome}" Content="Show the welcome" VerticalAlignment="Center"
+                  AutomationProperties.AutomationId="ShowWelcomeButton" />
+        </Grid>
+
         <!-- Devices: the host pairs companions; a companion shows its host. -->
         <StackPanel Spacing="8" AutomationProperties.AutomationId="DevicesSection">
           <TextBlock Text="Devices" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />

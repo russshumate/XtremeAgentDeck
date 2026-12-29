@@ -23,7 +23,8 @@ public partial record BoardModel(
     IFeedHiddenStore HiddenStore,
     IShelfStore ShelfStore,
     IFeedSeenStore SeenStore,
-    ISettingsStore Settings)
+    ISettingsStore Settings,
+    RemoteAccess Remote)
 {
     // ── Searching and filtering the feed ────────────────────────────────────────
 
@@ -603,9 +604,15 @@ public partial record BoardModel(
     }
 
     /// <summary>True while the side panel shows something: a card's details, a new session, the inbox or a report.</summary>
-    public IFeed<bool> IsSidePanelOpen =>
+    public IFeed<bool> IsSidePanelOpen => Feed.Combine(OtherPanelOpen, WelcomeOpen).Select(x => x.Item1 || x.Item2);
+
+    /// <summary>True while a panel other than the welcome is open: the welcome waits behind it.</summary>
+    private IFeed<bool> OtherPanelOpen =>
         Feed.Combine(Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6), DigestOpen)
             .Select(x => x.Item1 || x.Item2);
+
+    /// <summary>True while the welcome shows in the side panel.</summary>
+    public IFeed<bool> WelcomeShown => Feed.Combine(WelcomeOpen, OtherPanelOpen).Select(x => x.Item1 && !x.Item2);
 
     // ── Reporting a problem ─────────────────────────────────────────────────────
 

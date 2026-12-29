@@ -182,6 +182,8 @@ The solution:
 | `XtremeAgentDeck.Hub` | The [Hub](#the-hub-the-host-without-a-window): the host as a program of its own, without a window |
 | `XtremeAgentDeck.Relay` | The optional [relay](docs/relay.md) that passes encrypted messages between a host and companions on other networks |
 
+**The first time it starts**, the app opens a welcome beside the board. It says whether it found Claude Code and how many sessions it put on the board (with none, the board shows made-up sample sessions to try things on), then offers the rest of the setup, each step skippable: install the hooks that let you answer sessions from anywhere, pair a phone or laptop, and connect the feeds. A box there swaps your own sessions for the sample ones from the next start, for a demo. Settings > Getting started shows the welcome again; `--first-run` shows it at start even on the sample sessions.
+
 On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead, or `--claude-home <folder>` to read another Claude Code data folder.
 
 The board reads files Claude Code writes for itself, which are not a published format and can change with any update. The reader is checked against recorded files from several Claude Code versions (`XtremeAgentDeck.Tests/Recorded/claude-code`), skips record types it doesn't know, and falls back to what it can still read. A session whose file can't be read at all still gets a card, saying **Couldn't read this session** and why. When a Claude Code newer than the checked versions shows up, the header says so.

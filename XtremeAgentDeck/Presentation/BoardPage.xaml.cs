@@ -18,9 +18,20 @@ public sealed partial class BoardPage : Page
 
         // A side panel takes the keyboard focus when it opens, and gives it back to where it was when it closes, so a
         // keyboard or screen reader user lands in the panel and isn't left at the top of the page after it.
-        foreach (var panel in new FrameworkElement[] { DetailsPanel, DigestPanel, InboxPanel, ShelfPanel, ActPanel, ReportPanel, NewSessionPanel })
+        foreach (var panel in new FrameworkElement[] { DetailsPanel, WelcomePanel, DigestPanel, InboxPanel, ShelfPanel, ActPanel, ReportPanel, NewSessionPanel })
         {
             panel.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => OnPanelShownOrHidden(panel));
+        }
+    }
+
+    /// <summary>Back from Settings with "Show the welcome": the board opens it.</summary>
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (WelcomeRequest.Take()
+            && DataContext?.GetType().GetProperty("OpenWelcome")?.GetValue(DataContext) is System.Windows.Input.ICommand open)
+        {
+            open.Execute(null);
         }
     }
 
@@ -147,13 +158,18 @@ public sealed partial class BoardPage : Page
         }
     }
 
-    /// <summary>The card's button on screen.</summary>
+    /// <summary>The card's button on screen (not in a part that is out of sight).</summary>
     private static Button? FindCard(DependencyObject root, string id)
     {
         var count = VisualTreeHelper.GetChildrenCount(root);
         for (var i = 0; i < count; i++)
         {
             var child = VisualTreeHelper.GetChild(root, i);
+            if (child is UIElement { Visibility: Visibility.Collapsed })
+            {
+                continue; // The other board (wide or narrow) holds the same cards, out of sight.
+            }
+
             if (child is Button { DataContext: CardView card } button && card.Id == id
                 && AutomationProperties.GetAutomationId(button) != "CardArchiveButton")
             {

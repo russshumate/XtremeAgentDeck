@@ -498,6 +498,14 @@ public partial record SettingsModel(
     public async ValueTask ToggleTheme() =>
         await Theme.SetThemeAsync(Theme.IsDark ? AppTheme.Light : AppTheme.Dark);
 
+    /// <summary>Shows the first-run welcome again, on the board.</summary>
+    public async ValueTask ShowWelcome(CancellationToken ct)
+    {
+        await WelcomeFile.SaveAsync(WelcomeFile.Load() with { Done = false }, ct);
+        WelcomeRequest.Ask();
+        await Navigator.NavigateBackAsync(this, cancellation: ct);
+    }
+
     /// <summary>Back to the board.</summary>
     public async ValueTask GoBack(CancellationToken ct) => await Navigator.NavigateBackAsync(this, cancellation: ct);
 }

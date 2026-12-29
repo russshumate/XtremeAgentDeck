@@ -351,6 +351,44 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
 
+        await Check("The welcome says what was found, and each step can be done or skipped", async () =>
+        {
+            Same(IsShown("WelcomePanel"), StartFacts.FirstRunForced, "the welcome on the sample sessions");
+            if (!IsShown("WelcomePanel"))
+            {
+                Invoke("SettingsButton");
+                await WaitFor(() => IsShown("ShowWelcomeButton") && One<Button>("ShowWelcomeButton").Command is { } c && c.CanExecute(null), "Show the welcome, in Settings");
+                Invoke("ShowWelcomeButton");
+            }
+
+            await WaitFor(() => IsShown("WelcomePanel") && One<ItemsControl>("WelcomeSteps").Items.Count == 4, "the welcome's four steps");
+            var steps = One<ItemsControl>("WelcomeSteps").Items.Cast<WelcomeStep>().ToList();
+            Same(string.Join(" | ", steps.Select(x => x.Id)), "agents | hooks | pair | feeds", "steps in order");
+            Expect(steps[0].Title, "Claude Code found");
+            Expect(steps[0].Text, "sessions are on the board");
+            Same(steps[3].IsDone, true, "the sample feeds, connected");
+            Expect(Text("WelcomeSummary"), "2 things to set up");
+            await ClearNotificationsAsync();
+            await Shot("welcome-first-run");
+
+            Press(Find("WelcomeStepButton").OfType<Button>().First(b => b.CommandParameter as string == "hooks"));
+            await WaitFor(() => One<ItemsControl>("WelcomeSteps").Items.Cast<WelcomeStep>().Single(x => x.Id == "hooks").IsDone, "the hooks step to be done");
+            Expect(Text("WelcomeMessage"), "weren't touched");
+            Press(Find("WelcomeSkipButton").OfType<Button>().First(b => b.CommandParameter as string == "pair"));
+            await WaitFor(() => One<ItemsControl>("WelcomeSteps").Items.Count == 3, "the skipped step to go");
+            Expect(Text("WelcomeSummary"), "You're set up");
+            NoNameless("the welcome");
+
+            // A card opened over it hides it for a moment; closing the card shows it again.
+            InvokeCard(VisibleCards().Select(b => ((CardView)b.DataContext).Title).First());
+            await WaitFor(() => IsShown("DetailsPanel") && !IsShown("WelcomePanel"), "the card over the welcome");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => IsShown("WelcomePanel"), "the welcome again");
+            Invoke("WelcomeDoneButton");
+            await WaitFor(() => !IsShown("WelcomePanel"), "the welcome to close");
+            Same(WelcomeFile.Load().Done, true, "the welcome remembered as closed");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)
@@ -560,8 +598,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Task.Delay(100);
         }
 
-        string[] panels = ["DetailsPanel", "InboxPanel", "ShelfPanel", "DigestPanel", "ReportPanel", "ActPanel", "NewSessionPanel"];
-        string[] closes = ["CloseDetailsButton", "CloseInboxButton", "CloseShelfButton", "CloseDigestButton", "CloseReportButton", "CloseActionsButton", "CloseNewSessionButton"];
+        string[] panels = ["WelcomePanel", "DetailsPanel", "InboxPanel", "ShelfPanel", "DigestPanel", "ReportPanel", "ActPanel", "NewSessionPanel"];
+        string[] closes = ["CloseWelcomeButton", "CloseDetailsButton", "CloseInboxButton", "CloseShelfButton", "CloseDigestButton", "CloseReportButton", "CloseActionsButton", "CloseNewSessionButton"];
         foreach (var close in closes.Where(IsShown))
         {
             Invoke(close);
@@ -700,6 +738,16 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
     private void InvokeCard(string title) =>
         Press(VisibleCards().FirstOrDefault(b => b.DataContext is CardView { Title: var t } && t == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
+
+    /// <summary>Dismisses the notifications left on screen by earlier checks, so a picture shows what is under them.</summary>
+    private async Task ClearNotificationsAsync()
+    {
+        for (var i = 0; i < 20 && Find("NotificationDismissButton").OfType<Button>().FirstOrDefault() is { } dismiss; i++)
+        {
+            Press(dismiss);
+            await Task.Delay(100);
+        }
+    }
 
     /// <summary>Ticks or clears a box the way a click does: the box changes, then its command runs.</summary>
     private static void Tick(CheckBox box, bool on)

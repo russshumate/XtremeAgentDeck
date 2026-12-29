@@ -262,13 +262,19 @@ public partial class App : Application
     {
         var wantSample = IsSampleMode();
         var isDesktop = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
-        if (!wantSample && isDesktop)
+
+        // The sample sessions chosen in the welcome (not for a demo): the welcome still says whether Claude Code is here.
+        if ((!wantSample || (SamplesChosenInWelcome() && !IsSampleDemo())) && isDesktop)
         {
             // --claude-home <folder> reads another Claude Code data folder (CLAUDE_CONFIG_DIR does the same), for checks.
             var claude = HubHost.ClaudeSessions(settings, ArgumentAfter("--claude-home"), time);
             if (claude.IsAvailable)
             {
-                return claude;
+                StartFacts.AgentTool = "Claude Code";
+                if (!wantSample)
+                {
+                    return claude;
+                }
             }
         }
 
@@ -361,8 +367,9 @@ public partial class App : Application
 
         try
         {
-            return new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath)
-                .LoadAsync(DisplaySettings.Section, new DisplaySettings(), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+            // Off the UI thread: waiting there on the file's async read would wait for itself.
+            return Task.Run(async () => await new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath)
+                .LoadAsync(DisplaySettings.Section, new DisplaySettings(), CancellationToken.None)).GetAwaiter().GetResult();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -378,11 +385,25 @@ public partial class App : Application
         return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
     }
 
-    /// <summary>True when the made-up sample data was asked for, or there is no desktop to read real sessions from.</summary>
+    /// <summary>
+    /// True when the made-up sample data was asked for (for a demo, or in the welcome), or there is no desktop to read
+    /// real sessions from.
+    /// </summary>
     private static bool IsSampleMode() =>
+        IsSampleDemo()
+        || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        || SamplesChosenInWelcome();
+
+    /// <summary>The sample sessions asked for at start, with XTREMEAGENTDECK_SAMPLE_SESSIONS=1 or --sample-sessions.</summary>
+    internal static bool IsSampleDemo() =>
         Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SAMPLE_SESSIONS") == "1"
-        || Environment.GetCommandLineArgs().Contains("--sample-sessions", StringComparer.OrdinalIgnoreCase)
-        || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+        || Environment.GetCommandLineArgs().Contains("--sample-sessions", StringComparer.OrdinalIgnoreCase);
+
+    private static bool? _samplesChosen;
+
+    /// <summary>The welcome's "show sample sessions" box, read once from the settings file.</summary>
+    private static bool SamplesChosenInWelcome() =>
+        _samplesChosen ??= !IsCompanionMode() && WelcomeFile.Load().SampleSessions;
 
     /// <summary>
     /// The file with the board's scopes: the one given with --scopes &lt;file&gt; or
