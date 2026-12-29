@@ -133,6 +133,14 @@ public sealed record DashboardReport(DashboardRange Range, string ScopeName)
     /// <summary>XAD-91: how long sessions run.</summary>
     public TimeMeasure SessionLength { get; init; } = new("Session length", 0);
 
+    /// <summary>XAD-92: how long sessions waited on you each day.</summary>
+    public Chart Waiting { get; init; } = Chart.Empty;
+
+    /// <summary>XAD-92: the sessions that waited on you longest in the range.</summary>
+    public ImmutableList<string> LongestWaits { get; init; } = [];
+
+    public bool HasLongestWaits => !LongestWaits.IsEmpty;
+
     public string EmptyText => IsEmpty ? "Nothing happened in these days yet. The host records tickets, sessions and pull requests as they go." : "";
 }
 
@@ -171,6 +179,7 @@ public static partial class DashboardBuilder
         report = WithSessions(report, history, input);
         report = WithPullRequests(report, history, input);
         report = WithTimeToFinish(report, history, input);
+        report = WithWaiting(report, history, input);
         return report;
     }
 

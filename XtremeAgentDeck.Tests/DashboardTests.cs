@@ -309,3 +309,38 @@ public partial class DashboardTests
         TimeMeasure.Of("x", []).Text.Should().Be("x: nothing finished in these days.");
     }
 }
+
+/// <summary>XAD-92: time waiting on you.</summary>
+public partial class DashboardTests
+{
+    [Test]
+    public void Waits_on_you_count_per_day_and_per_session()
+    {
+        var history = new DailyHistory
+        {
+            Sessions =
+            [
+                Session("a", At(2, 9), At(2, 18)) with
+                {
+                    Waits = [new WaitSpan(At(2, 10), At(2, 10, 30)), new WaitSpan(At(2, 23, 30), At(1, 0, 30))],
+                },
+                Session("b", At(0, 9)) with { Waits = [new WaitSpan(At(0, 14), null)] },
+                Session("c", At(20, 9), At(20, 10)) with { Waits = [new WaitSpan(At(20, 9, 30), At(20, 9, 40))] },
+            ],
+        };
+
+        var report = Report(history);
+
+        report.Waiting.Bars.Select(b => b.Values[0]).Should().Equal(0, 0, 0, 0, 60, 30, 60);
+        report.Waiting.Bars[4].Items.Should().Equal("Task a: 1 h");
+        report.LongestWaits.Should().Equal("Task a: 1 h 30 min", "Task b: 1 h");
+        report.Waiting.Summary.Should().Be("Sessions waited on you 2 h 30 min in all, 3 times; a wait took 1 h at the median (half took between 45 min and 1 h).");
+        report.Figures.Should().Contain(f => f.Label == "Waiting on you" && f.Value == "2 h 30 min" && f.Note == "median wait 1 h");
+    }
+
+    [Test]
+    public void No_waits_say_so()
+    {
+        Report(new DailyHistory()).Waiting.Summary.Should().Be("No session waited on you in these days.");
+    }
+}

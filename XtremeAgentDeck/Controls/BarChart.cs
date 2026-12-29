@@ -204,14 +204,14 @@ public sealed partial class BarChart : UserControl
         var width = Math.Max(40, ActualWidth - left - right);
         _plot.Width = ActualWidth;
         _days.Width = ActualWidth;
-        var max = Nice(chart.Max, whole: chart.Format == ChartFormat.Count);
+        var max = ScaleTop(chart.Max, chart.Format);
 
         // The scale: zero, half and the top, written on the left.
         foreach (var part in new[] { 0.0, 0.5, 1.0 })
         {
             var y = PlotHeight - (part * PlotHeight);
             _plot.Children.Add(new Line { X1 = left, X2 = left + width, Y1 = y, Y2 = y, Stroke = grid, StrokeThickness = 1 });
-            _plot.Children.Add(Label(chart.Show(max * part), text, 0, y - 8, AxisWidth - 6, TextAlignment.Right));
+            _plot.Children.Add(Label(AxisText(max * part, chart.Format), text, 0, y - 8, AxisWidth - 6, TextAlignment.Right));
         }
 
         var n = chart.Bars.Count;
@@ -259,7 +259,7 @@ public sealed partial class BarChart : UserControl
 
         if (chart.HasLine)
         {
-            var lineMax = Nice(chart.Line.Max(), whole: chart.LineFormat == ChartFormat.Count);
+            var lineMax = ScaleTop(chart.Line.Max(), chart.LineFormat);
             var points = new PointCollection();
             for (var i = 0; i < n; i++)
             {
@@ -273,7 +273,7 @@ public sealed partial class BarChart : UserControl
                 _plot.Children.Add(Placed(new Ellipse { Width = 5, Height = 5, Fill = brush }, point.X - 2.5, point.Y - 2.5));
             }
 
-            _plot.Children.Add(Label(Core.Dashboard.Chart.Show(lineMax, chart.LineFormat), brush, left + width + 4, -8, LineAxisWidth - 4, TextAlignment.Left));
+            _plot.Children.Add(Label(AxisText(lineMax, chart.LineFormat), brush, left + width + 4, -8, LineAxisWidth - 4, TextAlignment.Left));
             _plot.Children.Add(Label("0", brush, left + width + 4, PlotHeight - 8, LineAxisWidth - 4, TextAlignment.Left));
         }
 
@@ -355,6 +355,23 @@ public sealed partial class BarChart : UserControl
         Canvas.SetTop(element, y);
         return element;
     }
+
+    /// <summary>The top of a scale: minutes past the hour go up in whole hours, so the scale reads "4 h", "8 h".</summary>
+    public static double ScaleTop(double max, ChartFormat format) => format switch
+    {
+        ChartFormat.Minutes when max > 60 => Nice(max / 60, whole: true) * 60,
+        ChartFormat.Count or ChartFormat.Minutes => Nice(max, whole: true),
+        _ => Nice(max),
+    };
+
+    /// <summary>A number on the scale, short enough for the axis: "8 h", "$25", "2.5 h".</summary>
+    public static string AxisText(double value, ChartFormat format) => format switch
+    {
+        ChartFormat.Minutes when value >= 60 => $"{value / 60:0.#} h",
+        ChartFormat.Minutes => $"{value:0} min",
+        ChartFormat.Money when value >= 10 => $"${value:0}",
+        _ => Core.Dashboard.Chart.Show(value, format),
+    };
 
     /// <summary>
     /// A round top for the scale, at least the highest value: 1, 2, 2.5, 5 or 10 times a power of ten; for whole counts an

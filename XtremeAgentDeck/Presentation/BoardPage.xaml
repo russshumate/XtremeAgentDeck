@@ -808,6 +808,23 @@
                            Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
               </StackPanel>
             </Border>
+            <Border Style="{StaticResource DashboardCard}" AutomationProperties.AutomationId="WaitingSection">
+              <StackPanel Spacing="8">
+                <ContentControl Content="{Binding Dashboard.Waiting}" ContentTemplate="{StaticResource ChartCardTemplate}"
+                                HorizontalContentAlignment="Stretch" IsTabStop="False" />
+                <TextBlock Text="Waited on you longest" Style="{StaticResource CaptionTextBlockStyle}"
+                           Visibility="{Binding Dashboard.HasLongestWaits, Converter={StaticResource BoolToVisibility}}" />
+                <ItemsControl ItemsSource="{Binding Dashboard.LongestWaits}" IsTabStop="False"
+                              AutomationProperties.Name="Sessions that waited on you longest"
+                              AutomationProperties.AutomationId="LongestWaits">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding}" Style="{StaticResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
             <!-- Charts -->
           </StackPanel>
         </ScrollViewer>

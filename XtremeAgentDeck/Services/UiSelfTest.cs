@@ -559,6 +559,18 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("dashboard-time-to-finish", "TimeToFinishSection");
         });
 
+        await Check("Dashboard: time waiting on you, per day and per session", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("WaitingSection");
+            Same(chart.Format, Core.Dashboard.ChartFormat.Minutes, "minutes on the waiting chart");
+            Same(chart.Bars.Count(b => b.Values[0] > 0) >= 4, true, "waits on most days");
+            Expect(chart.Summary, "Sessions waited on you", "at the median");
+            Same(One<ItemsControl>("LongestWaits").Items.Count is > 0 and <= 5, true, "the sessions that waited longest");
+            Same(Find("KeyFigure").Any(f => AutomationProperties.GetName(f).StartsWith("Waiting on you: ", StringComparison.Ordinal)), true, "the time waiting among the key figures");
+            await Shot("dashboard-waiting-on-you", "WaitingSection");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)
