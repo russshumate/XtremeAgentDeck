@@ -384,3 +384,30 @@ public partial class DashboardTests
         report.Cost.Summary.Should().EndWith("No daily spend limit is set.");
     }
 }
+
+/// <summary>XAD-94: breakdown by project.</summary>
+public partial class DashboardTests
+{
+    [Test]
+    public void The_measures_split_by_project_busiest_first()
+    {
+        var history = new DailyHistory
+        {
+            Tickets = [Ticket("SHOP-1", At(5), At(1), "shop"), Ticket("BLOG-1", At(5), At(1), "blog"), Ticket("BLOG-2", At(5), At(2), "blog")],
+            Sessions =
+            [
+                Session("a", At(1)) with { Days = [new SessionDay(Today.AddDays(-1), 4m, 180)] },
+                Session("b", At(1), project: "blog") with { Days = [new SessionDay(Today.AddDays(-1), 1m, 60)] },
+                Session("c", At(30), At(30), project: "old"),
+            ],
+            PullRequests = [Pr(1, At(2), At(1))],
+        };
+
+        var rows = Report(history).Projects;
+
+        rows.Select(r => r.Project).Should().Equal("shop", "blog");
+        rows[0].Should().Be(new ProjectRow("shop", 1, 1, 1, 3, 4m));
+        rows[1].Line.Should().Be("2 tickets closed · 1 session · 0 pull requests merged · 1.0 h of agent time · $1.00");
+        rows[0].Name.Should().Be("shop: 1 tickets closed, 1 sessions, 1 pull requests merged, 3.0 h of agent time, $4.00");
+    }
+}

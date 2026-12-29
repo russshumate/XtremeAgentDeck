@@ -838,6 +838,26 @@
                            Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
               </StackPanel>
             </Border>
+            <Border Style="{StaticResource DashboardCard}" AutomationProperties.AutomationId="ProjectsSection">
+              <StackPanel Spacing="10">
+                <TextBlock Text="By project" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                <ItemsControl ItemsSource="{Binding Dashboard.Projects}" IsTabStop="False"
+                              AutomationProperties.Name="By project"
+                              AutomationProperties.AutomationId="ProjectRows">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Padding="0,6" Spacing="2" AutomationProperties.Name="{Binding Name}" AutomationProperties.AutomationId="ProjectRow">
+                        <TextBlock Text="{Binding Project}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="{Binding Line}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      </StackPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="Work counts towards the first board scope it falls in, else towards its own project."
+                           Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              </StackPanel>
+            </Border>
             <!-- Charts -->
           </StackPanel>
         </ScrollViewer>

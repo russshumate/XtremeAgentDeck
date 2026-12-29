@@ -584,6 +584,16 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("dashboard-cost", "CostSection");
         });
 
+        await Check("Dashboard: the same measures split by project", async () =>
+        {
+            await OpenDashboardAsync();
+            var rows = Find("ProjectRow").Select(AutomationProperties.GetName).ToList();
+            Same(rows.Count, 3, "the three sample projects");
+            Same(rows[0].StartsWith("agent-deck: ", StringComparison.Ordinal), true, "the busiest project first");
+            Same(rows.All(r => r.Contains("tickets closed", StringComparison.Ordinal) && r.Contains("of agent time", StringComparison.Ordinal)), true, "each project's measures");
+            await Shot("dashboard-by-project", "ProjectsSection");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)
