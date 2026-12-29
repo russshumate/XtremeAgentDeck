@@ -154,10 +154,10 @@ Remote comes early on purpose: it is the part with the most unknowns (connection
 
 XtremeAgentDeck is built with AI-assisted development, the subject of the contest:
 
-- **Claude Code** (Anthropic), on our own Anthropic account.
-- **Uno Platform MCPs**: the documentation MCP and the App MCP, so the agent can run the app, inspect its visual tree and verify each change in the running app.
+- **Claude Code** (Anthropic), with the **Claude Opus 5.5** and **Claude Opus 5.6** models: a coordinating session per phase, starting a session per area of work, each in its own worktree and branch.
+- **Uno Platform MCPs**: the documentation MCP and the App MCP, so the agent can look up the current Uno Platform docs, run the app, inspect its visual tree and verify each change in the running app.
 
-Every AI tool used is listed in the final submission, as the contest asks.
+[docs/ai-tools.md](docs/ai-tools.md) is the short description for the submission, with every AI tool used and how the work was checked.
 
 ## Build and run
 
