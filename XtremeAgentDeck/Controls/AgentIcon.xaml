@@ -4,12 +4,12 @@
              IsTabStop="False"
              Width="16" Height="16">
   <!-- The mark of the agent a session belongs to: a burst for Claude, a plain "open" arrow for one without a mark here.
-       Drawn for the deck. It is the same in light and dark, and stands out on both. -->
+       Drawn for the deck. It is the same in light and dark, and stands out on both; in high contrast it takes the text colour. -->
   <Grid>
     <Viewbox x:Name="ClaudeMark" Visibility="Collapsed">
       <Canvas Width="24" Height="24">
         <Path Data="M12,12 L12.0,1.6 M12,12 L17.0,4.3 M12,12 L20.6,6.4 M12,12 L21.0,12.3 M12,12 L21.3,16.9 M12,12 L16.1,20.4 M12,12 L12.0,22.0 M12,12 L7.9,20.1 M12,12 L2.7,16.7 M12,12 L2.7,12.3 M12,12 L3.4,6.6 M12,12 L7.0,4.5"
-              Stroke="#D97757" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+              Stroke="{ThemeResource AgentClaudeBrush}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
       </Canvas>
     </Viewbox>
     <Viewbox x:Name="OtherMark">

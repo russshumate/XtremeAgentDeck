@@ -126,6 +126,7 @@
                 CommandParameter="{Binding Card.Id}"
                 Style="{StaticResource AccentButtonStyle}"
                 Visibility="{Binding CanMerge, Converter={StaticResource BoolToVisibility}}"
+                AutomationProperties.Name="Approve and merge"
                 AutomationProperties.AutomationId="ApproveAndMergeButton">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <FontIcon Glyph="&#xE73E;" FontSize="14" />

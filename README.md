@@ -6,6 +6,8 @@ XtremeAgentDeck is a cross-platform app, built with [Uno Platform](https://platf
 
 > XtremeAgentDeck is our entry for **UNO TANK** (Uno Platform, finals at UNOCONF 2027).
 
+**[Try the live demo in your browser](https://russshumate.github.io/XtremeAgentDeck/)**: the whole app, running on made-up sample sessions, with nothing to install. ([How it's hosted](docs/hosting.md).)
+
 ![The XtremeAgentDeck board on desktop, light theme](docs/images/board-light.png)
 
 <p>
@@ -107,7 +109,9 @@ The agent's icon on a card (or **Open** in its details, Ctrl+O) brings the sessi
 
 Search narrows the board to the sessions that match, in every column at once, and the Feed to the items that match, with the same rule. Under the Feed's filters, a button per source shows only that source's items, and **Unread only** shows what changed since you last looked at it (acting on an item or starting work on it marks it seen; **Mark all read** clears them all). What you have seen is kept on this device.
 
-The board works from the keyboard: Tab to a card, the arrow keys move between cards and columns (and on into the next project), Enter opens a card, Escape closes it, Ctrl+F or / jumps to the search box, and Ctrl+N starts a new session.
+The board works from the keyboard: Tab to a card, the arrow keys move between cards and columns (and on into the next project), Enter opens a card, Escape closes it, Ctrl+F or / jumps to the search box, and Ctrl+N starts a new session. A side panel takes the focus when it opens and gives it back to the card when it closes. Every control has a name for screen readers, and a card reads out its title, its column and what it waits for, its project and how long ago it last did something.
+
+The app follows the system's **high contrast** theme and its **reduce motion** setting on Windows, macOS and Linux (GNOME), and Settings > Display can turn either on for the app alone. In high contrast the system's colours are used throughout, including the status colours and the agent marks.
 
 ![The board filtered by a search](docs/images/board-search.png)
 
@@ -150,10 +154,10 @@ Remote comes early on purpose: it is the part with the most unknowns (connection
 
 XtremeAgentDeck is built with AI-assisted development, the subject of the contest:
 
-- **Claude Code** (Anthropic), on our own Anthropic account.
-- **Uno Platform MCPs**: the documentation MCP and the App MCP, so the agent can run the app, inspect its visual tree and verify each change in the running app.
+- **Claude Code** (Anthropic), with the **Claude Opus 5.5** and **Claude Opus 5.6** models: a coordinating session per phase, starting a session per area of work, each in its own worktree and branch.
+- **Uno Platform MCPs**: the documentation MCP and the App MCP, so the agent can look up the current Uno Platform docs, run the app, inspect its visual tree and verify each change in the running app.
 
-Every AI tool used is listed in the final submission, as the contest asks.
+[docs/ai-tools.md](docs/ai-tools.md) is the short description for the submission, with every AI tool used and how the work was checked.
 
 ## Build and run
 
@@ -170,6 +174,8 @@ dotnet run --project XtremeAgentDeck -f net10.0-browserwasm
 dotnet test XtremeAgentDeck.Tests
 ```
 
+Release builds for every platform (Windows, macOS, Linux, Android, iOS and the web) come from the **Release builds** workflow, started by hand; [docs/releasing.md](docs/releasing.md) says what each one is and which secrets sign it.
+
 The solution:
 
 | Project | What it holds |
@@ -179,6 +185,8 @@ The solution:
 | `XtremeAgentDeck.Tests` | Unit tests for `XtremeAgentDeck.Core` |
 | `XtremeAgentDeck.Hub` | The [Hub](#the-hub-the-host-without-a-window): the host as a program of its own, without a window |
 | `XtremeAgentDeck.Relay` | The optional [relay](docs/relay.md) that passes encrypted messages between a host and companions on other networks |
+
+**The first time it starts**, the app opens a welcome beside the board. It says whether it found Claude Code and how many sessions it put on the board (with none, the board shows made-up sample sessions to try things on), then offers the rest of the setup, each step skippable: install the hooks that let you answer sessions from anywhere, pair a phone or laptop, and connect the feeds. A box there swaps your own sessions for the sample ones from the next start, for a demo. Settings > Getting started shows the welcome again; `--first-run` shows it at start even on the sample sessions.
 
 On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead, or `--claude-home <folder>` to read another Claude Code data folder.
 
@@ -211,9 +219,13 @@ Starting a ticket twice doesn't make a second copy of the work. When the ticket 
 
 **Report an issue** (the bug button in the header) files a problem with the app as a ticket in the app's own project: your words, the app's version, the screen and its last log lines, all masked like anything that leaves the desktop. The ticket shows in the Feed, so an agent can pick it up. Choose the project in Settings > Connections > Jira (**Project for reports**); blank uses the first project watched.
 
+### Windows of their own
+
+On the desktop, the board, the Feed, the approvals inbox and a card's details each have a pop-out button that opens them in a window of their own, to put on another screen: the board on one monitor, the Feed and a session on another. A popped-out view stays live, and the main window gives it up until its window closes. The details window shows whichever card you open on the board. The app remembers which views were out, where and how big, and opens them there on the next start; a window whose screen is gone comes back on the main screen (on Windows; elsewhere it goes back to its saved place). Browsers and phones keep one window, so the button isn't there.
+
 ### Settings and connections
 
-**Settings** (the gear in the header) holds every setting, in sections. **Connections** lists the services the app reads from, starting with Jira (the one thing it writes there: a ticket you start work on moves to In Progress): enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Outlook** brings in only mail that needs you: flagged for follow-up, unread and addressed to you (not just copied), or matching your rules (senders or domains, and words in a subject). You sign in with Microsoft on Microsoft's own page with a code the app shows (the device code flow), so the app never sees your password; the sign-in it keeps goes to the secure store. It needs the application (client) ID of an app registration in Microsoft Entra with public client flows allowed and the delegated `Mail.Read` and `User.Read` permissions. In a scope, mail shows when its subject names the scope or one of its ticket keys. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.
+**Settings** (the gear in the header) holds every setting, in sections, with a link to each at the top: **Getting started** (the welcome again), **Connections**, **Board**, **Display** (high contrast and less motion), **Agents** (the agent tool found, and the hooks for answering from anywhere), **Autopilot** (triggers and rules, limits and what never happens without you, summed up, with a button to the Autopilot screen where they are set), **Paired devices**, **Notifications** and **Privacy**. A list typed in a box (projects, repositories) says what it left out and how to write it. **Connections** lists the services the app reads from, starting with Jira (the one thing it writes there: a ticket you start work on moves to In Progress): enter the site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens), and the app checks them with Jira before keeping them. The token goes to the operating system's secure store (Windows Credential Manager, the macOS Keychain, or the Secret Service through `secret-tool` on Linux) and is never written to a file or shown again; Disconnect removes it. **Outlook** brings in only mail that needs you: flagged for follow-up, unread and addressed to you (not just copied), or matching your rules (senders or domains, and words in a subject). You sign in with Microsoft on Microsoft's own page with a code the app shows (the device code flow), so the app never sees your password; the sign-in it keeps goes to the secure store. It needs the application (client) ID of an app registration in Microsoft Entra with public client flows allowed and the delegated `Mail.Read` and `User.Read` permissions. In a scope, mail shows when its subject names the scope or one of its ticket keys. **Board** holds the theme, the scope and how many days of ended sessions to show. Other settings are kept in `settings.json` in the app's data folder, one section per feature.
 
 ### Companions: the board from another device
 

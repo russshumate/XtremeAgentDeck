@@ -20,6 +20,9 @@ public partial class App : Application
     }
 
     protected Window? MainWindow { get; private set; }
+
+    /// <summary>The main window, for the windows that views pop out into.</summary>
+    internal static Window? Main { get; private set; }
     protected IHost? Host { get; private set; }
 
     [SuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "Uno.Extensions APIs are used in a way that is safe for trimming in this template context.")]
@@ -32,6 +35,10 @@ public partial class App : Application
         }
 
         ChooseHostOrDeck();
+
+        // High contrast and less motion, as the system asks (and Settings > Display adds); before the window is made.
+        SystemDisplay.Apply(LoadDisplaySettings(), Environment.GetCommandLineArgs());
+
         var builder = this.CreateBuilder(args)
             // Add navigation support for toolkit controls such as TabBar and NavigationView
             .UseToolkitNavigation()
@@ -202,6 +209,7 @@ public partial class App : Application
                 .UseNavigation(ReactiveViewModelMappings.ViewModelMappings, RegisterRoutes)
             );
         MainWindow = builder.Window;
+        Main = MainWindow;
         MainWindow.Title = WorktreeName.AddTo("XtremeAgentDeck", AppContext.BaseDirectory);
 
         #if DEBUG
@@ -257,14 +265,25 @@ public partial class App : Application
     private static ISessionSource ChooseSessionSource(TimeProvider time, ISettingsStore settings)
     {
         var wantSample = IsSampleMode();
+        if (IsSampleDemo())
+        {
+            StartFacts.AgentTool = "Claude Code"; // The sample sessions play Claude Code's, for demos and the UI checks.
+        }
+
         var isDesktop = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
-        if (!wantSample && isDesktop)
+
+        // The sample sessions chosen in the welcome (not for a demo): the welcome still says whether Claude Code is here.
+        if ((!wantSample || (SamplesChosenInWelcome() && !IsSampleDemo())) && isDesktop)
         {
             // --claude-home <folder> reads another Claude Code data folder (CLAUDE_CONFIG_DIR does the same), for checks.
             var claude = HubHost.ClaudeSessions(settings, ArgumentAfter("--claude-home"), time);
             if (claude.IsAvailable)
             {
-                return claude;
+                StartFacts.AgentTool = "Claude Code";
+                if (!wantSample)
+                {
+                    return claude;
+                }
             }
         }
 
@@ -295,9 +314,21 @@ public partial class App : Application
     /// started with --companion.
     /// </summary>
     internal static bool IsCompanionMode() =>
-        Environment.GetCommandLineArgs().Contains("--companion", StringComparer.OrdinalIgnoreCase)
+        !IsWebDemo
+        && (Environment.GetCommandLineArgs().Contains("--companion", StringComparer.OrdinalIgnoreCase)
         || IsLocalHubMode()
-        || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+        || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()));
+
+    /// <summary>
+    /// The hosted web demo (built with -p:WebDemo=true): in a browser, this copy is a host of its own with the sample
+    /// sessions, so a visitor sees the board at work without a desktop to pair with.
+    /// </summary>
+    internal static bool IsWebDemo =>
+#if WEB_DEMO
+        OperatingSystem.IsBrowser();
+#else
+        false;
+#endif
 
     private static HubLock? _hubLock;
     private static bool _isHubRunning;
@@ -308,7 +339,7 @@ public partial class App : Application
     /// </summary>
     private static void ChooseHostOrDeck()
     {
-        if (IsCompanionMode())
+        if (IsCompanionMode() || IsWebDemo)
         {
             return;
         }
@@ -347,6 +378,26 @@ public partial class App : Application
         return store?.LoadAsync(CompanionSettings.Section, new CompanionSettings(), CancellationToken.None).AsTask().GetAwaiter().GetResult().Host is not null;
     }
 
+    /// <summary>The saved Display settings; the sample sessions keep none, so they follow the system and the arguments.</summary>
+    private static DisplaySettings LoadDisplaySettings()
+    {
+        if (IsSampleMode() || OperatingSystem.IsBrowser())
+        {
+            return new DisplaySettings();
+        }
+
+        try
+        {
+            // Off the UI thread: waiting there on the file's async read would wait for itself.
+            return Task.Run(async () => await new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath)
+                .LoadAsync(DisplaySettings.Section, new DisplaySettings(), CancellationToken.None)).GetAwaiter().GetResult();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new DisplaySettings();
+        }
+    }
+
     /// <summary>The value after an argument, such as the folder after --data-dir.</summary>
     private static string? ArgumentAfter(string name)
     {
@@ -355,11 +406,26 @@ public partial class App : Application
         return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
     }
 
-    /// <summary>True when the made-up sample data was asked for, or there is no desktop to read real sessions from.</summary>
+    /// <summary>
+    /// True when the made-up sample data was asked for (for a demo, or in the welcome), or there is no desktop to read
+    /// real sessions from.
+    /// </summary>
     private static bool IsSampleMode() =>
-        Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SAMPLE_SESSIONS") == "1"
-        || Environment.GetCommandLineArgs().Contains("--sample-sessions", StringComparer.OrdinalIgnoreCase)
-        || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+        IsSampleDemo()
+        || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        || SamplesChosenInWelcome();
+
+    /// <summary>The sample sessions asked for at start, with XTREMEAGENTDECK_SAMPLE_SESSIONS=1 or --sample-sessions.</summary>
+    internal static bool IsSampleDemo() =>
+        IsWebDemo
+        || Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SAMPLE_SESSIONS") == "1"
+        || Environment.GetCommandLineArgs().Contains("--sample-sessions", StringComparer.OrdinalIgnoreCase);
+
+    private static bool? _samplesChosen;
+
+    /// <summary>The welcome's "show sample sessions" box, read once from the settings file.</summary>
+    private static bool SamplesChosenInWelcome() =>
+        _samplesChosen ??= !IsCompanionMode() && WelcomeFile.Load().SampleSessions;
 
     /// <summary>
     /// The file with the board's scopes: the one given with --scopes &lt;file&gt; or

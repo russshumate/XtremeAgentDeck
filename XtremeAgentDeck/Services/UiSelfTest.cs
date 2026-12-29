@@ -2,6 +2,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using XtremeAgentDeck.Core.Testing;
 
 namespace XtremeAgentDeck.Services;
@@ -332,8 +333,153 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
 
+        await Check("Settings follow the system's high contrast and reduce-motion settings, and can turn less motion on", async () =>
+        {
+            Invoke("SettingsButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings to be ready");
+            await WaitFor(() => IsShown("DisplaySection") && Text("DisplaySystemText").Length > 0, "the Display section");
+            var system = SystemDisplay.System;
+            Expect(Text("DisplaySystemText"), system.SystemText);
+            var motion = One<CheckBox>("AlwaysReduceMotionBox");
+            await WaitFor(() => motion.IsChecked == false && motion.Command is { } c && c.CanExecute(false), "less motion to start off");
+            Tick(motion, true);
+            await WaitFor(() => SystemDisplay.ReduceMotion && Text("DisplayMessage").Contains("animations reduced", StringComparison.Ordinal), "less motion to apply at once");
+            await Shot("settings-display", "DisplaySection");
+            Tick(motion, false);
+            await WaitFor(() => SystemDisplay.ReduceMotion == system.ReduceMotion, "motion to follow the system again");
+            Invoke("SettingsBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
+        await Check("The welcome says what was found, and each step can be done or skipped", async () =>
+        {
+            Same(IsShown("WelcomePanel"), StartFacts.FirstRunForced, "the welcome on the sample sessions");
+            if (!IsShown("WelcomePanel"))
+            {
+                Invoke("SettingsButton");
+                await WaitFor(() => IsShown("ShowWelcomeButton") && One<Button>("ShowWelcomeButton").Command is { } c && c.CanExecute(null), "Show the welcome, in Settings");
+                Invoke("ShowWelcomeButton");
+            }
+
+            await WaitFor(() => IsShown("WelcomePanel") && One<ItemsControl>("WelcomeSteps").Items.Count == 4, "the welcome's four steps");
+            var steps = One<ItemsControl>("WelcomeSteps").Items.Cast<WelcomeStep>().ToList();
+            Same(string.Join(" | ", steps.Select(x => x.Id)), "agents | hooks | pair | feeds", "steps in order");
+            Expect(steps[0].Title, "Claude Code found");
+            Expect(steps[0].Text, "sessions are on the board");
+            Same(steps[3].IsDone, true, "the sample feeds, connected");
+            Expect(Text("WelcomeSummary"), "2 things to set up");
+            await ClearNotificationsAsync();
+            await Shot("welcome-first-run");
+
+            Press(Find("WelcomeStepButton").OfType<Button>().First(b => b.CommandParameter as string == "hooks"));
+            await WaitFor(() => One<ItemsControl>("WelcomeSteps").Items.Cast<WelcomeStep>().Single(x => x.Id == "hooks").IsDone, "the hooks step to be done");
+            Expect(Text("WelcomeMessage"), "weren't touched");
+            Press(Find("WelcomeSkipButton").OfType<Button>().First(b => b.CommandParameter as string == "pair"));
+            await WaitFor(() => One<ItemsControl>("WelcomeSteps").Items.Count == 3, "the skipped step to go");
+            Expect(Text("WelcomeSummary"), "You're set up");
+            NoNameless("the welcome");
+
+            // A card opened over it hides it for a moment; closing the card shows it again.
+            InvokeCard(VisibleCards().Select(b => ((CardView)b.DataContext).Title).First());
+            await WaitFor(() => IsShown("DetailsPanel") && !IsShown("WelcomePanel"), "the card over the welcome");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => IsShown("WelcomePanel"), "the welcome again");
+            Invoke("WelcomeDoneButton");
+            await WaitFor(() => !IsShown("WelcomePanel"), "the welcome to close");
+            Same(WelcomeFile.Load().Done, true, "the welcome remembered as closed");
+        });
+
+        await Check("Settings has every section in order, a link to each, the Autopilot summed up, and fits a phone", async () =>
+        {
+            Invoke("SettingsButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings to be ready");
+            string[] sections = ["WelcomeSection", "ConnectionsSection", "BoardSection", "DisplaySection", "AgentsSection", "AutopilotSection", "DevicesSection", "NotificationsSection", "PrivacySection"];
+            await WaitFor(() => sections.All(IsShown), "every section");
+            var tops = sections.Select(id => One<FrameworkElement>(id).TransformToVisual(window.Content!).TransformPoint(default).Y).ToList();
+            Same(tops.SequenceEqual(tops.Order()), true, "sections in order");
+            Same(One<Panel>("SettingsJumps").Children.Count, 8, "links to the sections");
+            await WaitFor(() => One<ItemsControl>("AutopilotLines").Items.Count == 3, "the Autopilot in three lines");
+            Expect(Text("AgentToolText"), "Claude Code found on this desktop");
+            await Shot("settings-sections");
+
+            // A link moves the focus into its section.
+            var privacy = One<Panel>("SettingsJumps").Children.OfType<HyperlinkButton>().Single(b => (string)b.Tag == "PrivacySection");
+            new Microsoft.UI.Xaml.Automation.Peers.HyperlinkButtonAutomationPeer(privacy).Invoke();
+            await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is DependencyObject f && IsInside(f, "PrivacySection"), "the focus in Privacy");
+
+            await ResizeAsync(420, 860);
+            await Task.Delay(400);
+            var width = ((FrameworkElement)window.Content!).ActualWidth;
+            var over = All(window.Content!).OfType<Control>()
+                .Where(c => IsInteractive(c) && IsVisible(c) && c.ActualWidth > 0 && !IsPartOfAnother(c))
+                .Where(c => c.TransformToVisual(window.Content!).TransformPoint(new Windows.Foundation.Point(c.ActualWidth, 0)).X > width + 1)
+                .Select(Describe).Distinct().ToList();
+            Same(string.Join(", ", over), "", "controls running off a phone-wide screen");
+            One<FrameworkElement>("ConnectionsSection").StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+            await Shot("settings-phone");
+            await ResizeAsync(1440, 900);
+
+            Invoke("OpenAutopilotButton");
+            await WaitFor(() => One<Button>("AutopilotBackButton").Command is { } c && c.CanExecute(null), "Autopilot, from Settings");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings again");
+            Invoke("SettingsBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
+        await Check("The feed, a card's details, the board and the approvals pop out into windows of their own, stay live, are remembered, and come back when closed", async () =>
+        {
+            var pops = PopOutWindows.Current ?? throw new UiCheckFailed("No pop-out windows on this desktop.");
+            await ClearNotificationsAsync();
+
+            Invoke("PopOutFeedButton");
+            await WaitFor(() => pops.Open.ContainsKey("feed") && !IsShown("FeedPanel"), "the feed in a window of its own");
+            await WaitFor(() => In(pops.Open["feed"]).OfType<ItemsControl>().Any(i => AutomationProperties.GetAutomationId(i) == "FeedItems" && i.Items.Count > 0), "the feed's items there");
+
+            var titles = VisibleCards().Select(b => ((CardView)b.DataContext).Title).Distinct().Take(2).ToList();
+            InvokeCard(titles[0]);
+            await WaitFor(() => IsShown("DetailsPanel") && One<Button>("PopOutDetailsButton").Command is { } c && c.CanExecute("details"), "the details beside the board");
+            Invoke("PopOutDetailsButton");
+            await WaitFor(() => pops.Open.ContainsKey("details") && !IsShown("DetailsPanel"), "the details in a window of their own");
+            await WaitFor(() => DetailsTitleIn(pops.Open["details"]) == titles[0], "the first card's details there");
+            InvokeCard(titles[1]);
+            await WaitFor(() => DetailsTitleIn(pops.Open["details"]) == titles[1] && !IsShown("DetailsPanel"), "the next card opened there, live");
+            await Shot("popped-out-details", root: pops.Open["details"].Content);
+
+            Invoke("PopOutBoardButton");
+            await WaitFor(() => pops.Open.ContainsKey("board") && In(pops.Open["board"]).OfType<Button>().Count(b => b.DataContext is CardView) >= 10, "the board in a window of its own");
+
+            Invoke("InboxButton");
+            await WaitFor(() => IsShown("InboxPanel") && One<Button>("PopOutInboxButton").Command is { } c && c.CanExecute("inbox"), "the inbox");
+            Invoke("PopOutInboxButton");
+            await WaitFor(() => pops.Open.ContainsKey("inbox") && !IsShown("InboxPanel")
+                && In(pops.Open["inbox"]).OfType<ItemsControl>().Any(i => AutomationProperties.GetAutomationId(i) == "ApprovalList" && i.Items.Count > 0), "the approvals in a window of their own");
+
+            await WaitFor(() => pops.Saved.Windows.Count == 4, "where the four windows are, kept for the next start");
+            await Shot("popped-out-feed", root: pops.Open["feed"].Content);
+
+            pops.Close("feed");
+            await WaitFor(() => IsShown("FeedPanel") && !pops.Open.ContainsKey("feed"), "the feed back beside the board");
+            pops.Close("details");
+            await WaitFor(() => !pops.Open.ContainsKey("details"), "the details window to close");
+            InvokeCard(titles[1]);
+            await WaitFor(() => IsShown("DetailsPanel"), "a card's details back beside the board");
+            Invoke("CloseDetailsButton");
+            pops.Close("board");
+            pops.Close("inbox");
+            await WaitFor(() => pops.Open.Count == 0 && pops.Saved.Windows.Count == 0, "every window closed and forgotten");
+        });
+
         await Check("Light and dark", async () =>
         {
+            if (SystemDisplay.Current.HighContrast)
+            {
+                // The system's high contrast colours are used: light and dark don't apply, so there's no switch.
+                Same(IsShown("ThemeToggleButton"), false, "a light and dark switch in high contrast");
+                await Shot("high-contrast-board");
+                return;
+            }
+
             var root = (FrameworkElement)window.Content!;
             var before = root.ActualTheme;
             Invoke("ThemeToggleButton");
@@ -403,6 +549,73 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !VisibleCards().Any(b => b.DataContext is CardView { Title: "Show the daily spend in the header" }), "the card to be archived");
         });
 
+        await Check("Every control on every screen has a name for screen readers, and Tab moves through the board", async () =>
+        {
+            NoNameless("the board");
+            var card = VisibleCards().First(b => b.DataContext is CardView { Status: SessionStatus.NeedsYou });
+            var spoken = AutomationProperties.GetName(card);
+            Expect(spoken, ((CardView)card.DataContext).Title + ". Needs you");
+
+            // Tab from the search box: every stop has a name, and the cards are reached.
+            One<TextBox>("SearchBox").Focus(FocusState.Keyboard);
+            var stops = new List<Control>();
+            for (var i = 0; i < 80 && !stops.Any(c => c.DataContext is CardView); i++)
+            {
+                FocusManager.TryMoveFocus(FocusNavigationDirection.Next, new FindNextElementOptions { SearchRoot = window.Content!.XamlRoot!.Content });
+                await Task.Delay(20);
+                if (FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is Control focused)
+                {
+                    stops.Add(focused);
+                }
+            }
+
+            Same(stops.Any(c => c.DataContext is CardView), true, "a card reached with Tab from the search box");
+            var unnamed = stops.Where(c => !HasName(c)).Select(Describe).Distinct().ToList();
+            Same(string.Join(", ", unnamed), "", "unnamed Tab stops");
+
+            // Opening a card moves the focus into its details; closing them gives it back to the card.
+            var focusedCard = stops.Last(c => c.DataContext is CardView);
+            Press((ButtonBase)focusedCard);
+            await WaitFor(() => IsShown("DetailsPanel") && FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is DependencyObject f && IsInside(f, "DetailsPanel"), "the focus to move into the details");
+            NoNameless("a card's details");
+            Invoke("CloseDetailsButton");
+            var cardId = ((CardView)focusedCard.DataContext).Id;
+            await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is Button { DataContext: CardView { Id: var id } } && id == cardId, "the focus to come back to the card");
+
+            foreach (var (open, panel, close) in new[] { ("InboxButton", "InboxPanel", "CloseInboxButton"), ("NewSessionButton", "NewSessionPanel", "CloseNewSessionButton"), ("ReportButton", "ReportPanel", "CloseReportButton"), ("ShelfButton", "ShelfPanel", "CloseShelfButton") })
+            {
+                Invoke(open);
+                await WaitFor(() => IsShown(panel), panel);
+                NoNameless(panel);
+                Invoke(close);
+                await WaitFor(() => !IsShown(panel), panel + " to close");
+            }
+
+            Press(Find("FeedActButton").OfType<Button>().First());
+            await WaitFor(() => IsShown("ActPanel"), "the actions on a feed item");
+            NoNameless("the actions on a feed item");
+            Invoke("CloseActionsButton");
+
+            foreach (var (open, ready, back) in new[] { ("SettingsButton", "SettingsBackButton", "SettingsBackButton"), ("AutopilotButton", "AutopilotBackButton", "AutopilotBackButton") })
+            {
+                Invoke(open);
+                await WaitFor(() => One<Button>(ready).Command is { } c && c.CanExecute(null), open + " to be ready");
+                await Task.Delay(300);
+                NoNameless(open.Replace("Button", "", StringComparison.Ordinal));
+                if (open == "SettingsButton")
+                {
+                    Invoke("OpenDevicesButton");
+                    await WaitFor(() => One<Button>("DevicesBackButton").Command is { } d && d.CanExecute(null), "Devices to be ready");
+                    NoNameless("Devices");
+                    Invoke("DevicesBackButton");
+                    await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings again");
+                }
+
+                Invoke(back);
+                await WaitFor(() => Find("BoardSummary").Any(), "the board");
+            }
+        });
+
         await Check("A narrow window stacks the board", async () =>
         {
             await ResizeAsync(420, 860);
@@ -447,6 +660,11 @@ public sealed class UiSelfTest(Window window, string reportPath)
     /// </summary>
     private async Task BackToBoardAsync()
     {
+        foreach (var view in PopOutWindows.Current?.Open.Keys.ToList() ?? [])
+        {
+            PopOutWindows.Current!.Close(view);
+        }
+
         await ResizeAsync(1440, 900);
         string[] backs = ["DevicesBackButton", "SettingsBackButton", "AutopilotBackButton"];
         var until = DateTime.UtcNow + Wait;
@@ -466,8 +684,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Task.Delay(100);
         }
 
-        string[] panels = ["DetailsPanel", "InboxPanel", "ShelfPanel", "DigestPanel", "ReportPanel", "ActPanel", "NewSessionPanel"];
-        string[] closes = ["CloseDetailsButton", "CloseInboxButton", "CloseShelfButton", "CloseDigestButton", "CloseReportButton", "CloseActionsButton", "CloseNewSessionButton"];
+        string[] panels = ["WelcomePanel", "DetailsPanel", "InboxPanel", "ShelfPanel", "DigestPanel", "ReportPanel", "ActPanel", "NewSessionPanel"];
+        string[] closes = ["CloseWelcomeButton", "CloseDetailsButton", "CloseInboxButton", "CloseShelfButton", "CloseDigestButton", "CloseReportButton", "CloseActionsButton", "CloseNewSessionButton"];
         foreach (var close in closes.Where(IsShown))
         {
             Invoke(close);
@@ -480,7 +698,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
     /// With XTREMEAGENTDECK_UI_SHOTS set to a folder, keeps a named picture of the window at this point, for the
     /// progress screenshots; otherwise does nothing. A picture never replaces one already there.
     /// </summary>
-    private async Task Shot(string name, string? scrollTo = null)
+    private async Task Shot(string name, string? scrollTo = null, UIElement? root = null)
     {
         if (Environment.GetEnvironmentVariable("XTREMEAGENTDECK_UI_SHOTS") is not { Length: > 0 } folder)
         {
@@ -502,7 +720,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
         try
         {
             var bitmap = new RenderTargetBitmap();
-            await bitmap.RenderAsync((UIElement)window.Content!);
+            await bitmap.RenderAsync(root ?? (UIElement)window.Content!);
             var pixels = (await bitmap.GetPixelsAsync()).ToArray();
             Directory.CreateDirectory(folder);
             await File.WriteAllBytesAsync(path, PngWriter.FromBgra(pixels, bitmap.PixelWidth, bitmap.PixelHeight));
@@ -532,6 +750,83 @@ public sealed class UiSelfTest(Window window, string reportPath)
         }
     }
 
+    // ── Windows of their own ──
+
+    /// <summary>The visible elements of another window, such as a pop-out.</summary>
+    private static IEnumerable<FrameworkElement> In(Window other) =>
+        other.Content is null ? [] : All(other.Content).OfType<FrameworkElement>().Where(IsVisible);
+
+    /// <summary>The title of the card whose details a window shows.</summary>
+    private static string? DetailsTitleIn(Window other)
+    {
+        var views = In(other).OfType<XtremeAgentDeck.Controls.SessionDetailsView>().ToList();
+        static object? Get(object? on, string name) => on?.GetType().GetProperty(name)?.GetValue(on);
+        var title = views.Select(v => Get(Get(v.DataContext, "Card"), "Title") as string).FirstOrDefault(t => t is { Length: > 0 });
+        if (title is null)
+        {
+            Console.WriteLine($"Details window: {views.Count} views, contexts {string.Join(", ", views.Select(v => v.DataContext?.GetType().Name ?? "null"))}");
+        }
+
+        return title;
+    }
+
+    // ── Screen readers: every control says what it is ──
+
+    /// <summary>Fails with the controls on screen that a screen reader would read out with no name.</summary>
+    private void NoNameless(string where)
+    {
+        var nameless = All(window.Content!).OfType<Control>()
+            .Where(c => IsInteractive(c) && IsVisible(c) && c.ActualWidth > 0 && !IsPartOfAnother(c) && !HasName(c))
+            .Select(Describe).Distinct().ToList();
+        if (nameless.Count > 0)
+        {
+            throw new UiCheckFailed($"Controls with no name for screen readers on {where}: {string.Join(", ", nameless)}.");
+        }
+    }
+
+    private static bool IsInteractive(Control c) =>
+        c is ButtonBase or TextBox or PasswordBox or ToggleSwitch or ComboBox or Slider or NumberBox or AutoSuggestBox;
+
+    /// <summary>A part of another control's own template, such as a text box's clear button or a scroll bar's arrows.</summary>
+    private static bool IsPartOfAnother(DependencyObject element)
+    {
+        for (var node = VisualTreeHelper.GetParent(element); node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is TextBox or PasswordBox or ComboBox or AutoSuggestBox or NumberBox or ScrollBar or ToggleSwitch)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasName(Control c) =>
+        AutomationProperties.GetName(c) is { Length: > 0 }
+        || AutomationProperties.GetLabeledBy(c) is not null
+        || c is ContentControl { Content: string { Length: > 0 } }
+        || c is TextBox { Header: string { Length: > 0 } }
+        || c is PasswordBox { Header: string { Length: > 0 } }
+        || c is ToggleSwitch { Header: string { Length: > 0 } }
+        || c is ComboBox { Header: string { Length: > 0 } }
+        || c is NumberBox { Header: string { Length: > 0 } };
+
+    private static string Describe(Control c) =>
+        AutomationProperties.GetAutomationId(c) is { Length: > 0 } id ? $"{c.GetType().Name} {id}" : c.GetType().Name;
+
+    private bool IsInside(DependencyObject element, string automationId)
+    {
+        for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is FrameworkElement f && AutomationProperties.GetAutomationId(f) == automationId)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // ── Finding and using controls, by automation id, as a person (or a screen reader) would ──
 
     private IEnumerable<FrameworkElement> Find(string automationId) =>
@@ -548,7 +843,24 @@ public sealed class UiSelfTest(Window window, string reportPath)
     private void Invoke(string automationId) => Press(One<ButtonBase>(automationId));
 
     private void InvokeCard(string title) =>
-        Press(VisibleCards().FirstOrDefault(b => AutomationProperties.GetName(b) == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
+        Press(VisibleCards().FirstOrDefault(b => b.DataContext is CardView { Title: var t } && t == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
+
+    /// <summary>Dismisses the notifications left on screen by earlier checks, so a picture shows what is under them.</summary>
+    private async Task ClearNotificationsAsync()
+    {
+        for (var i = 0; i < 20 && Find("NotificationDismissButton").OfType<Button>().FirstOrDefault() is { } dismiss; i++)
+        {
+            Press(dismiss);
+            await Task.Delay(100);
+        }
+    }
+
+    /// <summary>Ticks or clears a box the way a click does: the box changes, then its command runs.</summary>
+    private static void Tick(CheckBox box, bool on)
+    {
+        box.IsChecked = on;
+        box.Command?.Execute(on);
+    }
 
     private static void Press(ButtonBase button)
     {

@@ -23,7 +23,8 @@ public partial record BoardModel(
     IFeedHiddenStore HiddenStore,
     IShelfStore ShelfStore,
     IFeedSeenStore SeenStore,
-    ISettingsStore Settings)
+    ISettingsStore Settings,
+    RemoteAccess Remote)
 {
     // ── Searching and filtering the feed ────────────────────────────────────────
 
@@ -484,7 +485,7 @@ public partial record BoardModel(
     public IState<bool> FeedOpen => State<bool>.Value(this, () => true);
 
     /// <summary>True while the feed column shows: it steps aside while the side panel is open, so the board keeps its width.</summary>
-    public IFeed<bool> FeedColumnShown => Feed.Combine(FeedOpen, IsSidePanelOpen).Select(x => x.Item1 && !x.Item2);
+    public IFeed<bool> FeedColumnShown => Feed.Combine(FeedOpen, IsSidePanelOpen, FeedPoppedOut).Select(x => x.Item1 && !x.Item2 && !x.Item3);
 
     /// <summary>On a phone: true while the feed tab shows instead of the board.</summary>
     public IState<bool> PhoneFeedTab => State<bool>.Value(this, () => false);
@@ -603,9 +604,15 @@ public partial record BoardModel(
     }
 
     /// <summary>True while the side panel shows something: a card's details, a new session, the inbox or a report.</summary>
-    public IFeed<bool> IsSidePanelOpen =>
-        Feed.Combine(Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6), DigestOpen)
+    public IFeed<bool> IsSidePanelOpen => Feed.Combine(OtherPanelOpen, WelcomeOpen).Select(x => x.Item1 || x.Item2);
+
+    /// <summary>True while a panel other than the welcome is open: the welcome waits behind it.</summary>
+    private IFeed<bool> OtherPanelOpen =>
+        Feed.Combine(Feed.Combine(DetailsInPanel, NewSessionOpen, InboxInPanel, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6), DigestOpen)
             .Select(x => x.Item1 || x.Item2);
+
+    /// <summary>True while the welcome shows in the side panel.</summary>
+    public IFeed<bool> WelcomeShown => Feed.Combine(WelcomeOpen, OtherPanelOpen).Select(x => x.Item1 && !x.Item2);
 
     // ── Reporting a problem ─────────────────────────────────────────────────────
 
@@ -1394,6 +1401,9 @@ public partial record BoardModel(
     /// <summary>Opens the Autopilot screen: triggers, limits and guardrails on the host.</summary>
     public async ValueTask OpenAutopilot(CancellationToken ct) =>
         await Navigator.NavigateViewModelAsync<AutopilotModel>(this, cancellation: ct);
+
+    /// <summary>Light and dark don't apply while high contrast is on: the system's colours are used then.</summary>
+    public bool ShowsThemeSwitch => !SystemDisplay.Current.HighContrast;
 
     /// <summary>Switches between the light and dark themes.</summary>
     public async ValueTask ToggleTheme() =>

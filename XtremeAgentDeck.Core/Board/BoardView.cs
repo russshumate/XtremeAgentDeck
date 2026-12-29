@@ -196,6 +196,35 @@ public sealed class CardView(SessionCard card) : ObservableObject
     /// <summary>The agent, after what the session cost so far: "$1.24 · Claude Code".</summary>
     public string AgentText => Card.HasCost ? $"{Card.CostText} · {Card.Agent}" : Card.Agent;
     public string ReportText => Card.ReportText;
+
+    /// <summary>
+    /// What a screen reader says for the card: its title, its column and what it waits for, then the project and how
+    /// long ago it last did something. "Fix the login. Needs you: Permission. shop, 5m ago."
+    /// </summary>
+    public string SpokenName => SpokenNameOf(Card);
+
+    /// <inheritdoc cref="SpokenName"/>
+    public static string SpokenNameOf(SessionCard card)
+    {
+        var state = card.StatusTitle;
+        if (card.Status == SessionStatus.NeedsYou && card.WaitText.Length > 0)
+        {
+            state += ": " + card.WaitText;
+        }
+        else if (card.IsPaused && card.PausedForText.Length > 0)
+        {
+            state += ", " + card.PausedForText;
+        }
+
+        if (card.IsArchived)
+        {
+            state += ", archived";
+        }
+
+        var where = card.AgeText.Length > 0 ? $"{card.Project}, {card.AgeText} ago" : card.Project;
+        return string.Join(". ", new[] { card.Title, state, where }.Where(p => p.Length > 0)) + ".";
+    }
+
     public bool HasTrigger => Card.HasTrigger;
     public string Trigger => Card.Trigger;
 
