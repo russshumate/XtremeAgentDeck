@@ -16,7 +16,7 @@ namespace XtremeAgentDeck.Controls;
 public sealed partial class BarChart : UserControl
 {
     public static readonly DependencyProperty ChartProperty = DependencyProperty.Register(
-        nameof(Chart), typeof(object), typeof(BarChart), new PropertyMetadata(null, (d, _) => ((BarChart)d).Draw()));
+        nameof(Chart), typeof(object), typeof(BarChart), new PropertyMetadata(null, (d, e) => ((BarChart)d).ChartChanged(e.OldValue, e.NewValue)));
 
     private const double PlotHeight = 170, AxisWidth = 44, LineAxisWidth = 40;
     private readonly Canvas _plot = new() { Height = PlotHeight };
@@ -56,6 +56,43 @@ public sealed partial class BarChart : UserControl
     }
 
     private Chart? Data => Unwrap(Chart);
+
+    /// <summary>
+    /// A new chart to draw. Bound through the board's model, the value is MVUX's bindable copy of the record, which
+    /// changes in place when the report does: the chart listens to it, so it redraws then too.
+    /// </summary>
+    private void ChartChanged(object? old, object? value)
+    {
+        if (old is System.ComponentModel.INotifyPropertyChanged was)
+        {
+            was.PropertyChanged -= OnWrapperChanged;
+        }
+
+        if (value is not Core.Dashboard.Chart && value is System.ComponentModel.INotifyPropertyChanged now)
+        {
+            now.PropertyChanged += OnWrapperChanged;
+        }
+
+        Draw();
+    }
+
+    private bool _redrawQueued;
+
+    private void OnWrapperChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        // One redraw for the many properties that change together.
+        if (_redrawQueued)
+        {
+            return;
+        }
+
+        _redrawQueued = true;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _redrawQueued = false;
+            Draw();
+        });
+    }
 
     /// <summary>
     /// The chart itself: bound through the board's model, a record arrives wrapped in the bindable copy MVUX makes of it,

@@ -516,6 +516,16 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("dashboard-tickets-closed", "TicketsClosedSection");
         });
 
+        await Check("Dashboard: tickets opened versus closed, with the backlog as a line", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("OpenedClosedSection");
+            Same(string.Join(",", chart.Series.Select(s => s.Name)), "Opened,Closed", "series");
+            Same(chart.HasLine && chart.Line.All(v => v > 0), true, "a backlog line on every day");
+            Same(chart.Summary.Contains("the backlog went from", StringComparison.Ordinal), true, "the backlog in words");
+            await Shot("dashboard-opened-closed", "OpenedClosedSection");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)

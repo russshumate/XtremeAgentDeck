@@ -31,5 +31,50 @@ public static partial class DashboardBuilder
         };
     }
 
+    /// <summary>
+    /// XAD-88: tickets opened and closed each day, and the open backlog at the end of each day as a line, so you can see
+    /// whether work is finished faster than it arrives.
+    /// </summary>
+    internal static DashboardReport WithOpenedClosed(DashboardReport report, DailyHistory history, DashboardInput input)
+    {
+        var range = input.Range;
+        var zone = input.Zone;
+        int OpenedOn(DateOnly day) => history.Tickets.Count(t => HistoryDays.DayOf(t.OpenedAt, zone) == day);
+        int ClosedOn(DateOnly day) => history.Tickets.Count(t => t.ClosedAt is { } c && HistoryDays.DayOf(c, zone) == day);
+        int OpenAtEndOf(DateOnly day)
+        {
+            var end = Start(day.AddDays(1), zone);
+            var at = end > input.Now ? input.Now : end;
+            return history.Tickets.Count(t => t.OpenAt(at.AddTicks(-1)));
+        }
+
+        var chart = Chart.Daily("Opened and closed, and the backlog", range, [new ChartSeries("Opened"), new ChartSeries("Closed")],
+            day => [OpenedOn(day), ClosedOn(day)]);
+        var backlog = range.EachDay.Select(day => (double)OpenAtEndOf(day)).ToImmutableList();
+        chart = chart with
+        {
+            Bars = [.. chart.Bars.Select((b, i) => b with { Text = $"{b.Text}, {backlog[i]:0} open at the end of the day" })],
+        };
+        var opened = chart.Bars.Sum(b => (int)b.Values[0]);
+        var closed = chart.Bars.Sum(b => (int)b.Values[1]);
+        var before = history.Tickets.Count(t => t.OpenAt(Start(range.From, zone).AddTicks(-1)));
+        var after = (int)backlog[^1];
+        var trend = closed > opened ? "Work is being finished faster than it arrives."
+            : closed < opened ? "Work is arriving faster than it is finished."
+            : "Work is being finished as fast as it arrives.";
+        return report with
+        {
+            OpenedClosed = chart with
+            {
+                Line = backlog,
+                LineName = "Open backlog",
+                LineFormat = ChartFormat.Count,
+                Summary = opened == 0 && closed == 0
+                    ? $"No tickets opened or closed in these days. {after} open."
+                    : $"{opened} opened, {closed} closed: the backlog went from {before} to {after}. {trend}",
+            },
+        };
+    }
+
     internal static string Plural(int n, string word) => n == 1 ? word : word + "s";
 }

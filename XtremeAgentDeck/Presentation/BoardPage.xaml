@@ -745,6 +745,10 @@
               <ContentControl Content="{Binding Dashboard.TicketsClosed}" ContentTemplate="{StaticResource ChartCardTemplate}"
                               HorizontalContentAlignment="Stretch" IsTabStop="False" />
             </Border>
+            <Border Style="{StaticResource DashboardCard}" AutomationProperties.AutomationId="OpenedClosedSection">
+              <ContentControl Content="{Binding Dashboard.OpenedClosed}" ContentTemplate="{StaticResource ChartCardTemplate}"
+                              HorizontalContentAlignment="Stretch" IsTabStop="False" />
+            </Border>
             <!-- Charts -->
           </StackPanel>
         </ScrollViewer>

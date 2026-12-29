@@ -171,3 +171,36 @@ public partial class DashboardTests
         Chart.Duration(TimeSpan.FromMinutes(12)).Should().Be("12 min");
     }
 }
+
+/// <summary>XAD-88: opened versus closed, and the backlog.</summary>
+public partial class DashboardTests
+{
+    [Test]
+    public void Opened_and_closed_each_day_with_the_backlog_at_the_end_of_each_day()
+    {
+        var history = new DailyHistory
+        {
+            Tickets =
+            [
+                Ticket("SHOP-1", At(20)), Ticket("SHOP-2", At(20), At(5)),
+                Ticket("SHOP-3", At(4), At(1)), Ticket("SHOP-4", At(4)), Ticket("SHOP-5", At(0, 9)),
+            ],
+        };
+
+        var chart = Report(history).OpenedClosed;
+
+        chart.Bars.Select(b => (b.Values[0], b.Values[1])).Should().Equal((0, 0), (0, 1), (2, 0), (0, 0), (0, 0), (0, 1), (1, 0));
+        chart.Line.Should().Equal(2, 1, 3, 3, 3, 2, 3);
+        chart.LineName.Should().Be("Open backlog");
+        chart.Bars[1].Text.Should().Be("Thu Dec 24: 0 opened, 1 closed, 1 open at the end of the day");
+        chart.Summary.Should().Be("3 opened, 2 closed: the backlog went from 2 to 3. Work is arriving faster than it is finished.");
+    }
+
+    [Test]
+    public void Closing_more_than_opening_says_so()
+    {
+        var history = new DailyHistory { Tickets = [Ticket("SHOP-1", At(20), At(2)), Ticket("SHOP-2", At(20), At(1))] };
+
+        Report(history).OpenedClosed.Summary.Should().EndWith("Work is being finished faster than it arrives.");
+    }
+}

@@ -110,6 +110,9 @@ public sealed record DashboardReport(DashboardRange Range, string ScopeName)
     /// <summary>XAD-87: tickets closed each day, with the average.</summary>
     public Chart TicketsClosed { get; init; } = Chart.Empty;
 
+    /// <summary>XAD-88: tickets opened and closed each day, with the open backlog as a line.</summary>
+    public Chart OpenedClosed { get; init; } = Chart.Empty;
+
     public string EmptyText => IsEmpty ? "Nothing happened in these days yet. The host records tickets, sessions and pull requests as they go." : "";
 }
 
@@ -144,6 +147,7 @@ public static partial class DashboardBuilder
 
         // The sections below the key figures, each adding its part.
         report = WithTicketsClosed(report, history, input);
+        report = WithOpenedClosed(report, history, input);
         return report;
     }
 
