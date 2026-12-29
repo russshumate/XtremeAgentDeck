@@ -26,3 +26,37 @@ trying it out. Put it behind a proxy that terminates TLS, so companions use `wss
 
 On the host, put the relay's address (such as `wss://relay.example.com/`) in Settings > Devices. The pairing code then
 lists the relay address as well, and paired devices use it when the host's own address can't be reached.
+
+## Running it in a container
+
+`XtremeAgentDeck.Relay/Dockerfile` builds a small image. Build it from the repository root:
+
+```
+docker build -f XtremeAgentDeck.Relay/Dockerfile -t agentdeck-relay .
+docker run -p 8080:8080 agentdeck-relay
+```
+
+The **Relay image** workflow builds it on every pull request that touches the relay, and on `main` pushes it to
+`ghcr.io/<owner>/agentdeck-relay`, tagged `latest` and `sha-<commit>`.
+
+### Hosting it on Azure Container Apps
+
+Container Apps passes WebSockets through its ingress and gives the app an HTTPS address, so it is a good fit. The relay
+pings every 15 seconds, which keeps idle connections open. Keep exactly one replica: a companion and its host must
+meet on the same relay instance, and scaling to zero would drop the host's control line.
+
+```
+az group create -n <group> -l <region>
+az containerapp env create -n <environment> -g <group> -l <region>
+az containerapp create -n <app> -g <group> --environment <environment> \
+  --image ghcr.io/<owner>/agentdeck-relay:latest \
+  --ingress external --target-port 8080 --transport http \
+  --min-replicas 1 --max-replicas 1 --cpu 0.25 --memory 0.5Gi
+```
+
+The relay's address is then `wss://<app>.<environment's default domain>/`. To take a newer image, update the app to
+its `sha-<commit>` tag:
+
+```
+az containerapp update -n <app> -g <group> --image ghcr.io/<owner>/agentdeck-relay:sha-<commit>
+```
