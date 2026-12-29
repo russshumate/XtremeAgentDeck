@@ -31,6 +31,13 @@ public sealed partial class BoardPage : Page
         {
             panel.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => OnPanelShownOrHidden(panel));
         }
+
+        Loaded += (_, _) =>
+        {
+            FocusManager.GettingFocus -= OnGettingFocus;
+            FocusManager.GettingFocus += OnGettingFocus;
+        };
+        Unloaded += (_, _) => FocusManager.GettingFocus -= OnGettingFocus;
     }
 
     /// <summary>Back from Settings with "Show the welcome": the board opens it.</summary>
@@ -61,32 +68,109 @@ public sealed partial class BoardPage : Page
             {
                 _focusBeforePanel[panel] = (before, (before.DataContext as CardView)?.Id);
                 how = before.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic;
+
+                // Opened while its card was being drawn again: the panel takes the focus now, and gives it to the card.
+                if (_fallingFocus is { } falling && ReferenceEquals(falling.At, before))
+                {
+                    _focusBeforePanel[panel] = (before, falling.CardId);
+                    _fallingFocus = null;
+                }
             }
 
             var from = FocusManager.GetFocusedElement(XamlRoot);
-            DispatcherQueue.TryEnqueue(() => FocusFirstIn(panel, how, from));
+            var cardId = _focusBeforePanel.TryGetValue(panel, out var opener) ? opener.CardId : null;
+            DispatcherQueue.TryEnqueue(() => FocusFirstIn(panel, how, from, cardId));
         }
         else if (_focusBeforePanel.Remove(panel, out var was))
         {
+            var now = FocusManager.GetFocusedElement(XamlRoot);
+            var how = (now as Control)?.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic;
+
             // A card may have been drawn again while the panel was open: find it again by its session.
-            var before = was.CardId is { } id && FindCard(this, id) is { } card ? card : was.Control;
-
-            if (before.XamlRoot is null || !IsShown(before))
+            if (was.CardId is { } id)
             {
-                return;
+                FocusCard(id, how, () => now);
             }
-
-            var inPanel = FocusManager.GetFocusedElement(XamlRoot) as Control;
-            before.Focus(inPanel?.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic);
+            else if (was.Control.XamlRoot is not null && IsShown(was.Control))
+            {
+                was.Control.Focus(how);
+            }
         }
     }
 
     /// <summary>
+    /// When a card changes place, its column is drawn again with new buttons, and the focus falls from the old button
+    /// to the top of the page. Then it goes back to the same card, so an update never costs a keyboard or screen reader
+    /// user their place. The old button is off the page by then; when you move the focus yourself, it is still on it.
+    /// </summary>
+    private void OnGettingFocus(object? sender, GettingFocusEventArgs e)
+    {
+        if (XamlRoot is not { } root || e.OldFocusedElement is not Control old || old.XamlRoot != root)
+        {
+            return;
+        }
+
+        if (old.IsLoaded)
+        {
+            _fallingFocus = null; // Moved by you, or back on its card.
+        }
+        else if (_fallingFocus is { } falling && ReferenceEquals(falling.At, old))
+        {
+            falling.At = e.NewFocusedElement; // Onto another button of the old column, which goes too: follow it down.
+        }
+        else if (old is Button { DataContext: CardView card })
+        {
+            var fall = _fallingFocus = new FallingFocus(card.Id) { At = e.NewFocusedElement };
+            var how = old.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic;
+            DispatcherQueue.TryEnqueue(() => FocusCard(fall.CardId, how, () => ReferenceEquals(_fallingFocus, fall) ? fall.At : fall));
+        }
+    }
+
+    private FallingFocus? _fallingFocus;
+
+    /// <summary>Where the focus has fallen to, on its way from a card that was drawn again.</summary>
+    private sealed class FallingFocus(string cardId)
+    {
+        public string CardId { get; } = cardId;
+
+        public object? At { get; set; }
+    }
+
+    /// <summary>
+    /// Moves the focus to a card, once it is drawn. Gives up when the focus is no longer where <paramref name="from"/>
+    /// says, because you moved it, or when the card has left the board.
+    /// </summary>
+    private void FocusCard(string id, FocusState how, Func<object?> from)
+    {
+        if (!IsDone())
+        {
+            LayoutUpdated += OnLayoutUpdated;
+        }
+
+        void OnLayoutUpdated(object? sender, object e)
+        {
+            if (IsDone())
+            {
+                LayoutUpdated -= OnLayoutUpdated;
+            }
+        }
+
+        bool IsDone() => XamlRoot is null
+            || !ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot), from())
+            || !IsOnBoard(id)
+            || (FindCard(this, id) is { } card && card.Focus(how));
+    }
+
+    /// <summary>True when the card is in a column of a lane that isn't folded.</summary>
+    private bool IsOnBoard(string id) => WideLanes.ItemsSource is IEnumerable<LaneView> lanes
+        && lanes.Any(lane => lane.IsOpen && lane.Columns.Any(column => column.Cards.Any(card => card.Id == id)));
+
+    /// <summary>
     /// Moves the focus to the panel's first control. On a busy machine the panel may not be laid out yet, with nothing
     /// in it to take the focus: then it tries again after each layout, until the panel closes or you move the focus
-    /// yourself.
+    /// yourself. The card it was opened from may be drawn again meanwhile: that isn't you moving the focus.
     /// </summary>
-    private void FocusFirstIn(FrameworkElement panel, FocusState how, object? from)
+    private void FocusFirstIn(FrameworkElement panel, FocusState how, object? from, string? cardId)
     {
         if (TryFocus())
         {
@@ -98,11 +182,15 @@ public sealed partial class BoardPage : Page
         void OnLayoutUpdated(object? sender, object e)
         {
             if (panel.Visibility != Visibility.Visible || XamlRoot is null
-                || !ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot), from) || TryFocus())
+                || !IsUnmoved(FocusManager.GetFocusedElement(XamlRoot)) || TryFocus())
             {
                 panel.LayoutUpdated -= OnLayoutUpdated;
             }
         }
+
+        bool IsUnmoved(object? now) => ReferenceEquals(now, from)
+            || (cardId is not null && now is Button { DataContext: CardView card } && card.Id == cardId)
+            || (cardId is not null && _fallingFocus is { } falling && falling.CardId == cardId && ReferenceEquals(falling.At, now));
 
         bool TryFocus() => panel.Visibility == Visibility.Visible
             && FocusManager.FindFirstFocusableElement(panel) is Control first && first.Focus(how);

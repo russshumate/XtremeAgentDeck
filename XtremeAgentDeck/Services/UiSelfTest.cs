@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -272,6 +273,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
+        var lastSessionStarted = DateTime.UtcNow;
         await Check("Work beyond the agent limit waits for a free slot, and starts when there is room", async () =>
         {
             Invoke("AutopilotButton");
@@ -295,6 +297,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("SaveLimitsButton");
             await WaitFor(() => Text("SlotsText").Contains("of 12 agents running", StringComparison.Ordinal), "the limit to be twelve");
             await WaitFor(() => !Text("SlotsText").Contains("waiting for a free slot", StringComparison.Ordinal), "the waiting work to start");
+            lastSessionStarted = DateTime.UtcNow;
             Invoke("AutopilotBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
@@ -551,6 +554,11 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("Every control on every screen has a name for screen readers, and Tab moves through the board", async () =>
         {
+            // The last sample session asks for permission eight seconds after it starts, which draws its column again.
+            // Let that happen first: the stops below are kept as buttons, and would be replaced halfway.
+            await WaitFor(() => DateTime.UtcNow > lastSessionStarted.AddSeconds(10)
+                || VisibleCards().Any(b => b.DataContext is CardView { Title: "Sample ticket 3 that arrived just now", IsUrgent: true }), "the last sample session to ask for permission");
+            await CardsToSettleAsync();
             NoNameless("the board");
             var card = VisibleCards().First(b => b.DataContext is CardView { Status: SessionStatus.NeedsYou });
             var spoken = AutomationProperties.GetName(card);
@@ -582,6 +590,25 @@ public sealed class UiSelfTest(Window window, string reportPath)
             NoNameless("a card's details");
             Invoke("CloseDetailsButton");
             await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is Button { DataContext: CardView { Id: var id } } && id == cardId, "the focus to come back to the card");
+
+            // When a project or a card changes place, its cards are drawn again with new buttons: the focus stays on its card.
+            var lanes = All(window.Content!).OfType<ItemsControl>().Select(c => c.ItemsSource).OfType<ObservableCollection<LaneView>>().First();
+            await MoveLastLaneFirst();
+            await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is Button { DataContext: CardView { Id: var id } } && id == cardId, "the focus to stay on its card when the cards are drawn again");
+
+            // But it isn't taken back once it was moved elsewhere.
+            One<TextBox>("SearchBox").Focus(FocusState.Keyboard);
+            await MoveLastLaneFirst();
+            await CardsToSettleAsync();
+            Same(FocusManager.GetFocusedElement(window.Content!.XamlRoot!) == One<TextBox>("SearchBox"), true, "the focus left in the search box");
+
+            async Task MoveLastLaneFirst()
+            {
+                Same(lanes.Count > 1, true, "more than one project on the board");
+                var before = VisibleCards();
+                lanes.Move(lanes.Count - 1, 0);
+                await WaitFor(() => VisibleCards() is { Count: > 0 } now && !now.Intersect(before).Any(), "the cards to be drawn again");
+            }
 
             foreach (var (open, panel, close) in new[] { ("InboxButton", "InboxPanel", "CloseInboxButton"), ("NewSessionButton", "NewSessionPanel", "CloseNewSessionButton"), ("ReportButton", "ReportPanel", "CloseReportButton"), ("ShelfButton", "ShelfPanel", "CloseShelfButton") })
             {
@@ -852,6 +879,19 @@ public sealed class UiSelfTest(Window window, string reportPath)
         }
 
         return false;
+    }
+
+    /// <summary>Waits until the board has kept the same card buttons for a moment.</summary>
+    private async Task CardsToSettleAsync()
+    {
+        List<Button> before;
+        var until = DateTime.UtcNow + Wait;
+        do
+        {
+            before = VisibleCards();
+            await Task.Delay(300);
+        }
+        while (!before.SequenceEqual(VisibleCards()) && DateTime.UtcNow < until);
     }
 
     private static bool HasName(Control c) =>
