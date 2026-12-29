@@ -191,6 +191,60 @@ public class AnswerFromCompanionTests
         result.Message.Should().Contain("isn't on the desktop");
     }
 
+    [TestCase(SessionStatus.NeedsYou, 42, TestName = "A_reply_that_failed_is_not_given_to_the_session_later(idle in its window)")]
+    [TestCase(SessionStatus.ReadyToReview, 0, TestName = "A_reply_that_failed_is_not_given_to_the_session_later(ended, its folder gone)")]
+    public async Task A_reply_that_failed_is_not_given_to_the_session_later(SessionStatus status, int pid)
+    {
+        var broker = new HookBroker(TimeProvider.System);
+        var control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new FakeProcesses(running: [42]));
+        var card = Card("s1", status) with { ProcessId = pid, Folder = "/no/such/folder" };
+        (await control.ReplyAsync(card, "Go ahead", CancellationToken.None)).Succeeded.Should().BeFalse();
+
+        (await broker.HandleAsync(Stop(), CancellationToken.None)).Should().BeEmpty("you were told it wasn't sent");
+    }
+
+    [Test]
+    public async Task A_reply_tried_again_once_the_session_waits_arrives_once()
+    {
+        var broker = new HookBroker(TimeProvider.System);
+        var control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new FakeProcesses(running: [42]));
+        var card = Card("s1", SessionStatus.NeedsYou) with { ProcessId = 42 };
+        (await control.ReplyAsync(card, "Go ahead", CancellationToken.None)).Succeeded.Should().BeFalse();
+        broker.Away = true;
+        var stop = broker.HandleAsync(Stop(), CancellationToken.None);
+        await WaitUntil(() => broker.IsWaiting("s1") || stop.IsCompleted);
+
+        (await control.ReplyAsync(card, "Go ahead", CancellationToken.None)).Succeeded.Should().BeTrue();
+
+        (await stop).Should().Contain("Go ahead");
+        broker.Away = false;
+        (await broker.HandleAsync(Stop(), CancellationToken.None)).Should().BeEmpty("it has the answer already");
+    }
+
+    [Test]
+    public async Task A_reply_to_a_working_session_is_queued_and_given_at_its_stop()
+    {
+        var broker = new HookBroker(TimeProvider.System);
+        var control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new FakeProcesses(running: [42]));
+
+        var result = await control.ReplyAsync(Card("s1", SessionStatus.Working) with { ProcessId = 42 }, "Then the docs", CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        result.Message.Should().StartWith("Queued");
+        (await broker.HandleAsync(Stop(), CancellationToken.None)).Should().Contain("Then the docs");
+    }
+
+    [Test]
+    public async Task A_new_direction_that_failed_is_not_given_to_the_session_later()
+    {
+        var broker = new HookBroker(TimeProvider.System);
+        var control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new FakeProcesses(running: [42]));
+        var card = Card("s1", SessionStatus.Working) with { ProcessId = 42 };
+        (await control.SteerAsync(card, "Do the docs instead", CancellationToken.None)).Succeeded.Should().BeFalse("no hook has called yet");
+
+        (await broker.HandleAsync(Stop(), CancellationToken.None)).Should().BeEmpty();
+    }
+
     [Test]
     public async Task A_companion_answers_a_sample_session_and_reads_the_reply_in_its_details()
     {

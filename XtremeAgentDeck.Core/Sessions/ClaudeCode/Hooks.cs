@@ -165,12 +165,23 @@ public sealed class HookBroker(TimeProvider time)
     /// <summary>True while the session is stopped and waiting for a reply from a companion.</summary>
     public bool IsWaiting(string sessionId) => _waitingStops.ContainsKey(sessionId);
 
-    /// <summary>Gives a session a reply. Returns true when it was waiting and has it now; false when it gets it at its next stop.</summary>
-    public bool Reply(string sessionId, string text)
+    /// <summary>Gives a reply to a session that is waiting for one. False when it isn't waiting: the reply is not kept.</summary>
+    public bool TryReplyNow(string sessionId, string text)
     {
         if (_waitingStops.TryRemove(sessionId, out var waiting) && waiting.TrySetResult(text))
         {
             Changed?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Gives a session a reply. Returns true when it was waiting and has it now; false when it gets it at its next stop.</summary>
+    public bool Reply(string sessionId, string text)
+    {
+        if (TryReplyNow(sessionId, text))
+        {
             return true;
         }
 
@@ -181,9 +192,8 @@ public sealed class HookBroker(TimeProvider time)
     /// <summary>Redirects a session: delivered at its next tool call or stop.</summary>
     public bool Steer(string sessionId, string text)
     {
-        if (_waitingStops.TryRemove(sessionId, out var waiting) && waiting.TrySetResult(text))
+        if (TryReplyNow(sessionId, text))
         {
-            Changed?.Invoke(this, EventArgs.Empty);
             return true;
         }
 
