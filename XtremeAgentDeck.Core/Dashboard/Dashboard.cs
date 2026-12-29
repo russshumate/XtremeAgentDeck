@@ -150,6 +150,9 @@ public sealed record DashboardReport(DashboardRange Range, string ScopeName)
     /// <summary>XAD-94: the same measures split by project, busiest first.</summary>
     public ImmutableList<ProjectRow> Projects { get; init; } = [];
 
+    /// <summary>XAD-95: the range in a few lines of text, to copy into a check-in.</summary>
+    public string Summary { get; init; } = "";
+
     public string EmptyText => IsEmpty ? "Nothing happened in these days yet. The host records tickets, sessions and pull requests as they go." : "";
 }
 
@@ -191,6 +194,7 @@ public static partial class DashboardBuilder
         report = WithWaiting(report, history, input);
         report = WithCost(report, history, input);
         report = WithProjects(report, history, input);
+        report = WithSummary(report, history, input);
         return report;
     }
 

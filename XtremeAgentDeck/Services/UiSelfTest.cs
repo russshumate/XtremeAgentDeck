@@ -594,6 +594,18 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("dashboard-by-project", "ProjectsSection");
         });
 
+        await Check("Dashboard: a summary of the week copies as text for a check-in", async () =>
+        {
+            await OpenDashboardAsync();
+            var summary = One<TextBox>("SummaryText").Text;
+            Expect(summary, "Week of", "tickets closed", "agent sessions run", "pull requests merged", "Agent cost: $", "Shipped:");
+            Invoke("CopySummaryButton");
+            await WaitFor(() => Text("SummaryMessage").StartsWith("Copied", StringComparison.Ordinal), "the summary to be copied");
+            static string Words(string text) => string.Join(' ', text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+            Same(Words(TextClipboard.LastCopied), Words(summary), "what was copied");
+            await Shot("dashboard-weekly-summary", "SummarySection");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)

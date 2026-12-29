@@ -858,6 +858,29 @@
                            Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
               </StackPanel>
             </Border>
+            <Border Style="{StaticResource DashboardCard}" AutomationProperties.AutomationId="SummarySection">
+              <StackPanel Spacing="8">
+                <TextBlock Text="Summary to copy" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                <TextBox Text="{Binding Dashboard.Summary}" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
+                         FontFamily="Consolas" FontSize="12" MaxHeight="320"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         AutomationProperties.Name="Summary of these days"
+                         AutomationProperties.AutomationId="SummaryText" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <Button Command="{Binding CopySummary}" Style="{StaticResource AccentButtonStyle}"
+                          ToolTipService.ToolTip="Copy the summary as text, for a weekly check-in or a status update"
+                          AutomationProperties.Name="Copy summary"
+                          AutomationProperties.AutomationId="CopySummaryButton">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                      <TextBlock Text="Copy summary" />
+                    </StackPanel>
+                  </Button>
+                  <TextBlock Text="{Binding SummaryMessage}" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
+                             AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="SummaryMessage" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
             <!-- Charts -->
           </StackPanel>
         </ScrollViewer>

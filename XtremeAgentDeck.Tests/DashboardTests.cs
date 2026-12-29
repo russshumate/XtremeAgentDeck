@@ -411,3 +411,52 @@ public partial class DashboardTests
         rows[0].Name.Should().Be("shop: 1 tickets closed, 1 sessions, 1 pull requests merged, 3.0 h of agent time, $4.00");
     }
 }
+
+/// <summary>XAD-95: weekly summary.</summary>
+public partial class DashboardTests
+{
+    [Test]
+    public void The_week_sums_up_as_text_to_paste_into_a_check_in()
+    {
+        var history = new DailyHistory
+        {
+            Tickets = [Ticket("SHOP-1", At(20), At(2)), Ticket("SHOP-2", At(20), At(1)), Ticket("SHOP-3", At(3))],
+            Sessions =
+            [
+                Session("a", At(2, 9), At(2, 11)) with
+                {
+                    Branch = "agent/shop-1-fix", Tickets = ["SHOP-1"], Days = [new SessionDay(Today.AddDays(-2), 3.25m, 100)],
+                    Waits = [new WaitSpan(At(2, 10), At(2, 10, 20))],
+                },
+                Session("b", At(1, 9), At(1, 10), ending: SessionEnding.Abandoned),
+            ],
+            PullRequests = [Pr(7, At(2, 10), At(2, 12)) with { Title = "Fix the checkout", Branch = "agent/shop-1-fix" }],
+        };
+
+        var summary = Report(history).Summary;
+
+        summary.Should().Be(string.Join(Environment.NewLine,
+            "Week of Dec 23 – Dec 29 (All sessions)",
+            "",
+            "- 2 tickets closed, 1 opened (backlog 2 → 1)",
+            "- 2 agent sessions run; 2 finished: 1 merged, 1 abandoned",
+            "- 1 pull request merged; checks passed first time on 100%",
+            "- Time to finish a ticket: 9 d 12 h (median); a session: 1 h 30 min",
+            "- Waiting on me: 20 min in all, median wait 20 min",
+            "- Agent cost: $3.25",
+            "",
+            "Shipped:",
+            "- Fix the checkout (#7)",
+            "- SHOP-2 Ticket SHOP-2"));
+    }
+
+    [Test]
+    public void A_long_list_of_what_shipped_is_cut_short()
+    {
+        var history = new DailyHistory { Tickets = [.. Enumerable.Range(1, 14).Select(i => Ticket($"SHOP-{i}", At(10), At(1)))] };
+
+        var summary = Report(history).Summary;
+
+        summary.Should().Contain("- SHOP-10 Ticket SHOP-10").And.NotContain("SHOP-11 ").And.EndWith("- and 4 more");
+    }
+}

@@ -126,6 +126,22 @@ public partial record BoardModel
             data.History ?? DailyHistory.Empty, scope, data.Range, data.RangeName, Time.GetUtcNow(), TimeZoneInfo.Local, autopilot.Limits.DailySpendLimit));
     });
 
+    /// <summary>What Copy summary last said.</summary>
+    public IState<string> SummaryMessage => State<string>.Value(this, () => "");
+
+    /// <summary>Copies the summary of the range as text, for a weekly check-in.</summary>
+    public async ValueTask CopySummary(CancellationToken ct)
+    {
+        var report = await Dashboard;
+        if (report is not { Summary.Length: > 0 })
+        {
+            return;
+        }
+
+        await Dispatcher.ExecuteAsync(_ => TextClipboard.Copy(report.Summary), ct);
+        await SummaryMessage.UpdateAsync(_ => "Copied. Paste it into your check-in.", ct);
+    }
+
     public IListFeed<KeyFigure> DashboardFigures => Dashboard.Select(d => (IImmutableList<KeyFigure>)d.Figures).AsListFeed();
 
     /// <summary>Said when the host keeps no history (an older host): there is nothing to draw.</summary>

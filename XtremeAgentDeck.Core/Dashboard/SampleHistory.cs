@@ -37,6 +37,9 @@ public static class SampleHistory
         var today = HistoryDays.DayOf(now, zone);
         var random = new Random(today.DayNumber);
         var number = 100;
+        var titled = 0;
+        var order = Enumerable.Range(0, Titles.Length).OrderBy(_ => random.Next()).ToArray();
+        string NextTitle() => Titles[order[titled++ % order.Length]];
         var tickets = new List<TicketFact>();
         var sessions = new List<SessionFact>();
         var pullRequests = new List<PullRequestFact>();
@@ -58,7 +61,7 @@ public static class SampleHistory
         TicketFact NewTicket(DateTimeOffset at)
         {
             var key = $"DECK-{number++}";
-            return new TicketFact(key, Titles[random.Next(Titles.Length)], "Jira", ProjectPick(), at) { Url = SampleSessionSource.TicketSite + key };
+            return new TicketFact(key, NextTitle(), "Jira", ProjectPick(), at) { Url = SampleSessionSource.TicketSite + key };
         }
 
         // A backlog already there when the history starts.
@@ -94,7 +97,7 @@ public static class SampleHistory
                 var ticket = tickets.Where(t => t.ClosedAt is null && t.OpenedAt < begins && !sessions.Any(s => s.Tickets.Contains(t.Key)))
                     .OrderBy(_ => random.Next()).FirstOrDefault();
                 var project = ticket?.Project ?? ProjectPick();
-                var title = ticket?.Title ?? Titles[random.Next(Titles.Length)];
+                var title = ticket?.Title ?? NextTitle();
                 var slug = string.Join('-', title.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(3)).Replace(":", "");
                 var branch = ticket is null ? $"agent/{slug}" : $"agent/{ticket.Key.ToLowerInvariant()}-{slug}";
                 var roll = random.Next(100);
