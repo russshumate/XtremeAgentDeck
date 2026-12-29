@@ -680,6 +680,18 @@
       </StackPanel>
     </DataTemplate>
 
+    <!-- A part of a whole, as a small label: "Merged 20 (63%)". -->
+    <DataTemplate x:Key="BreakdownTemplate">
+      <Border Padding="10,4" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <TextBlock Text="{Binding Text}" Style="{StaticResource CaptionTextBlockStyle}" AutomationProperties.AutomationId="BreakdownText" />
+      </Border>
+    </DataTemplate>
+
+    <ItemsPanelTemplate x:Key="WrapPanel">
+      <controls:WrapRow Spacing="8" />
+    </ItemsPanelTemplate>
+
     <Style x:Key="DashboardCard" TargetType="Border">
       <Setter Property="Padding" Value="16,12" />
       <Setter Property="CornerRadius" Value="8" />
@@ -748,6 +760,17 @@
             <Border Style="{StaticResource DashboardCard}" AutomationProperties.AutomationId="OpenedClosedSection">
               <ContentControl Content="{Binding Dashboard.OpenedClosed}" ContentTemplate="{StaticResource ChartCardTemplate}"
                               HorizontalContentAlignment="Stretch" IsTabStop="False" />
+            </Border>
+            <Border Style="{StaticResource DashboardCard}" AutomationProperties.AutomationId="SessionsSection">
+              <StackPanel Spacing="10">
+                <ContentControl Content="{Binding Dashboard.Sessions}" ContentTemplate="{StaticResource ChartCardTemplate}"
+                                HorizontalContentAlignment="Stretch" IsTabStop="False" />
+                <TextBlock Text="How the sessions that finished ended" Style="{StaticResource CaptionTextBlockStyle}" />
+                <ItemsControl ItemsSource="{Binding Dashboard.SessionEndings}" ItemTemplate="{StaticResource BreakdownTemplate}"
+                              ItemsPanel="{StaticResource WrapPanel}" IsTabStop="False"
+                              AutomationProperties.Name="How the sessions ended"
+                              AutomationProperties.AutomationId="SessionEndings" />
+              </StackPanel>
             </Border>
             <!-- Charts -->
           </StackPanel>

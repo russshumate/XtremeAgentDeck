@@ -204,3 +204,31 @@ public partial class DashboardTests
         Report(history).OpenedClosed.Summary.Should().EndWith("Work is being finished faster than it arrives.");
     }
 }
+
+/// <summary>XAD-89: agent sessions per day.</summary>
+public partial class DashboardTests
+{
+    [Test]
+    public void Sessions_started_and_finished_each_day_the_most_at_once_and_how_they_ended()
+    {
+        var history = new DailyHistory
+        {
+            Sessions =
+            [
+                Session("a", At(2, 9), At(2, 12), ending: SessionEnding.Merged),
+                Session("b", At(2, 10), At(2, 11), ending: SessionEnding.Abandoned),
+                Session("c", At(2, 10, 30), At(1, 9), ending: SessionEnding.Reviewed),
+                Session("d", At(0, 8)),
+            ],
+        };
+
+        var report = Report(history);
+
+        report.Sessions.Bars[4].Values.Should().Equal(3, 2);
+        report.Sessions.Bars[5].Values.Should().Equal(0, 1);
+        report.Sessions.Line.Should().Equal(0, 0, 0, 0, 3, 1, 1);
+        report.Sessions.Bars[4].Items.Should().Equal("Task a (shop)", "Task b (shop)", "Task c (shop)");
+        report.SessionEndings.Select(e => e.Text).Should().Equal("Merged 1 (33%)", "Reviewed 1 (33%)", "Abandoned 1 (33%)", "Still running 1");
+        report.Sessions.Summary.Should().StartWith("4 started, 3 finished. At most 3 ran at once, on Sun Dec 27.");
+    }
+}

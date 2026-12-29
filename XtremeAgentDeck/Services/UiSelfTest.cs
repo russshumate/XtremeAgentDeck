@@ -526,6 +526,17 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("dashboard-opened-closed", "OpenedClosedSection");
         });
 
+        await Check("Dashboard: agent sessions per day, the most at once, and how each ended", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("SessionsSection");
+            Same(string.Join(",", chart.Series.Select(s => s.Name)), "Started,Finished", "series");
+            Same(chart.Line.Max() >= 3, true, "three or more at once on the busiest day");
+            var endings = Find("BreakdownText").OfType<TextBlock>().Select(t => t.Text).ToList();
+            Same(endings.Any(t => t.StartsWith("Merged ", StringComparison.Ordinal)) && endings.Any(t => t.StartsWith("Abandoned ", StringComparison.Ordinal)), true, "the endings");
+            await Shot("dashboard-sessions", "SessionsSection");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)
