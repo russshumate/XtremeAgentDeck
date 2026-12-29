@@ -21,8 +21,11 @@ public sealed class UiTestReport
     /// <summary>0 when every check passed, 1 otherwise (none run counts as a failure).</summary>
     public int ExitCode => AllPassed ? 0 : 1;
 
-    /// <summary>Runs one check: it passes unless it throws. A failing check can leave a screenshot.</summary>
-    public async Task RunAsync(string name, Func<Task> check, Func<string, Task<string?>>? screenshot = null)
+    /// <summary>
+    /// Runs one check: it passes unless it throws. A failing check can leave a screenshot, taken first, and then
+    /// <paramref name="recover"/> puts the app back where the next check starts, so one failure doesn't fail the rest.
+    /// </summary>
+    public async Task RunAsync(string name, Func<Task> check, Func<string, Task<string?>>? screenshot = null, Func<Task>? recover = null)
     {
         var watch = Stopwatch.StartNew();
         try
@@ -33,7 +36,20 @@ public sealed class UiTestReport
         catch (Exception e)
         {
             var shot = screenshot is null ? null : await screenshot(name);
-            _checks.Add(new UiCheck(name, false, e.Message, watch.Elapsed, shot));
+            var message = e.Message;
+            if (recover is not null)
+            {
+                try
+                {
+                    await recover();
+                }
+                catch (Exception lost)
+                {
+                    message += $" Then could not get back to the start: {lost.Message}";
+                }
+            }
+
+            _checks.Add(new UiCheck(name, false, message, watch.Elapsed, shot));
         }
     }
 

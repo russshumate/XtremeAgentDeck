@@ -1216,7 +1216,7 @@
           Visibility="{Binding InboxOpen, Converter={StaticResource BoolToVisibility}}"
           AutomationProperties.AutomationId="InboxPanel">
       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
-        <Button Command="{Binding ToggleInbox}"
+        <Button Command="{Binding CloseInbox}"
                 ToolTipService.ToolTip="Close the inbox"
                 AutomationProperties.Name="Close the inbox"
                 AutomationProperties.AutomationId="CloseInboxButton">
@@ -1306,7 +1306,7 @@
           Visibility="{Binding ShelfOpen, Converter={StaticResource BoolToVisibility}}"
           AutomationProperties.AutomationId="ShelfPanel">
       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
-        <Button Command="{Binding ToggleShelf}"
+        <Button Command="{Binding CloseShelf}"
                 ToolTipService.ToolTip="Close the Shelf"
                 AutomationProperties.Name="Close the Shelf"
                 AutomationProperties.AutomationId="CloseShelfButton">
@@ -1526,6 +1526,10 @@
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                      TextWrapping="WrapWholeWords"
                      AutomationProperties.AutomationId="ReportIncluded" />
+          <TextBlock Text="{Binding ReportTitle}"
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     TextWrapping="WrapWholeWords"
+                     AutomationProperties.AutomationId="ReportTitle" />
           <Button Style="{StaticResource AccentButtonStyle}"
                   HorizontalAlignment="Stretch"
                   Command="{Binding FileReport}"

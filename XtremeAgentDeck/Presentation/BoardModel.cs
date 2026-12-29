@@ -111,6 +111,12 @@ public partial record BoardModel(
         await ShelfOpen.UpdateAsync(_ => open, ct);
     }
 
+    /// <summary>
+    /// Hides the Shelf. Its close button uses this, not the toggle: a late toggle would open it again over whatever
+    /// opened since.
+    /// </summary>
+    public async ValueTask CloseShelf(CancellationToken ct) => await ShelfOpen.UpdateAsync(_ => false, ct);
+
     /// <summary>Puts a session on the Shelf: off the board, still running, until you put it back.</summary>
     public async ValueTask ShelveCard(string id, CancellationToken ct)
     {
@@ -612,6 +618,11 @@ public partial record BoardModel(
     /// <summary>What you did, what you expected and what happened instead.</summary>
     public IState<string> ReportText => State<string>.Value(this, () => "");
 
+    /// <summary>The ticket's title as it will be filed, or what is missing before it can be.</summary>
+    public IFeed<string> ReportTitle => ReportSummary.Select(s => string.IsNullOrWhiteSpace(s)
+        ? "Say in one line what went wrong: it becomes the ticket's title."
+        : $"Title: {s.Trim()}");
+
     /// <summary>How filing the report went.</summary>
     public IState<string> ReportMessage => State<string>.Value(this, () => "");
 
@@ -881,6 +892,9 @@ public partial record BoardModel(
 
         await InboxOpen.UpdateAsync(_ => open, ct);
     }
+
+    /// <summary>Closes the inbox; never opens it, however late it runs.</summary>
+    public async ValueTask CloseInbox(CancellationToken ct) => await InboxOpen.UpdateAsync(_ => false, ct);
 
     /// <summary>Approves a waiting step: the agent goes ahead.</summary>
     public async ValueTask Approve(string approvalId, CancellationToken ct) => await Decide(approvalId, true, ct);

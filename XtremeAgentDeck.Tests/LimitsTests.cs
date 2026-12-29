@@ -101,6 +101,60 @@ public class LimitsTests
     }
 
     [Test]
+    public async Task Raising_the_limit_while_the_autopilot_is_busy_still_starts_the_waiting_work_at_once()
+    {
+        // Work started by hand queues while every slot is taken, and is still saving when the limit goes up: the
+        // pump that the new limit asks for finds the autopilot busy. It must run as soon as the autopilot is free,
+        // not at the next tick a minute later.
+        var store = new HoldingSettingsStore();
+        var starter = new FolderStarter();
+        var engine = new HostEngine(new ListSource(), starter, time: new FixedTime(Now));
+        var autopilot = new Autopilot(engine, store) { RepositoryExists = _ => true, TickEvery = TimeSpan.FromHours(1) };
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 1 }), CancellationToken.None);
+        engine.Publish([Card("busy") with { ProcessId = 7 }]);
+
+        store.HoldNext(AutopilotMemory.Section);
+        var start = engine.ExecuteAsync(DeviceRef.ThisDesktop, new StartCommand("/code/shop", "Add a cart page"), CancellationToken.None).AsTask();
+        await store.Held.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 2 }), CancellationToken.None);
+        starter.Requests.Should().BeEmpty("the queued work is still being saved");
+        store.Release();
+        (await start).Message.Should().StartWith("Queued: waiting for a free slot");
+
+        await Eventually(() => starter.Requests.Count == 1);
+        starter.Requests[0].Branch.Should().Be("agent/add-a-cart-page");
+        autopilot.Memory.Queue.Should().BeEmpty();
+    }
+
+    /// <summary>Settings kept in memory, where the next save of one section can be held until the test lets it go.</summary>
+    private sealed class HoldingSettingsStore : ISettingsStore
+    {
+        private readonly InMemorySettingsStore _inner = new();
+        private string? _hold;
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Held { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void HoldNext(string section) => _hold = section;
+
+        public void Release() => _release.TrySetResult();
+
+        public ValueTask<T> LoadAsync<T>(string section, T fallback, CancellationToken ct) => _inner.LoadAsync(section, fallback, ct);
+
+        public async ValueTask SaveAsync<T>(string section, T value, CancellationToken ct)
+        {
+            if (Interlocked.CompareExchange(ref _hold, null, section) == section)
+            {
+                Held.TrySetResult();
+                await _release.Task.WaitAsync(ct);
+            }
+
+            await _inner.SaveAsync(section, value, ct);
+        }
+    }
+
+    [Test]
     public async Task Waiting_cards_are_never_stopped_by_the_kill_switch()
     {
         var (engine, autopilot, _) = await Host(maxAgents: 1);
