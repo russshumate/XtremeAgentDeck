@@ -101,3 +101,16 @@ Installing and updating on Windows, with a made-up new version (`--sample-sessio
 
 - `settings-new-version-ready.png` (sample): Settings > About, with a new version downloaded and Restart to update.
 - `restart-to-update.png` (sample): the board offering to restart into the new version.
+
+## 2026-12-29
+
+Phase 5, polish: keyboard and screen readers, high contrast and reduced motion, the first-run welcome, the final Settings, and pop-out windows. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI checks (`XTREMEAGENTDECK_UI_SHOTS`); the high contrast ones also with `--high-contrast`.
+
+- `welcome-first-run.png`: the welcome beside the board: Claude Code found, the hooks and pairing still to do (each with Skip), the sample feeds connected.
+- `settings-sections.png`: Settings with a link to each section at the top, then Getting started and Connections.
+- `settings-phone.png`: Settings at phone width: every field and button fits.
+- `settings-display.png`: Settings > Display: what the system asks for, and "Always reduce motion" turned on.
+- `high-contrast-board.png`: the board in the system's high contrast theme: status marks, unread dots and the agent mark in system colours, no light/dark switch.
+- `high-contrast-settings-display.png`: Settings > Display in high contrast.
+- `popped-out-details.png`: a card's details in a window of their own, following the card opened on the board.
+- `popped-out-feed.png`: the Feed in a window of its own, live.

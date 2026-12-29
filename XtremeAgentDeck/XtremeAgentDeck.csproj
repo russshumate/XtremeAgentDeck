@@ -48,6 +48,14 @@
     </UnoFeatures>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(WebDemo)' == 'true'">
+    <!--
+      The hosted web demo (-p:WebDemo=true, built by .github/workflows/pages.yml): in a browser, the app is its own host
+      with the made-up sample sessions, instead of a companion waiting to be paired with a desktop.
+    -->
+    <DefineConstants>$(DefineConstants);WEB_DEMO</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- The version the app reports about itself, such as in a report of a problem. -->
     <AssemblyMetadata Include="AppVersion" Value="$(ApplicationDisplayVersion)" />

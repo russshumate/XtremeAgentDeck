@@ -267,7 +267,8 @@ public partial record SettingsModel(
         await Connections.SaveJiraProjectsAsync(await JiraProjects, ct);
         await Connections.SaveJiraReportProjectAsync(await JiraReportProject, ct);
         Hub.RefreshSoon();
-        await JiraMessage.UpdateAsync(_ => "Saved the projects to watch, and the one for reports.", ct);
+        var left = SettingsText.NotProjectKeys(await JiraProjects).AddRange(SettingsText.NotProjectKeys(await JiraReportProject));
+        await JiraMessage.UpdateAsync(_ => SettingsText.Saved("the projects to watch, and the one for reports", left, "project keys, such as SHOP"), ct);
         await RefreshJira(ct);
     }
 
@@ -325,7 +326,13 @@ public partial record SettingsModel(
     public async ValueTask ConnectGitHub(CancellationToken ct)
     {
         await GitHubMessage.UpdateAsync(_ => "Connecting…", ct);
-        var result = await GitHub.ConnectAsync(await GitHubToken, await GitHubRepositories, ct);
+        var typed = await GitHubRepositories;
+        var result = await GitHub.ConnectAsync(await GitHubToken, typed, ct);
+        if (result.Succeeded && SettingsText.NotRepositories(typed) is { Count: > 0 } left)
+        {
+            result = result with { Message = $"{result.Message} Left out {string.Join(", ", left)}: write repositories as owner/name." };
+        }
+
         if (result.Succeeded)
         {
             await GitHubToken.UpdateAsync(_ => "", ct);
@@ -338,8 +345,9 @@ public partial record SettingsModel(
     /// <summary>Saves the repositories to watch.</summary>
     public async ValueTask SaveGitHubRepositories(CancellationToken ct)
     {
-        await GitHub.SaveRepositoriesAsync(await GitHubRepositories, ct);
-        await GitHubMessage.UpdateAsync(_ => "Saved the repositories to watch.", ct);
+        var typed = await GitHubRepositories;
+        await GitHub.SaveRepositoriesAsync(typed, ct);
+        await GitHubMessage.UpdateAsync(_ => SettingsText.Saved("the repositories to watch", SettingsText.NotRepositories(typed), "owner/name, such as octo-org/storefront"), ct);
         await RefreshGitHub(ct);
     }
 
@@ -481,9 +489,79 @@ public partial record SettingsModel(
     /// <summary>The scopes file, to edit by hand.</summary>
     public string ScopesFile => Scopes.FilePath ?? "";
 
+    // ── Agents ──────────────────────────────────────────────────────────────────
+
+    /// <summary>The agent tool found on this desktop, or where the agents run.</summary>
+    public string AgentToolText => !Runtime.IsOnThisMachine
+        ? "The agents run on the desktop this device is paired with."
+        : StartFacts.AgentTool is { Length: > 0 } tool
+            ? $"{tool} found on this desktop. Its sessions are on the board."
+            : "No agent tool found on this desktop. Install Claude Code and start a session: it shows on the board on its own.";
+
+    // ── Autopilot ───────────────────────────────────────────────────────────────
+
+    /// <summary>Triggers and rules, limits and what never happens without you, in a line each.</summary>
+    public IImmutableList<SettingsLine> AutopilotLines => SettingsText.Autopilot(Runtime.Board.Autopilot ?? new AutopilotState());
+
+    /// <summary>Opens the Autopilot screen, where they are set.</summary>
+    public async ValueTask OpenAutopilot(CancellationToken ct) => await Navigator.NavigateRouteAsync(this, "Autopilot", cancellation: ct);
+
+    // ── Display ─────────────────────────────────────────────────────────────────
+
+    /// <summary>What the system asks for, in a sentence.</summary>
+    public string DisplaySystemText => SystemDisplay.System.SystemText;
+
+    /// <summary>High contrast even when the system's is off. Applies the next time the app starts.</summary>
+    public IState<bool> AlwaysHighContrast => State.Async(this, async ct =>
+        (await Settings.LoadAsync(DisplaySettings.Section, new DisplaySettings(), ct)).AlwaysHighContrast);
+
+    /// <summary>Fewer animations even when the system doesn't ask. Applies at once.</summary>
+    public IState<bool> AlwaysReduceMotion => State.Async(this, async ct =>
+        (await Settings.LoadAsync(DisplaySettings.Section, new DisplaySettings(), ct)).AlwaysReduceMotion);
+
+    /// <summary>Turns "Always use high contrast" on or off, from its box.</summary>
+    public async ValueTask SetHighContrast(bool on, CancellationToken ct)
+    {
+        await AlwaysHighContrast.UpdateAsync(_ => on, ct);
+        await SaveDisplay(s => s with { AlwaysHighContrast = on }, ct);
+    }
+
+    /// <summary>Turns "Always reduce motion" on or off, from its box.</summary>
+    public async ValueTask SetReduceMotion(bool on, CancellationToken ct)
+    {
+        await AlwaysReduceMotion.UpdateAsync(_ => on, ct);
+        await SaveDisplay(s => s with { AlwaysReduceMotion = on }, ct);
+    }
+
+    /// <summary>What the app does now, and what waits for a restart.</summary>
+    public IState<string> DisplayMessage => State<string>.Value(this, () => DisplayNow());
+
+    private async ValueTask SaveDisplay(Func<DisplaySettings, DisplaySettings> change, CancellationToken ct)
+    {
+        var saved = change(await Settings.LoadAsync(DisplaySettings.Section, new DisplaySettings(), ct));
+        await Settings.SaveAsync(DisplaySettings.Section, saved, ct);
+        SystemDisplay.Update(saved);
+        var restart = SystemDisplay.WouldBe(saved).HighContrast != SystemDisplay.Current.HighContrast;
+        await DisplayMessage.UpdateAsync(_ => DisplayNow() + (restart ? " High contrast changes the next time the app starts." : ""), ct);
+    }
+
+    private static string DisplayNow() =>
+        $"Now: high contrast {(SystemDisplay.Current.HighContrast ? "on" : "off")}, animations {(SystemDisplay.Current.ReduceMotion ? "reduced" : "on")}.";
+
+    /// <summary>Light and dark don't apply while high contrast is on: the system's colours are used then.</summary>
+    public bool ShowsThemeSwitch => !SystemDisplay.Current.HighContrast;
+
     /// <summary>Switches between the light and dark themes.</summary>
     public async ValueTask ToggleTheme() =>
         await Theme.SetThemeAsync(Theme.IsDark ? AppTheme.Light : AppTheme.Dark);
+
+    /// <summary>Shows the first-run welcome again, on the board.</summary>
+    public async ValueTask ShowWelcome(CancellationToken ct)
+    {
+        await WelcomeFile.SaveAsync(WelcomeFile.Load() with { Done = false }, ct);
+        WelcomeRequest.Ask();
+        await Navigator.NavigateBackAsync(this, cancellation: ct);
+    }
 
     /// <summary>Back to the board.</summary>
     public async ValueTask GoBack(CancellationToken ct) => await Navigator.NavigateBackAsync(this, cancellation: ct);

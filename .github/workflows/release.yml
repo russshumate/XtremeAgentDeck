@@ -1,96 +1,233 @@
-name: Windows installer
+name: Release builds
 
-# Run by hand with a version, it builds the installer and puts it in a draft release: nobody gets it until the draft is
-# published on the Releases page. On a pull request that touches the packaging, it only checks that the installer builds.
+# Release builds of the app for every platform, and of the Hub, kept as workflow artifacts to download. Started by
+# hand (Actions > Release builds > Run workflow): nothing here makes a GitHub release, pushes a tag or publishes to a
+# store.
+#
+# Signing is used only where its secrets are set; without them each build still comes out, unsigned (or, for Android,
+# signed with the SDK's debug key). See docs/releasing.md for the secrets each platform takes.
+
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: The version to release, such as 0.1.0 (higher than the last one)
-        required: true
-        type: string
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - .config/dotnet-tools.json
-      - installer/**
-      - XtremeAgentDeck/XtremeAgentDeck.csproj
-      - XtremeAgentDeck/Platforms/Desktop/**
-      - Directory.Packages.props
-      - global.json
+        description: Version to stamp on the builds, such as 1.0.0 (blank keeps the project's)
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
-concurrency:
-  group: windows-installer-${{ github.ref }}
-
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
-  VERSION: ${{ inputs.version || '0.0.1' }}
+  # -p:ApplicationDisplayVersion=x when a version was given.
+  VERSION_ARGS: ${{ inputs.version != '' && format('-p:ApplicationDisplayVersion={0}', inputs.version) || '' }}
 
 jobs:
-  build:
-    name: Build the installer
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: pwsh
+  test:
+    name: Tests first
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: dotnet tool restore
-      - name: Get the last release, for a small update
-        if: github.event_name == 'workflow_dispatch'
+      - run: dotnet test XtremeAgentDeck.Tests/XtremeAgentDeck.Tests.csproj -c Release
+
+  windows:
+    name: Windows (${{ matrix.rid }})
+    needs: test
+    runs-on: windows-latest
+    env:
+      HAS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [win-x64, win-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish the app and the Hub, self-contained
+        shell: pwsh
+        run: |
+          dotnet publish XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -f net10.0-desktop -p:AppTargets=net10.0-desktop `
+            -r ${{ matrix.rid }} --self-contained $env:VERSION_ARGS.Split(' ', [StringSplitOptions]::RemoveEmptyEntries) -o out/app
+          dotnet publish XtremeAgentDeck.Hub/XtremeAgentDeck.Hub.csproj -c Release -r ${{ matrix.rid }} --self-contained -o out/app
+      - name: Sign (when a code-signing certificate is set)
+        if: env.HAS_CERTIFICATE == 'true'
+        shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
-          $last = gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not $last) { Write-Host 'This is the first release.'; exit 0 }
-          if ([version]$env:VERSION -le [version]$last.TrimStart('v')) { throw "$env:VERSION is not higher than $last." }
-          dotnet vpk download github --repoUrl "https://github.com/$env:GITHUB_REPOSITORY" --outputDir artifacts/installer
-          exit $LASTEXITCODE
-      - run: ./installer/pack-windows.ps1 -Version $env:VERSION
-      - name: Run the UI checks on the packaged app
-        run: |
-          $app = Start-Process -FilePath "artifacts/publish/$env:VERSION/XtremeAgentDeck.exe" `
-            -ArgumentList '--sample-sessions', '--ui-test', 'artifacts/ui/ui.xml' -Wait -PassThru
-          exit $app.ExitCode
+          $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          & $signtool.FullName sign /f $pfx /p $env:WINDOWS_CERTIFICATE_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
+            out/app/XtremeAgentDeck.exe out/app/XtremeAgentDeck.Hub.exe
+          Remove-Item $pfx
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-installer
-          path: artifacts/installer
-          if-no-files-found: error
-          retention-days: 14
+          name: XtremeAgentDeck-${{ matrix.rid }}
+          path: out/app
+          retention-days: 30
 
-  draft:
-    name: Draft the release
-    needs: build
-    # Releases are made from main only.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    runs-on: windows-latest
-    permissions:
-      contents: write
+  linux:
+    name: Linux (${{ matrix.rid }})
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [linux-x64, linux-arm64]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-installer
-          path: artifacts/installer
-      - name: Upload to a draft release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Publish the app and the Hub, self-contained
         run: |
-          dotnet tool restore
-          dotnet vpk upload github --repoUrl "https://github.com/$env:GITHUB_REPOSITORY" --token $env:GH_TOKEN `
-            --outputDir artifacts/installer --tag "v$env:VERSION" --releaseName "XtremeAgentDeck $env:VERSION" `
-            --targetCommitish $env:GITHUB_SHA
-          exit $LASTEXITCODE
+          dotnet publish XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -f net10.0-desktop -p:AppTargets=net10.0-desktop \
+            -r ${{ matrix.rid }} --self-contained $VERSION_ARGS -o out/app
+          dotnet publish XtremeAgentDeck.Hub/XtremeAgentDeck.Hub.csproj -c Release -r ${{ matrix.rid }} --self-contained -o out/app
+          # A tarball keeps the executable bits that an artifact zip would lose.
+          tar -czf XtremeAgentDeck-${{ matrix.rid }}.tar.gz -C out/app .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XtremeAgentDeck-${{ matrix.rid }}
+          path: XtremeAgentDeck-${{ matrix.rid }}.tar.gz
+          retention-days: 30
+
+  macos:
+    name: macOS (${{ matrix.rid }})
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [osx-arm64, osx-x64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Import the signing certificate (when set)
+        if: env.HAS_CERTIFICATE == 'true'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security set-key-partition-list -S apple-tool:,apple: -s -k "" "$keychain"
+          rm "$RUNNER_TEMP/signing.p12"
+      - name: Publish an app bundle
+        env:
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          sign=""
+          if [ -n "$MACOS_SIGNING_IDENTITY" ]; then sign="-p:CodesignKey=$MACOS_SIGNING_IDENTITY"; fi
+          dotnet publish XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -f net10.0-desktop -p:AppTargets=net10.0-desktop \
+            -r ${{ matrix.rid }} -p:SelfContained=true -p:PackageFormat=app $sign $VERSION_ARGS
+          dotnet publish XtremeAgentDeck.Hub/XtremeAgentDeck.Hub.csproj -c Release -r ${{ matrix.rid }} --self-contained -o out/hub
+          app=$(find XtremeAgentDeck/bin/Release/net10.0-desktop/${{ matrix.rid }}/publish -maxdepth 1 -name "*.app" | head -1)
+          mkdir -p out
+          ditto -c -k --keepParent "$app" out/XtremeAgentDeck-${{ matrix.rid }}.app.zip
+          tar -czf out/XtremeAgentDeck.Hub-${{ matrix.rid }}.tar.gz -C out/hub .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XtremeAgentDeck-${{ matrix.rid }}
+          path: |
+            out/*.zip
+            out/*.tar.gz
+          retention-days: 30
+
+  android:
+    name: Android
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: "17"
+      - run: dotnet workload install android
+      - name: Publish an APK and an AAB
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          sign=""
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            echo "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+            sign="-p:AndroidKeyStore=true -p:AndroidSigningKeyStore=$RUNNER_TEMP/release.keystore -p:AndroidSigningKeyAlias=$ANDROID_KEY_ALIAS -p:AndroidSigningKeyPass=env:ANDROID_KEYSTORE_PASSWORD -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD"
+          fi
+          dotnet publish XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -f net10.0-android -p:AppTargets=net10.0-android \
+            -p:AndroidPackageFormats="apk;aab" $sign $VERSION_ARGS -o out/android
+          rm -f "$RUNNER_TEMP/release.keystore"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XtremeAgentDeck-android
+          path: |
+            out/android/*.apk
+            out/android/*.aab
+          retention-days: 30
+
+  ios:
+    # A signed .ipa needs an Apple Developer certificate and provisioning profile (see docs/releasing.md). Until those
+    # are set, this checks the Release build for the iOS simulator, which needs no signing.
+    name: iOS
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet workload install ios
+      - name: Release build for the simulator
+        run: |
+          dotnet build XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -f net10.0-ios -p:AppTargets=net10.0-ios \
+            -r iossimulator-arm64 $VERSION_ARGS
+          app=$(find XtremeAgentDeck/bin/Release/net10.0-ios/iossimulator-arm64 -maxdepth 1 -name "*.app" | head -1)
+          mkdir -p out
+          ditto -c -k --keepParent "$app" out/XtremeAgentDeck-iossimulator.app.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XtremeAgentDeck-ios-simulator
+          path: out/*.zip
+          retention-days: 30
+
+  wasm:
+    name: WebAssembly
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet workload install wasm-tools wasm-tools-net10
+      - run: dotnet publish XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -f net10.0-browserwasm -p:AppTargets=net10.0-browserwasm $VERSION_ARGS -o out/wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XtremeAgentDeck-web
+          path: out/wasm/wwwroot
+          retention-days: 30

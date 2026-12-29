@@ -1,0 +1,96 @@
+name: Windows installer
+
+# Run by hand with a version, it builds the installer and puts it in a draft release: nobody gets it until the draft is
+# published on the Releases page. On a pull request that touches the packaging, it only checks that the installer builds.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to release, such as 0.1.0 (higher than the last one)
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/windows-installer.yml
+      - .config/dotnet-tools.json
+      - installer/**
+      - XtremeAgentDeck/XtremeAgentDeck.csproj
+      - XtremeAgentDeck/Platforms/Desktop/**
+      - Directory.Packages.props
+      - global.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  VERSION: ${{ inputs.version || '0.0.1' }}
+
+jobs:
+  build:
+    name: Build the installer
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet tool restore
+      - name: Get the last release, for a small update
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $last = gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not $last) { Write-Host 'This is the first release.'; exit 0 }
+          if ([version]$env:VERSION -le [version]$last.TrimStart('v')) { throw "$env:VERSION is not higher than $last." }
+          dotnet vpk download github --repoUrl "https://github.com/$env:GITHUB_REPOSITORY" --outputDir artifacts/installer
+          exit $LASTEXITCODE
+      - run: ./installer/pack-windows.ps1 -Version $env:VERSION
+      - name: Run the UI checks on the packaged app
+        run: |
+          $app = Start-Process -FilePath "artifacts/publish/$env:VERSION/XtremeAgentDeck.exe" `
+            -ArgumentList '--sample-sessions', '--ui-test', 'artifacts/ui/ui.xml' -Wait -PassThru
+          exit $app.ExitCode
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: artifacts/installer
+          if-no-files-found: error
+          retention-days: 14
+
+  draft:
+    name: Draft the release
+    needs: build
+    # Releases are made from main only.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: artifacts/installer
+      - name: Upload to a draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dotnet tool restore
+          dotnet vpk upload github --repoUrl "https://github.com/$env:GITHUB_REPOSITORY" --token $env:GH_TOKEN `
+            --outputDir artifacts/installer --tag "v$env:VERSION" --releaseName "XtremeAgentDeck $env:VERSION" `
+            --targetCommitish $env:GITHUB_SHA
+          exit $LASTEXITCODE

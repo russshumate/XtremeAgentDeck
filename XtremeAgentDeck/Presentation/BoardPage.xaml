@@ -23,7 +23,7 @@
               Background="Transparent"
               Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenCard}"
               CommandParameter="{Binding Id}"
-              AutomationProperties.Name="{Binding Title}"
+              AutomationProperties.Name="{Binding SpokenName}"
               ToolTipService.ToolTip="Open the details (Enter). Arrow keys move between cards.">
       <Grid ColumnDefinitions="4,*"
             Opacity="{Binding Opacity}"
@@ -37,6 +37,7 @@
             <TextBlock Text="{Binding Project}"
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="NoWrap"
                        TextTrimming="CharacterEllipsis" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,54,0">
             <TextBlock Text="Archived"
@@ -173,13 +174,15 @@
                       AutomationProperties.AutomationId="CardTrigger">
             <FontIcon Glyph="&#xE945;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <TextBlock Text="{Binding Trigger}" Style="{StaticResource CaptionTextBlockStyle}"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
           </StackPanel>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,4,0,0">
             <TextBlock Text="{Binding Branch}"
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                       TextTrimming="CharacterEllipsis" />
+                       TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTipService.ToolTip="{Binding Branch}" />
             <TextBlock Grid.Column="1"
                        Text="{Binding AgentText}"
                        ToolTipService.ToolTip="What the session cost so far, estimated at API prices, and its agent"
@@ -352,7 +355,7 @@
         <StackPanel Spacing="4">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
           <Ellipse Width="8" Height="8" VerticalAlignment="Center"
-                   Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                   Fill="{ThemeResource UnreadDotBrush}"
                    Visibility="{Binding IsUnread, Converter={StaticResource BoolToVisibility}}"
                    ToolTipService.ToolTip="Changed since you last looked"
                    AutomationProperties.Name="Unread"
@@ -425,7 +428,7 @@
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
                 CornerRadius="8">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="12,10">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" Padding="12,10">
             <FontIcon Glyph="&#xE8A1;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
             <TextBlock Grid.Column="1" Text="Feed"
                        Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -436,6 +439,14 @@
               <TextBlock Text="{Binding FeedCount}" HorizontalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
                          AutomationProperties.AutomationId="FeedCount" />
             </Border>
+            <Button Grid.Column="3" Padding="6,4" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0" Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PopOut}"
+                CommandParameter="feed"
+                Visibility="{Binding ShowsFeedPopOut, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Open the feed in a window of its own, to put on another screen"
+                AutomationProperties.Name="Pop out the feed"
+                AutomationProperties.AutomationId="PopOutFeedButton">
+          <FontIcon Glyph="&#xE8A7;" FontSize="14" />
+        </Button>
           </Grid>
         </Border>
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Padding="6,0" AutomationProperties.AutomationId="FeedFilters">
@@ -443,6 +454,7 @@
                        IsChecked="{Binding FeedFilterIsAll}"
                        Command="{Binding SetFeedFilter}" CommandParameter="All"
                        ToolTipService.ToolTip="All the open work waiting to be started"
+                       AutomationProperties.Name="{Binding FeedAllText}"
                        AutomationProperties.AutomationId="FeedFilterAll">
             <TextBlock Text="{Binding FeedAllText}" Style="{StaticResource CaptionTextBlockStyle}" />
           </RadioButton>
@@ -450,6 +462,7 @@
                        IsChecked="{Binding FeedFilterIsMine}"
                        Command="{Binding SetFeedFilter}" CommandParameter="AssignedToYou"
                        ToolTipService.ToolTip="Only what is assigned to you"
+                       AutomationProperties.Name="{Binding FeedMineText}"
                        AutomationProperties.AutomationId="FeedFilterMine">
             <TextBlock Text="{Binding FeedMineText}" Style="{StaticResource CaptionTextBlockStyle}" />
           </RadioButton>
@@ -457,6 +470,7 @@
                        IsChecked="{Binding FeedFilterIsChanged}"
                        Command="{Binding SetFeedFilter}" CommandParameter="ChangedRecently"
                        ToolTipService.ToolTip="Only what changed in the last week"
+                       AutomationProperties.Name="{Binding FeedChangedText}"
                        AutomationProperties.AutomationId="FeedFilterChanged">
             <TextBlock Text="{Binding FeedChangedText}" Style="{StaticResource CaptionTextBlockStyle}" />
           </RadioButton>
@@ -530,6 +544,121 @@
                    AutomationProperties.LiveSetting="Polite"
                    AutomationProperties.AutomationId="FeedStatus" />
       </Grid>
+    </DataTemplate>
+    <!-- The approvals waiting, beside the board or in a window of their own. -->
+    <DataTemplate x:Key="InboxListTemplate">
+      <ScrollViewer>
+        <StackPanel Spacing="8" Padding="16,0,20,16">
+          <TextBlock Text="Nothing waits for your yes."
+                     Visibility="{Binding InboxIsEmpty, Converter={StaticResource BoolToVisibility}}"
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     AutomationProperties.AutomationId="InboxEmpty" />
+          <ItemsControl ItemsSource="{Binding Approvals}" IsTabStop="False" AutomationProperties.AutomationId="ApprovalList">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="14,12"
+                        AutomationProperties.Name="{Binding Headline}">
+                  <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                        <Run Text="{Binding Project}" />
+                        <Run Text=" · " />
+                        <Run Text="{Binding AskedText}" />
+                      </TextBlock>
+                      <Border Grid.Column="1" CornerRadius="4" Padding="6,1"
+                              Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
+                              Visibility="{Binding IsHigh, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="Urgent" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                      </Border>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="5"
+                                Visibility="{Binding IsGuarded, Converter={StaticResource BoolToVisibility}}"
+                                AutomationProperties.AutomationId="ApprovalGuard">
+                      <FontIcon Glyph="&#xE72E;" FontSize="11" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                      <TextBlock Text="{Binding GuardText}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                                 Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Headline}" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                    <TextBlock Text="{Binding Context}" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.Approve}"
+                              CommandParameter="{Binding Id}"
+                              Style="{StaticResource AccentButtonStyle}"
+                              AutomationProperties.Name="Approve"
+                              AutomationProperties.AutomationId="ApproveButton">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <FontIcon Glyph="&#xE8FB;" FontSize="14" />
+                          <TextBlock Text="Approve" />
+                        </StackPanel>
+                      </Button>
+                      <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.Deny}"
+                              CommandParameter="{Binding Id}"
+                              AutomationProperties.Name="Deny"
+                              AutomationProperties.AutomationId="DenyButton">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <FontIcon Glyph="&#xE711;" FontSize="14" />
+                          <TextBlock Text="Deny" />
+                        </StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+    </DataTemplate>
+
+    <!-- The board in a window of its own: the column headers, then every lane. Live, like the main window's. -->
+    <DataTemplate x:Key="PoppedBoardTemplate">
+      <Grid RowDefinitions="Auto,*" Padding="0,16,0,0">
+        <ItemsControl ItemsSource="{Binding Columns}" ItemsPanel="{StaticResource EqualColumns}" Margin="24,0,24,8" IsTabStop="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                      BorderThickness="1" CornerRadius="8">
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ColumnHeaderTemplate}"
+                                HorizontalContentAlignment="Stretch" IsTabStop="False" />
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ScrollViewer Grid.Row="1">
+          <ItemsControl ItemsSource="{Binding Board.Lanes}" ItemTemplate="{StaticResource WideLaneTemplate}"
+                        Padding="24,0,24,24" IsTabStop="False" AutomationProperties.AutomationId="PoppedBoardLanes" />
+        </ScrollViewer>
+      </Grid>
+    </DataTemplate>
+
+    <!-- A card's details in a window of their own: whichever card you open on the board. -->
+    <DataTemplate x:Key="PoppedDetailsTemplate">
+      <Grid RowDefinitions="Auto,*">
+        <TextBlock Text="Open a card on the board to see its details here."
+                   Margin="20,16" TextWrapping="WrapWholeWords"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   Visibility="{Binding NoDetailsToShow, Converter={StaticResource BoolToVisibility}}"
+                   AutomationProperties.AutomationId="PoppedDetailsEmpty" />
+        <Grid Grid.Row="1" Visibility="{Binding IsDetailsOpen, Converter={StaticResource BoolToVisibility}}">
+          <controls:SessionDetailsView DataContext="{Binding Details}" AutomationProperties.AutomationId="PoppedDetails" />
+        </Grid>
+      </Grid>
+    </DataTemplate>
+
+    <!-- The feed in a window of its own. -->
+    <DataTemplate x:Key="PoppedFeedTemplate">
+      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource FeedPanelTemplate}" Margin="16"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False" />
     </DataTemplate>
   </Page.Resources>
 
@@ -623,6 +752,12 @@
                    TextWrapping="WrapWholeWords"
                    AutomationProperties.LiveSetting="Polite"
                    AutomationProperties.AutomationId="AgentToolWarning" />
+        <TextBlock Text="A live demo in your browser, with made-up sessions and tickets. The app itself runs next to your agents on your desktop."
+                   Visibility="{Binding IsWebDemo, Converter={StaticResource BoolToVisibility}}"
+                   Style="{StaticResource CaptionTextBlockStyle}"
+                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                   TextWrapping="WrapWholeWords"
+                   AutomationProperties.AutomationId="WebDemoNote" />
         <TextBlock Text="{Binding LinkText}"
                    Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}"
                    Style="{StaticResource CaptionTextBlockStyle}"
@@ -709,6 +844,14 @@
                 AutomationProperties.AutomationId="FoldAllButton">
           <FontIcon Glyph="&#xE73F;" FontSize="16" />
         </Button>
+        <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PopOut}"
+                CommandParameter="board"
+                Visibility="{Binding ShowsBoardPopOut, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Open the board in a window of its own, to put on another screen"
+                AutomationProperties.Name="Pop out the board"
+                AutomationProperties.AutomationId="PopOutBoardButton">
+          <FontIcon Glyph="&#xE8A7;" FontSize="14" />
+        </Button>
         <Button x:Name="FeedButton"
                 Command="{Binding ToggleFeed}"
                 ToolTipService.ToolTip="Show or hide the feed"
@@ -778,6 +921,7 @@
         </Button>
         <Button x:Name="ThemeButton"
                 Command="{Binding ToggleTheme}"
+                Visibility="{Binding ShowsThemeSwitch, Converter={StaticResource BoolToVisibility}}"
                 ToolTipService.ToolTip="Switch between light and dark"
                 AutomationProperties.Name="Switch between light and dark"
                 AutomationProperties.AutomationId="ThemeToggleButton">
@@ -954,7 +1098,7 @@
     <!-- The open card's details. -->
     <Grid x:Name="DetailsPanel"
           RowDefinitions="Auto,*,Auto"
-          Visibility="{Binding IsDetailsOpen, Converter={StaticResource BoolToVisibility}}"
+          Visibility="{Binding DetailsInPanel, Converter={StaticResource BoolToVisibility}}"
           AutomationProperties.AutomationId="DetailsPanel">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="12,12,20,8">
         <Button Command="{Binding CloseDetails}"
@@ -968,6 +1112,14 @@
         </Button>
         <TextBlock Grid.Column="1" Text="Session details" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+        <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PopOut}"
+                CommandParameter="details"
+                Visibility="{Binding CanPopOut, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Open the details in a window of its own, to put on another screen"
+                AutomationProperties.Name="Pop out the details"
+                AutomationProperties.AutomationId="PopOutDetailsButton">
+          <FontIcon Glyph="&#xE8A7;" FontSize="14" />
+        </Button>
         <Button Command="{Binding GoAhead}"
                 CommandParameter="{Binding Details.Card.Id}"
                 Style="{StaticResource AccentButtonStyle}"
@@ -1124,6 +1276,7 @@
         <StackPanel Orientation="Horizontal" Spacing="8">
           <Button Command="{Binding SendReply}" Style="{StaticResource AccentButtonStyle}"
                   ToolTipService.ToolTip="Send your answer to the agent on the desktop"
+                  AutomationProperties.Name="Reply"
                   AutomationProperties.AutomationId="SendReplyButton">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <FontIcon Glyph="&#xE724;" FontSize="14" />
@@ -1133,6 +1286,7 @@
           <Button Command="{Binding SendBack}"
                   Visibility="{Binding Details.HasReview, Converter={StaticResource BoolToVisibility}}"
                   ToolTipService.ToolTip="Send the work back to its agent with what you wrote: the session picks up again with it"
+                  AutomationProperties.Name="Send back"
                   AutomationProperties.AutomationId="SendBackButton">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <FontIcon Glyph="&#xE7A7;" FontSize="14" />
@@ -1142,6 +1296,7 @@
           <Button Command="{Binding SteerSession}"
                   Visibility="{Binding Details.IsRunning, Converter={StaticResource BoolToVisibility}}"
                   ToolTipService.ToolTip="Redirect the agent: it gets your text at its next step"
+                  AutomationProperties.Name="Steer"
                   AutomationProperties.AutomationId="SteerButton">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <FontIcon Glyph="&#xE7AD;" FontSize="14" />
@@ -1151,6 +1306,7 @@
           <Button Command="{Binding InterruptSession}"
                   Visibility="{Binding Details.IsRunning, Converter={StaticResource BoolToVisibility}}"
                   ToolTipService.ToolTip="Stop this session's agent on the desktop"
+                  AutomationProperties.Name="Stop this session"
                   AutomationProperties.AutomationId="InterruptButton">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <FontIcon Glyph="&#xE71A;" FontSize="14" />
@@ -1222,12 +1378,90 @@
       </StackPanel>
     </Grid>
 
+    <!-- The first-run welcome: what was found, then each thing to set up, every one skippable. -->
+    <Grid x:Name="WelcomePanel"
+          RowDefinitions="Auto,*,Auto"
+          Visibility="{Binding WelcomeShown, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="WelcomePanel">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+        <Button Command="{Binding CloseWelcome}"
+                ToolTipService.ToolTip="Close the welcome. Settings can show it again."
+                AutomationProperties.Name="Close the welcome"
+                AutomationProperties.AutomationId="CloseWelcomeButton">
+          <Button.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Escape" />
+          </Button.KeyboardAccelerators>
+          <FontIcon Glyph="&#xE8BB;" FontSize="14" />
+        </Button>
+        <StackPanel Grid.Column="1">
+          <TextBlock Text="Welcome to XtremeAgentDeck" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="{Binding WelcomeSummary}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AutomationId="WelcomeSummary" />
+        </StackPanel>
+      </Grid>
+      <ScrollViewer Grid.Row="1">
+        <StackPanel Spacing="12" Padding="16,4,20,16">
+          <ItemsControl ItemsSource="{Binding WelcomeSteps}" IsTabStop="False" AutomationProperties.AutomationId="WelcomeSteps">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="10" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="14,12"
+                        AutomationProperties.Name="{Binding Title}"
+                        AutomationProperties.AutomationId="WelcomeStep">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <FontIcon Glyph="{Binding Glyph}" FontSize="18" VerticalAlignment="Top" Margin="0,2,0,0" />
+                    <StackPanel Grid.Column="1" Spacing="6">
+                      <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="WrapWholeWords" />
+                      <TextBlock Text="{Binding Text}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords"
+                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                      <StackPanel Orientation="Horizontal" Spacing="8"
+                                  Visibility="{Binding HasAction, Converter={StaticResource BoolToVisibility}}">
+                        <Button Content="{Binding ActionText}"
+                                Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.DoWelcomeStep}"
+                                CommandParameter="{Binding Id}"
+                                AutomationProperties.Name="{Binding ActionName}"
+                                AutomationProperties.AutomationId="WelcomeStepButton" />
+                        <Button Content="Skip"
+                                Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.SkipWelcomeStep}"
+                                CommandParameter="{Binding Id}"
+                                ToolTipService.ToolTip="Leave this out for now. It is also in Settings."
+                                AutomationProperties.AutomationId="WelcomeSkipButton" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <CheckBox Content="Show made-up sample sessions instead of my own (from the next start)"
+                    IsChecked="{Binding WelcomeSamples}"
+                    Command="{Binding SetWelcomeSamples}"
+                    CommandParameter="{Binding IsChecked, RelativeSource={RelativeSource Self}}"
+                    ToolTipService.ToolTip="To try the board, or show it, without your real sessions, folders or tickets"
+                    AutomationProperties.AutomationId="WelcomeSamplesBox" />
+          <TextBlock Text="{Binding WelcomeMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="WelcomeMessage" />
+        </StackPanel>
+      </ScrollViewer>
+      <StackPanel Grid.Row="2" Padding="16,8,20,16" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+        <Button Command="{Binding CloseWelcome}" Content="Go to the board" Style="{StaticResource AccentButtonStyle}"
+                ToolTipService.ToolTip="Close the welcome. Settings can show it again."
+                AutomationProperties.AutomationId="WelcomeDoneButton" />
+      </StackPanel>
+    </Grid>
+
     <!-- The approvals inbox: every step waiting for your yes, most urgent first. -->
     <Grid x:Name="InboxPanel"
           RowDefinitions="Auto,*,Auto"
-          Visibility="{Binding InboxOpen, Converter={StaticResource BoolToVisibility}}"
+          Visibility="{Binding InboxInPanel, Converter={StaticResource BoolToVisibility}}"
           AutomationProperties.AutomationId="InboxPanel">
-      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="12,12,20,8">
         <Button Command="{Binding CloseInbox}"
                 ToolTipService.ToolTip="Close the inbox"
                 AutomationProperties.Name="Close the inbox"
@@ -1236,78 +1470,17 @@
         </Button>
         <TextBlock Grid.Column="1" Text="Approvals" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
                    AutomationProperties.HeadingLevel="Level2" />
+        <Button Grid.Column="2" Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PopOut}"
+                CommandParameter="inbox"
+                Visibility="{Binding CanPopOut, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Open the approvals in a window of its own, to put on another screen"
+                AutomationProperties.Name="Pop out the approvals"
+                AutomationProperties.AutomationId="PopOutInboxButton">
+          <FontIcon Glyph="&#xE8A7;" FontSize="14" />
+        </Button>
       </Grid>
-      <ScrollViewer Grid.Row="1">
-        <StackPanel Spacing="8" Padding="16,0,20,16">
-          <TextBlock Text="Nothing waits for your yes."
-                     Visibility="{Binding InboxIsEmpty, Converter={StaticResource BoolToVisibility}}"
-                     Style="{StaticResource CaptionTextBlockStyle}"
-                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                     AutomationProperties.AutomationId="InboxEmpty" />
-          <ItemsControl ItemsSource="{Binding Approvals}" IsTabStop="False" AutomationProperties.AutomationId="ApprovalList">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Spacing="8" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1" CornerRadius="8" Padding="14,12"
-                        AutomationProperties.Name="{Binding Headline}">
-                  <StackPanel Spacing="6">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                        <Run Text="{Binding Project}" />
-                        <Run Text=" · " />
-                        <Run Text="{Binding AskedText}" />
-                      </TextBlock>
-                      <Border Grid.Column="1" CornerRadius="4" Padding="6,1"
-                              Background="{ThemeResource SystemFillColorCriticalBackgroundBrush}"
-                              Visibility="{Binding IsHigh, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Text="Urgent" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
-                      </Border>
-                    </Grid>
-                    <StackPanel Orientation="Horizontal" Spacing="5"
-                                Visibility="{Binding IsGuarded, Converter={StaticResource BoolToVisibility}}"
-                                AutomationProperties.AutomationId="ApprovalGuard">
-                      <FontIcon Glyph="&#xE72E;" FontSize="11" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
-                      <TextBlock Text="{Binding GuardText}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
-                                 Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
-                    </StackPanel>
-                    <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Headline}" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                    <TextBlock Text="{Binding Context}" Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.Approve}"
-                              CommandParameter="{Binding Id}"
-                              Style="{StaticResource AccentButtonStyle}"
-                              AutomationProperties.Name="Approve"
-                              AutomationProperties.AutomationId="ApproveButton">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                          <FontIcon Glyph="&#xE8FB;" FontSize="14" />
-                          <TextBlock Text="Approve" />
-                        </StackPanel>
-                      </Button>
-                      <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.Deny}"
-                              CommandParameter="{Binding Id}"
-                              AutomationProperties.Name="Deny"
-                              AutomationProperties.AutomationId="DenyButton">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                          <FontIcon Glyph="&#xE711;" FontSize="14" />
-                          <TextBlock Text="Deny" />
-                        </StackPanel>
-                      </Button>
-                    </StackPanel>
-                  </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
-      </ScrollViewer>
+      <ContentControl Grid.Row="1" Content="{Binding}" ContentTemplate="{StaticResource InboxListTemplate}"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False" />
       <TextBlock Grid.Row="2" Text="{Binding InboxMessage}" Margin="16,8,20,16" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                  AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="InboxMessage" />
     </Grid>
@@ -1446,6 +1619,7 @@
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Button Command="{Binding ActAssign}"
                     Visibility="{Binding ActActions.CanAssign, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.Name="Assign to me"
                     AutomationProperties.AutomationId="ActAssignButton">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <FontIcon Glyph="&#xE77B;" FontSize="14" />
@@ -1454,6 +1628,7 @@
             </Button>
             <Button Command="{Binding ActClose}"
                     Visibility="{Binding ActActions.CanClose, Converter={StaticResource BoolToVisibility}}"
+                    AutomationProperties.Name="Close the ticket"
                     AutomationProperties.AutomationId="ActCloseButton">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <FontIcon Glyph="&#xE73E;" FontSize="14" />
