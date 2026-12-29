@@ -30,7 +30,7 @@ public static partial class DashboardBuilder
         {
             PullRequests = chart with
             {
-                Summary = opened == 0 && merged == 0 ? "No pull requests opened or merged in these days." : $"{opened} opened, {merged} merged. {passText}",
+                Summary = opened == 0 && merged == 0 ? "No pull requests opened or merged in these days." : $"{opened} opened, {merged} merged.",
             },
             CheckPassRate = rate,
             CheckPassText = passText,

@@ -258,7 +258,54 @@ public partial class DashboardTests
         report.PullRequests.Bars[4].Items.Should().Equal("#1  PR 1 (merged)", "#5  PR 5 (merged)");
         report.CheckPassRate.Should().BeApproximately(66.67, 0.01, "two of the three opened in the range whose checks finished");
         report.CheckPassText.Should().Be("Checks passed on the first run for 2 of 3 (67%).");
-        report.PullRequests.Summary.Should().Be("4 opened, 3 merged. Checks passed on the first run for 2 of 3 (67%).");
+        report.PullRequests.Summary.Should().Be("4 opened, 3 merged.");
         report.Figures.Should().Contain(f => f.Label == "Checks passed first time" && f.Value == "67%" && f.Note == "2 of 3");
+    }
+}
+
+/// <summary>XAD-91: time to finish.</summary>
+public partial class DashboardTests
+{
+    [Test]
+    public void A_tickets_time_runs_from_its_first_session_or_its_opening_to_done()
+    {
+        var history = new DailyHistory
+        {
+            Tickets = [Ticket("SHOP-1", At(10), At(2, 12)), Ticket("SHOP-2", At(3, 10), At(2, 10)), Ticket("SHOP-3", At(5))],
+            Sessions = [Session("a", At(2, 9), At(2, 11)) with { Tickets = ["SHOP-1"] }],
+        };
+
+        var cycle = Report(history).TicketCycle;
+
+        cycle.Count.Should().Be(2);
+        cycle.Slowest.Should().Equal("SHOP-2 Ticket SHOP-2: 1 d", "SHOP-1 Ticket SHOP-1: 3 h");
+        cycle.Median.Should().Be(TimeSpan.FromHours(13.5));
+        cycle.Text.Should().Be("Ticket cycle time: 14 h median over 2; half took between 8 h 15 min and 19 h.", "ten hours and up round to the hour");
+    }
+
+    [Test]
+    public void Session_length_is_measured_for_the_sessions_that_ended_in_the_range()
+    {
+        var history = new DailyHistory
+        {
+            Sessions =
+            [
+                Session("a", At(2, 9), At(2, 10)), Session("b", At(2, 9), At(2, 11)), Session("c", At(2, 9), At(2, 14)),
+                Session("d", At(2, 9)), Session("e", At(30, 9), At(30, 10)),
+            ],
+        };
+
+        var length = Report(history).SessionLength;
+
+        length.Count.Should().Be(3);
+        length.MedianText.Should().Be("2 h");
+        length.Slowest[0].Should().Be("Task c: 5 h");
+    }
+
+    [Test]
+    public void The_median_sits_between_the_two_middle_values()
+    {
+        TimeMeasure.Quantile([TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(20)], 0.5).Should().Be(TimeSpan.FromMinutes(15));
+        TimeMeasure.Of("x", []).Text.Should().Be("x: nothing finished in these days.");
     }
 }

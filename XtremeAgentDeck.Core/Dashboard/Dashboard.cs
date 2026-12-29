@@ -127,6 +127,12 @@ public sealed record DashboardReport(DashboardRange Range, string ScopeName)
 
     public string CheckPassText { get; init; } = "";
 
+    /// <summary>XAD-91: how long a ticket takes from start to done.</summary>
+    public TimeMeasure TicketCycle { get; init; } = new("Ticket cycle time", 0);
+
+    /// <summary>XAD-91: how long sessions run.</summary>
+    public TimeMeasure SessionLength { get; init; } = new("Session length", 0);
+
     public string EmptyText => IsEmpty ? "Nothing happened in these days yet. The host records tickets, sessions and pull requests as they go." : "";
 }
 
@@ -164,6 +170,7 @@ public static partial class DashboardBuilder
         report = WithOpenedClosed(report, history, input);
         report = WithSessions(report, history, input);
         report = WithPullRequests(report, history, input);
+        report = WithTimeToFinish(report, history, input);
         return report;
     }
 

@@ -692,6 +692,24 @@
       <controls:WrapRow Spacing="8" />
     </ItemsPanelTemplate>
 
+    <!-- A time measure: the median big, the spread under it, and the slowest listed. -->
+    <DataTemplate x:Key="TimeMeasureTemplate">
+      <StackPanel Spacing="4" AutomationProperties.Name="{Binding Text}" AutomationProperties.AutomationId="TimeMeasure">
+        <TextBlock Text="{Binding Name}" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <TextBlock Text="{Binding MedianText}" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.AutomationId="TimeMeasureMedian" />
+        <TextBlock Text="{Binding Note}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords" />
+        <TextBlock Text="Slowest" Style="{StaticResource CaptionTextBlockStyle}" Margin="0,6,0,0"
+                   Visibility="{Binding HasSlowest, Converter={StaticResource BoolToVisibility}}" />
+        <ItemsControl ItemsSource="{Binding Slowest}" IsTabStop="False" AutomationProperties.AutomationId="TimeMeasureSlowest">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding}" Style="{StaticResource CaptionTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+
     <Style x:Key="DashboardCard" TargetType="Border">
       <Setter Property="Padding" Value="16,12" />
       <Setter Property="CornerRadius" Value="8" />
@@ -777,6 +795,17 @@
                 <ContentControl Content="{Binding Dashboard.PullRequests}" ContentTemplate="{StaticResource ChartCardTemplate}"
                                 HorizontalContentAlignment="Stretch" IsTabStop="False" />
                 <TextBlock Text="{Binding Dashboard.CheckPassText}" TextWrapping="WrapWholeWords" AutomationProperties.AutomationId="CheckPassText" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource DashboardCard}" AutomationProperties.AutomationId="TimeToFinishSection">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Time to finish" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                <controls:WrapRow Spacing="20">
+                  <ContentControl Content="{Binding Dashboard.TicketCycle}" ContentTemplate="{StaticResource TimeMeasureTemplate}" MaxWidth="270" IsTabStop="False" />
+                  <ContentControl Content="{Binding Dashboard.SessionLength}" ContentTemplate="{StaticResource TimeMeasureTemplate}" MaxWidth="270" IsTabStop="False" />
+                </controls:WrapRow>
+                <TextBlock Text="A ticket's time runs from the first session on it (or, with none, from when it was opened) to when it was done."
+                           Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
               </StackPanel>
             </Border>
             <!-- Charts -->

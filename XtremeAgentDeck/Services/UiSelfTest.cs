@@ -548,6 +548,17 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("dashboard-pull-requests", "PullRequestsSection");
         });
 
+        await Check("Dashboard: time to finish a ticket and a session, as a median and a spread, with the slowest listed", async () =>
+        {
+            await OpenDashboardAsync();
+            var measures = Find("TimeMeasure").Select(AutomationProperties.GetName).ToList();
+            Same(measures.Count, 2, "time measures");
+            Same(measures[0].StartsWith("Ticket cycle time: ", StringComparison.Ordinal) && measures[0].Contains("median", StringComparison.Ordinal), true, "the ticket cycle time");
+            Same(measures[1].StartsWith("Session length: ", StringComparison.Ordinal) && measures[1].Contains("half took between", StringComparison.Ordinal), true, "the session length's spread");
+            Same(Find("TimeMeasureSlowest").OfType<ItemsControl>().All(i => i.Items.Count is > 0 and <= 5), true, "the slowest listed");
+            await Shot("dashboard-time-to-finish", "TimeToFinishSection");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)
