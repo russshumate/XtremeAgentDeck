@@ -55,6 +55,12 @@ public interface IHostLink
 
     /// <summary>Asks the host to do something.</summary>
     ValueTask<CommandResult> SendAsync(HostCommand command, CancellationToken ct);
+
+    /// <summary>
+    /// The host's daily history: what was still open at <paramref name="from"/>, and everything since. Null when the host
+    /// keeps none (or can't be reached).
+    /// </summary>
+    ValueTask<Dashboard.DailyHistory?> GetHistoryAsync(DateTimeOffset from, CancellationToken ct) => ValueTask.FromResult<Dashboard.DailyHistory?>(null);
 }
 
 /// <summary>What the host does for the commands that act on agents. Each agent tool brings its own.</summary>
@@ -238,6 +244,30 @@ public sealed class HostEngine
 
     /// <summary>The host working on its own, when it does: triggers, limits, guardrails.</summary>
     public IHostAutomation? Automation { get; set; }
+
+    /// <summary>The daily history the host keeps, for the dashboard; none when it keeps none.</summary>
+    public Dashboard.HistoryRecorder? History { get; set; }
+
+    /// <summary>
+    /// The daily history from <paramref name="from"/> on, for a companion: masked for any device but this desktop, and
+    /// for a read-only device only the part of the board its owner shared. Null when the host keeps none.
+    /// </summary>
+    public async ValueTask<Dashboard.DailyHistory?> GetHistoryAsync(DeviceRef device, DateTimeOffset from, CancellationToken ct)
+    {
+        if (History is not { } recorder)
+        {
+            return null;
+        }
+
+        var history = recorder.History.Since(from);
+        if (device.IsReadOnly)
+        {
+            await LogAsync(device, "Viewed the dashboard", detail: device.Shares is { IsAll: false } shared ? $"shared: {shared.Name}" : "every session");
+            history = device.Shares is { } shares ? history.In(shares) : history;
+        }
+
+        return device.IsLocal ? history : Masker.Mask(history);
+    }
 
     /// <summary>Starts new sessions on this host.</summary>
     public ISessionStarter Starter => _starter;

@@ -18,4 +18,6 @@ public sealed class LocalHostLink(HostEngine engine, DeviceRef? device = null) :
     public ValueTask<SessionDetails?> GetDetailsAsync(string sessionId, CancellationToken ct) => engine.GetDetailsAsync(_device, sessionId, ct);
 
     public ValueTask<CommandResult> SendAsync(HostCommand command, CancellationToken ct) => engine.ExecuteAsync(_device, command, ct);
+
+    public ValueTask<Dashboard.DailyHistory?> GetHistoryAsync(DateTimeOffset from, CancellationToken ct) => engine.GetHistoryAsync(_device, from, ct);
 }

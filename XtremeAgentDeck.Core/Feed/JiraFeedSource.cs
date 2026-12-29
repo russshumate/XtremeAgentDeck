@@ -14,7 +14,7 @@ namespace XtremeAgentDeck.Core.Feed;
 /// project to go by, only the open tickets assigned to you and the watched ones that changed. Its one write:
 /// when you start work on a ticket, it moves the ticket to In Progress.
 /// </summary>
-public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker, ITicketDirectory, IIssueFiler, IFeedActions
+public sealed partial class JiraFeedSource(ConnectionService connections, JiraClient client) : IFeedSource, IWorkTracker, ITicketDirectory, IIssueFiler, IFeedActions, ITicketHistory
 {
     /// <summary>A ticket can take a comment, be assigned to you, move along its workflow, or be closed.</summary>
     public async ValueTask<FeedItemActions> ActionsForAsync(FeedItem item, CancellationToken ct)
@@ -146,6 +146,42 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
         {
             return FeedFetch.Failed(e.Message);
         }
+    }
+
+    /// <summary>The most tickets the history reads in one go.</summary>
+    public int MaxHistoryTickets { get; init; } = 3000;
+
+    public async ValueTask<IReadOnlyList<Dashboard.TicketFact>?> HistoryAsync(IReadOnlyList<Board.BoardScope> scopes, DateTimeOffset since, CancellationToken ct)
+    {
+        if (await connections.GetJiraSignInAsync(ct) is not { } signIn)
+        {
+            return null;
+        }
+
+        var named = JiraConnection.ParseProjects(string.Join(',', scopes.SelectMany(s => s.KeyPrefixes)));
+        var projects = named.IsEmpty ? signIn.Connection.Projects : named;
+        if (projects.IsEmpty)
+        {
+            return []; // With no project to go by, a whole site isn't read.
+        }
+
+        try
+        {
+            var issues = await client.SearchHistoryAsync(signIn.Connection, signIn.Token, HistoryJql(projects, since), MaxHistoryTickets, ct);
+            return [.. issues.Select(i => i with { Url = $"{signIn.Connection.Site}/browse/{i.Key}" })];
+        }
+        catch (JiraException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The history's search: tickets opened or resolved since a day, and every one still open.</summary>
+    public static string HistoryJql(IReadOnlyCollection<string> projects, DateTimeOffset since)
+    {
+        var day = since.UtcDateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var safe = projects.Where(p => ProjectKey().IsMatch(p));
+        return $"project in ({string.Join(", ", safe)}) AND (created >= \"{day}\" OR resolved >= \"{day}\" OR statusCategory != Done) ORDER BY created ASC";
     }
 
     /// <summary>
@@ -370,6 +406,82 @@ public static partial class JiraSearch
         }
 
         return all;
+    }
+
+    /// <summary>The fields the history's search asks for.</summary>
+    public static readonly string[] HistoryFields = ["summary", "status", "created", "resolutiondate", "statuscategorychangedate", "project"];
+
+    /// <summary>Searches for the history, page by page, and reads when each ticket was opened and done.</summary>
+    public static async Task<IReadOnlyList<Dashboard.TicketFact>> SearchHistoryAsync(
+        this JiraClient client, JiraConnection connection, string token, string jql, int max, CancellationToken ct)
+    {
+        var all = new List<Dashboard.TicketFact>();
+        string? pageToken = null;
+        while (all.Count < max)
+        {
+            using var request = JiraClient.Request(HttpMethod.Post, connection, token, "/rest/api/3/search/jql");
+            var maxResults = Math.Min(PageSize, max - all.Count);
+            request.Content = pageToken is null
+                ? JsonContent.Create(new { jql, fields = HistoryFields, maxResults })
+                : JsonContent.Create(new { jql, fields = HistoryFields, maxResults, nextPageToken = pageToken });
+            using var json = await client.SendAsync(request, connection, ct);
+            var page = ReadHistory(json.RootElement);
+            all.AddRange(page.Take(max - all.Count));
+            pageToken = NextPage(json.RootElement);
+            if (pageToken is null || page.Count == 0)
+            {
+                break;
+            }
+        }
+
+        return all;
+    }
+
+    /// <summary>
+    /// The tickets in a history answer: opened when created, and closed when their status is in the Done category, at
+    /// their resolution date (or, for a workflow that sets none, when the status last changed category).
+    /// </summary>
+    public static IReadOnlyList<Dashboard.TicketFact> ReadHistory(JsonElement root)
+    {
+        if (!root.TryGetProperty("issues", out var issues) || issues.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var list = new List<Dashboard.TicketFact>();
+        foreach (var issue in issues.EnumerateArray())
+        {
+            var key = JiraClient.Text(issue, "key");
+            if (key.Length == 0 || !issue.TryGetProperty("fields", out var fields))
+            {
+                continue;
+            }
+
+            var created = ParseTime(JiraClient.Text(fields, "created"));
+            if (created == DateTimeOffset.MinValue)
+            {
+                continue;
+            }
+
+            fields.TryGetProperty("status", out var status);
+            var done = status.ValueKind == JsonValueKind.Object && status.TryGetProperty("statusCategory", out var category)
+                && JiraClient.Text(category, "key") == "done";
+            DateTimeOffset? closed = null;
+            if (done)
+            {
+                var resolved = ParseTime(JiraClient.Text(fields, "resolutiondate"));
+                var changed = ParseTime(JiraClient.Text(fields, "statuscategorychangedate"));
+                closed = resolved != DateTimeOffset.MinValue ? resolved : changed != DateTimeOffset.MinValue ? changed : created;
+            }
+
+            var project = fields.TryGetProperty("project", out var p) ? JiraClient.Text(p, "key") : "";
+            list.Add(new Dashboard.TicketFact(key, JiraClient.Text(fields, "summary"), "Jira", project.Length > 0 ? project : key.Split('-')[0], created)
+            {
+                ClosedAt = closed,
+            });
+        }
+
+        return list;
     }
 
     /// <summary>The fields a lookup asks for.</summary>

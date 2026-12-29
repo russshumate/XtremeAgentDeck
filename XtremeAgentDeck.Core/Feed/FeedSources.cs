@@ -122,6 +122,19 @@ public interface IFeedSource
 }
 
 /// <summary>
+/// A ticket source that can say when tickets were opened and closed, for the dashboard's history. Optional: a source
+/// that can't, simply doesn't implement it.
+/// </summary>
+public interface ITicketHistory
+{
+    /// <summary>
+    /// The tickets in the scopes' projects (the connection's own when the scopes name none) opened or closed since
+    /// <paramref name="since"/>, and every one still open. Null when the source isn't connected or the fetch failed.
+    /// </summary>
+    ValueTask<IReadOnlyList<Dashboard.TicketFact>?> HistoryAsync(IReadOnlyList<Board.BoardScope> scopes, DateTimeOffset since, CancellationToken ct);
+}
+
+/// <summary>
 /// A source whose items can be marked as being worked on, such as a ticket moved to In Progress. Optional:
 /// a source that can't, simply doesn't implement it.
 /// </summary>
