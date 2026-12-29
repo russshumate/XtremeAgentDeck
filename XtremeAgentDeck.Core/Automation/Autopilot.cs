@@ -527,10 +527,7 @@ public sealed class Autopilot : IHostAutomation
             _acting.Release();
         }
 
-        if (_pumpAgain)
-        {
-            await PumpAsync(ct);
-        }
+        await PumpIfAskedAsync(ct);
     }
 
     /// <summary>Starts work on an item, or queues it for a free slot: a branch and worktree of its own, and an agent with no one at the desk.</summary>
@@ -677,39 +674,49 @@ public sealed class Autopilot : IHostAutomation
         }
     }
 
-    /// <summary>Starts queued work, oldest first, while there are free slots.</summary>
+    /// <summary>
+    /// Starts queued work, oldest first, while there are free slots. When something else is acting, it leaves a note
+    /// instead of waiting; whoever holds the lock looks for that note after letting go (<see cref="PumpIfAskedAsync"/>),
+    /// so a free slot is never left unused until the next tick. The note is written before the lock is tried, and read
+    /// after it is let go, so one of the two always sees the other.
+    /// </summary>
     public async ValueTask PumpAsync(CancellationToken ct)
     {
-        if (!await _acting.WaitAsync(0, ct))
+        _pumpAgain = true;
+        while (_pumpAgain && await _acting.WaitAsync(0, ct))
         {
-            // Busy: whatever is acting pumps again when it is done.
-            _pumpAgain = true;
-            return;
-        }
-
-        try
-        {
-            do
+            try
             {
-                _pumpAgain = false;
-                // Work you started by hand starts whatever the day cost; triggered work waits for tomorrow past the limit.
-                while (!IsPaused && RunningCount() < Limits.MaxAgents
-                    && Memory.Queue.FirstOrDefault(q => q.Mode == NewWorkAction.WaitForYou || StartsHeld() is null) is { } next)
+                while (_pumpAgain)
                 {
-                    lock (_gate)
+                    _pumpAgain = false;
+                    // Work you started by hand starts whatever the day cost; triggered work waits for tomorrow past the limit.
+                    while (!IsPaused && RunningCount() < Limits.MaxAgents
+                        && Memory.Queue.FirstOrDefault(q => q.Mode == NewWorkAction.WaitForYou || StartsHeld() is null) is { } next)
                     {
-                        _memory = _memory with { Queue = _memory.Queue.Remove(next) };
-                    }
+                        lock (_gate)
+                        {
+                            _memory = _memory with { Queue = _memory.Queue.Remove(next) };
+                        }
 
-                    await SaveMemoryAsync(ct);
-                    await LaunchAsync(next, ct);
+                        await SaveMemoryAsync(ct);
+                        await LaunchAsync(next, ct);
+                    }
                 }
             }
-            while (_pumpAgain);
+            finally
+            {
+                _acting.Release();
+            }
         }
-        finally
+    }
+
+    /// <summary>After letting go of the lock: pumps if a pump was asked for while it was held.</summary>
+    private async ValueTask PumpIfAskedAsync(CancellationToken ct)
+    {
+        if (_pumpAgain)
         {
-            _acting.Release();
+            await PumpAsync(ct);
         }
     }
 
@@ -1346,15 +1353,19 @@ public sealed class Autopilot : IHostAutomation
             Use = request.Use,
             ReadOnly = request.ReadOnly,
         };
+        CommandResult result;
         await _acting.WaitAsync(ct);
         try
         {
-            return await StartOrQueueAsync(work, ct);
+            result = await StartOrQueueAsync(work, ct);
         }
         finally
         {
             _acting.Release();
         }
+
+        await PumpIfAskedAsync(ct);
+        return result;
     }
 
     /// <summary>Your go-ahead for a summary: the agent carries on with the next step it suggested.</summary>

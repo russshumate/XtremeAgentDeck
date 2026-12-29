@@ -124,6 +124,8 @@
                 <CheckBox Grid.Row="2" Grid.Column="1" VerticalAlignment="Bottom" Content="Only what is yours" IsChecked="{Binding RuleMineOnly, Mode=TwoWay}"
                           AutomationProperties.AutomationId="RuleMineOnlyBox" />
               </Grid>
+              <TextBlock Text="{Binding NewRuleText}" Style="{StaticResource Explain}" TextWrapping="Wrap"
+                         AutomationProperties.AutomationId="NewRuleText" />
               <Button Command="{Binding AddRule}" Content="Add rule" Style="{StaticResource AccentButtonStyle}"
                       AutomationProperties.AutomationId="AddRuleButton" />
             </StackPanel>
@@ -149,7 +151,11 @@
               </Grid>
               <TextBlock Style="{StaticResource Explain}"
                          Text="Spend is estimated at the Claude API's list prices from the usage each session records, so a subscription's sessions count too. When the day's limit is reached, triggers wait until tomorrow and running agents finish their turn." />
-              <Button Command="{Binding SaveLimits}" Content="Save limits" AutomationProperties.AutomationId="SaveLimitsButton" />
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Command="{Binding SaveLimits}" Content="Save limits" AutomationProperties.AutomationId="SaveLimitsButton" />
+                <TextBlock Text="{Binding LimitsUnsaved}" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
+                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="LimitsUnsavedText" />
+              </StackPanel>
             </StackPanel>
           </Border>
         </StackPanel>
