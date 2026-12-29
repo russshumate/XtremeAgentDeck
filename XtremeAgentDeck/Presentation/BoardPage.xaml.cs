@@ -63,14 +63,8 @@ public sealed partial class BoardPage : Page
                 how = before.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic;
             }
 
-            // After the panel is laid out, so its first control can take the focus.
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                if (panel.Visibility == Visibility.Visible && FocusManager.FindFirstFocusableElement(panel) is Control first)
-                {
-                    first.Focus(how);
-                }
-            });
+            var from = FocusManager.GetFocusedElement(XamlRoot);
+            DispatcherQueue.TryEnqueue(() => FocusFirstIn(panel, how, from));
         }
         else if (_focusBeforePanel.Remove(panel, out var was))
         {
@@ -85,6 +79,33 @@ public sealed partial class BoardPage : Page
             var inPanel = FocusManager.GetFocusedElement(XamlRoot) as Control;
             before.Focus(inPanel?.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic);
         }
+    }
+
+    /// <summary>
+    /// Moves the focus to the panel's first control. On a busy machine the panel may not be laid out yet, with nothing
+    /// in it to take the focus: then it tries again after each layout, until the panel closes or you move the focus
+    /// yourself.
+    /// </summary>
+    private void FocusFirstIn(FrameworkElement panel, FocusState how, object? from)
+    {
+        if (TryFocus())
+        {
+            return;
+        }
+
+        panel.LayoutUpdated += OnLayoutUpdated;
+
+        void OnLayoutUpdated(object? sender, object e)
+        {
+            if (panel.Visibility != Visibility.Visible || XamlRoot is null
+                || !ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot), from) || TryFocus())
+            {
+                panel.LayoutUpdated -= OnLayoutUpdated;
+            }
+        }
+
+        bool TryFocus() => panel.Visibility == Visibility.Visible
+            && FocusManager.FindFirstFocusableElement(panel) is Control first && first.Focus(how);
     }
 
     private static bool IsInside(DependencyObject element, DependencyObject container)

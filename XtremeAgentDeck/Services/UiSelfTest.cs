@@ -103,7 +103,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<Button>("ApproveAndMergeButton") is { Command: { } merge } b && merge.CanExecute(b.CommandParameter), "Approve and merge to be ready");
             Invoke("ApproveAndMergeButton");
             await WaitFor(() => Text("ActionMessage").StartsWith("Merged example/agent-deck#26", StringComparison.Ordinal), "the pull request to be merged");
-            One<TextBox>("ReplyBox").Text = "Name the branch after the ticket's key in lower case.";
+            await TypeReplyAsync("Name the branch after the ticket's key in lower case.");
             await WaitFor(() => One<Button>("SendBackButton").Command is { } back && back.CanExecute(null), "Send back to be ready");
             Invoke("SendBackButton");
             await WaitFor(() => Text("ActionMessage").StartsWith("Sent", StringComparison.Ordinal), "the work to go back to its agent");
@@ -148,9 +148,9 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().All(i => FeedSearch.Matches(i, "relay"))
                 && One<ItemsControl>("FeedItems").Items.Count == 1, "the one feed item about the relay");
             One<TextBox>("SearchBox").Text = "";
-            Press(Find("FeedSourceButton").OfType<Button>().First(b => b.DataContext is FeedSourceChoice { Name: "Outlook" }));
+            await PickFeedSourceAsync("Outlook");
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 2, "the two emails");
-            Press(Find("FeedSourceButton").OfType<Button>().First(b => b.DataContext is FeedSourceChoice { Name: FeedSourceChoice.AllName }));
+            await PickFeedSourceAsync(FeedSourceChoice.AllName);
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count == 12, "every source again");
             One<CheckBox>("FeedUnreadOnly").IsChecked = true;
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Count is > 0 and < 12
@@ -234,7 +234,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => IsShown("InboxPanel") && One<ItemsControl>("ApprovalList").Items.Count == 3, "the push in the inbox");
             var push = (Approval)One<ItemsControl>("ApprovalList").Items[0];
             Same(push.Guard, "Push", "guard on the first approval");
-            Expect(Text("InboxText"), "(3)");
+            await WaitFor(() => Text("InboxText").Contains("(3)", StringComparison.Ordinal), "the Inbox button to count three");
             await WaitFor(() => Find("ApprovalGuard").Any(), "the guard on the approval");
             await Shot("inbox-never-without-you");
             Button ApprovePush() => Find("ApproveButton").OfType<Button>().First(b => b.CommandParameter is string id && id == push.Id);
@@ -325,7 +325,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             // Devices: a code for one of your own devices, or a read-only one for a teammate.
             Invoke("OpenDevicesButton");
             await WaitFor(() => IsShown("StartViewerPairingButton") && One<Button>("StartViewerPairingButton").Command is { } c && c.CanExecute(null), "Devices, ready");
-            Expect(Text("SharedScopeText"), "Shares every session");
+            await WaitFor(() => Text("SharedScopeText").StartsWith("Shares every session", StringComparison.Ordinal), "what is shared");
             await WaitFor(() => One<Button>("DevicesBackButton").Command is { } back && back.CanExecute(null), "Devices to be ready to go back");
             Invoke("DevicesBackButton");
             await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings again");
@@ -540,7 +540,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<Button>("CleanWorktreesButton").Command is { } c && c.CanExecute(null), "Clean up to be ready");
             Invoke("CleanWorktreesButton");
             await WaitFor(() => Text("AutopilotMessage").StartsWith("Removed 2 worktrees.", StringComparison.Ordinal), "the two merged worktrees to go");
-            Same(One<ItemsControl>("WorktreeList").Items.Cast<WorktreeInfo>().All(w => !w.CanClean), true, "only worktrees that hold work left");
+            await WaitFor(() => One<ItemsControl>("WorktreeList").Items.Cast<WorktreeInfo>().All(w => !w.CanClean), "only worktrees that hold work to be left");
             Invoke("AutopilotBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
             InvokeCard("Show the daily spend in the header");
@@ -661,6 +661,38 @@ public sealed class UiSelfTest(Window window, string reportPath)
     {
         One<TextBox>("MaxAgentsBox").Text = agents;
         await WaitFor(() => Text("LimitsUnsavedText") == "Not saved yet.", $"the limit of {agents} to reach the screen's model");
+    }
+
+    /// <summary>
+    /// Picks a source in the Feed. The source buttons are drawn again whenever the Feed changes, and a new one gets its
+    /// command a moment after it appears: a click before that does nothing.
+    /// </summary>
+    private async Task PickFeedSourceAsync(string name)
+    {
+        Button? Ready() => Find("FeedSourceButton").OfType<Button>()
+            .FirstOrDefault(b => b.DataContext is FeedSourceChoice choice && choice.Name == name && b.Command?.CanExecute(b.CommandParameter) == true);
+        await WaitFor(() => Ready() is not null, $"the Feed's {name} button to be ready");
+        Press(Ready()!);
+    }
+
+    /// <summary>
+    /// Types a reply and waits until the words have reached the model: a click right after typing would otherwise send
+    /// what was there before.
+    /// </summary>
+    private async Task TypeReplyAsync(string reply)
+    {
+        One<TextBox>("ReplyBox").Text = reply;
+        var board = ((BoardViewModel)One<FrameworkElement>("ReplyBox").DataContext).Model;
+        var until = DateTime.UtcNow + Wait;
+        while (await board.ReplyText != reply)
+        {
+            if (DateTime.UtcNow > until)
+            {
+                throw new UiCheckFailed($"Waited {Wait.TotalSeconds:0} s for the reply to reach the screen's model.");
+            }
+
+            await Task.Delay(100);
+        }
     }
 
     /// <summary>
