@@ -221,7 +221,27 @@ Starting a ticket twice doesn't make a second copy of the work. When the ticket 
 
 ### Windows of their own
 
-On the desktop, the board, the Feed, the approvals inbox and a card's details each have a pop-out button that opens them in a window of their own, to put on another screen: the board on one monitor, the Feed and a session on another. A popped-out view stays live, and the main window gives it up until its window closes. The details window shows whichever card you open on the board. The app remembers which views were out, where and how big, and opens them there on the next start; a window whose screen is gone comes back on the main screen (on Windows; elsewhere it goes back to its saved place). Browsers and phones keep one window, so the button isn't there.
+On the desktop, the board, the Feed, the approvals inbox, a card's details and the dashboard each have a pop-out button that opens them in a window of their own, to put on another screen: the board on one monitor, the Feed and a session on another. A popped-out view stays live, and the main window gives it up until its window closes. The details window shows whichever card you open on the board. The app remembers which views were out, where and how big, and opens them there on the next start; a window whose screen is gone comes back on the main screen (on Windows; elsewhere it goes back to its saved place). Browsers and phones keep one window, so the button isn't there.
+
+### The dashboard
+
+**Dashboard** (in the header, Ctrl+D; a tab of its own on a phone) shows how much work is getting done, and how, beside the Feed: pick a range (this week, the last 7 or 30 days, the period, or your own dates), and it follows the board's scope. The key figures sit on top (tickets closed, sessions run, pull requests merged, agent cost, checks passed first time, time to finish a ticket, time waiting on you), with the charts below:
+
+- **Tickets closed** each day, from the Jira and GitHub sources, with the average; pick a day (tap it, or the arrow keys on the chart) to list its tickets.
+- **Opened and closed**, with the open backlog as a line: is work being finished faster than it arrives?
+- **Agent sessions** started and finished each day, the most that ran at once, and how they ended (merged, reviewed, abandoned).
+- **Pull requests** opened and merged each day, and how often their checks passed on the first run.
+- **Time to finish**: a ticket from its first session (or its opening) to done, and how long sessions run, as a median, the middle half and the slowest five.
+- **Time waiting on you**: how long sessions sat in Needs you before you answered, per day and per session.
+- **Usage and cost** per day, with the daily spend limit from Autopilot as a line and the agents' working hours over it, and the cost per project.
+- **By project**: the same measures split by project (the first board scope the work falls in, else its own project).
+- **Summary to copy**: the week in a few lines (what was closed, run and merged, the times, the cost, and what shipped), ready for a check-in.
+
+The figures come from the daily history the host keeps in `history.json` in its data folder, beside the paused sessions: tickets with when they were opened and closed, sessions with when they started and ended, how they ended, their waits and their cost per day, and pull requests with when they were opened and merged and how their first checks went. The first run backfills 120 days of tickets from the ticket sources and dates sessions from their transcripts. Companions read it from the host, masked like everything else, and a teammate's read-only view gets only the scope shared with it. Every chart is drawn with plain shapes in the theme's colours (light, dark and high contrast) and says what it shows in words for screen readers. The period is named and dated in `settings.json`:
+
+```json
+{ "dashboard": { "periodName": "Contest period", "periodStart": "2026-12-01", "periodEnd": "2027-01-27" } }
+```
 
 ### Settings and connections
 
@@ -264,7 +284,7 @@ A computer has one host per user and data folder: the Hub, or the app when no Hu
 
 ### Checking the screens
 
-`XtremeAgentDeck --sample-sessions --ui-test ui.xml` runs the app's own UI checks on the sample board (columns, folding, search, details, the feed, the inbox, Settings, light and dark, the narrow layout), writes a JUnit report with a screenshot of each failure, and exits with 1 if any fails. CI runs them on every push.
+`XtremeAgentDeck --sample-sessions --ui-test ui.xml` runs the app's own UI checks on the sample board (columns, folding, search, details, the feed, the inbox, Settings, light and dark, the narrow layout), writes a JUnit report with a screenshot of each failure, and exits with 1 if any fails. CI runs them on every push. Set `XTREMEAGENTDECK_UI_ONLY` to a few words to run only the checks whose names have them (and the first, which loads the board).
 
 ### Feed sources
 
