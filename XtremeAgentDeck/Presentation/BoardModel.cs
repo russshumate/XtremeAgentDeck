@@ -438,7 +438,7 @@ public partial record BoardModel(
 
     /// <summary>What the empty feed says.</summary>
     public IFeed<string> FeedEmptyText => Feed.Combine(ScopedFeed, FilteredFeed).Select(x =>
-        Runtime.IsCompanion ? "The feed shows on your desktop, where its connections and tokens are."
+        !Runtime.IsOnThisMachine ? "The feed shows on your desktop, where its connections and tokens are."
         : !x.Item1.Sources.Any(s => s.IsConnected) ? x.Item1.EmptyText
         : x.Item2.Filter switch
         {
@@ -448,7 +448,7 @@ public partial record BoardModel(
         });
 
     /// <summary>How each source is doing.</summary>
-    public IFeed<string> FeedStatus => ScopedFeed.Select(f => Runtime.IsCompanion ? "" : f.StatusText);
+    public IFeed<string> FeedStatus => ScopedFeed.Select(f => !Runtime.IsOnThisMachine ? "" : f.StatusText);
 
     /// <summary>How many items the Feed column shows.</summary>
     public IFeed<int> FeedCount => FilteredFeed.Select(f => f.Items.Count);
@@ -1347,6 +1347,9 @@ public partial record BoardModel(
 
     /// <summary>True when this board is the host's own.</summary>
     public bool IsHost => Runtime.IsHost;
+
+    /// <summary>True when the feed's connections are kept on this machine.</summary>
+    public bool HasConnections => Runtime.IsOnThisMachine;
 
     /// <summary>On a companion: which host it reads, and whether it is connected right now.</summary>
     public IFeed<string> LinkText => Feed.AsyncEnumerable(WatchLink);

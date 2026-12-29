@@ -546,6 +546,45 @@ public static class HookInstaller
         Save(settingsPath, root);
     }
 
+    /// <summary>
+    /// Points hooks that are already installed at another program, such as the Hub instead of the app. Leaves the file
+    /// alone when there are none, or they belong to a copy with another data folder. True when something changed.
+    /// </summary>
+    public static bool UpdateProgram(string settingsPath, string program)
+    {
+        if (!File.Exists(settingsPath))
+        {
+            return false;
+        }
+
+        var root = Load(settingsPath);
+        var command = CommandFor(program);
+        var changed = false;
+        foreach (var name in Events)
+        {
+            foreach (var entry in (root["hooks"]?[name] as JsonArray)?.Where(IsOurs).ToList() ?? [])
+            {
+                foreach (var hook in (JsonArray)entry!["hooks"]!)
+                {
+                    if (hook?["command"]?.GetValue<string>() is { } old && old != command && AfterMarker(old) == AfterMarker(command))
+                    {
+                        hook["command"] = command;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        if (changed)
+        {
+            Save(settingsPath, root);
+        }
+
+        return changed;
+
+        static string? AfterMarker(string text) => text.IndexOf(Marker, StringComparison.Ordinal) is >= 0 and var at ? text[(at + Marker.Length)..].Trim() : null;
+    }
+
     /// <summary>Takes the deck's hooks out, leaving everything else as it was.</summary>
     public static void Uninstall(string settingsPath)
     {

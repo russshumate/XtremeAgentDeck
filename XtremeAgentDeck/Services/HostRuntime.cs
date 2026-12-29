@@ -8,23 +8,28 @@ namespace XtremeAgentDeck.Services;
 /// </summary>
 public sealed class HostRuntime
 {
-    private readonly CancellationTokenSource _stop = new();
-
-    private HostRuntime(IHostLink link, HostEngine? engine, bool isSample)
+    private HostRuntime(IHostLink link, HubHost? hub, bool isSample, bool isOnThisMachine)
     {
         Link = link;
         Deferred = link as DeferredHostLink;
-        Engine = engine;
+        Hub = hub;
         IsSample = isSample;
+        IsOnThisMachine = isOnThisMachine;
         Board = new LinkedSessionSource(link);
         Starter = new LinkedSessionStarter(link);
     }
 
-    /// <summary>The engine, when this app is the host.</summary>
-    public HostEngine? Engine { get; }
+    /// <summary>What runs the sessions, when this app is the host.</summary>
+    public HubHost? Hub { get; }
 
-    /// <summary>The host's autopilot (triggers, limits, guardrails), when this app is the host.</summary>
-    public Autopilot? Autopilot { get; set; }
+    /// <summary>The engine, when this app is the host.</summary>
+    public HostEngine? Engine => Hub?.Engine;
+
+    /// <summary>
+    /// True when the sessions are this machine's own, run by this app or by the Hub beside it: the feed's connections
+    /// and tokens are here too, so this app shows the feed.
+    /// </summary>
+    public bool IsOnThisMachine { get; }
 
     /// <summary>True when this app is the host.</summary>
     public bool IsHost => Engine is not null;
@@ -47,22 +52,12 @@ public sealed class HostRuntime
     /// <summary>Starts sessions on the host.</summary>
     public LinkedSessionStarter Starter { get; }
 
-    /// <summary>Stops when the app closes.</summary>
-    public CancellationToken Stopping => _stop.Token;
+    /// <summary>The host: this app runs the sessions, and its own board reads them through the local link.</summary>
+    public static HostRuntime ForHost(HubHost hub) => new(new LocalHostLink(hub.Engine), hub, hub.IsSample, isOnThisMachine: true);
 
-    /// <summary>The host: an engine over this desktop's agents, and the local link for its own companion.</summary>
-    public static HostRuntime ForHost(ISessionSource agents, ISessionStarter starter, IAgentControl? control, bool isSample, IPauseStore? pauses = null)
-    {
-        IAuditLog audit = isSample ? new InMemoryAuditLog() : new JsonLinesAuditLog(AppData.PathOf("audit.jsonl"));
-        var engine = new HostEngine(agents, starter, control, audit) { PauseStore = pauses };
-        var runtime = new HostRuntime(new LocalHostLink(engine), engine, isSample);
-        _ = Task.Run(() => engine.RunAsync(runtime.Stopping));
-        return runtime;
-    }
-
-    /// <summary>A companion: its board reads a host elsewhere, once the device is paired with one.</summary>
-    public static HostRuntime ForCompanion() => new(new DeferredHostLink(), engine: null, isSample: false);
-
-    /// <summary>Stops the engine and every link.</summary>
-    public void Stop() => _stop.Cancel();
+    /// <summary>
+    /// A companion: its board reads a host elsewhere, once the device is paired with one, or the Hub on this machine.
+    /// </summary>
+    public static HostRuntime ForCompanion(bool isOnThisMachine, bool isSample) =>
+        new(new DeferredHostLink(), hub: null, isSample, isOnThisMachine);
 }

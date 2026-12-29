@@ -12,7 +12,10 @@ public sealed record LocalHubInfo(int Port, string HubKey, string Secret)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static string DefaultPath => AppData.PathOf("hub.json");
+    public static string DefaultPath => PathFor(isSample: false);
+
+    /// <summary>The file for the real sessions, or for the made-up ones: the two can run side by side.</summary>
+    public static string PathFor(bool isSample) => AppData.PathOf(isSample ? "sample-hub.json" : "hub.json");
 
     /// <summary>Reads the file; null when there is none, or it isn't whole.</summary>
     public static LocalHubInfo? Read(string path)
@@ -57,6 +60,9 @@ public sealed class LocalHubEndpoint(HostEngine engine, string hubName) : IAsync
     /// <summary>The protocol version it speaks; tests use another one.</summary>
     public int Protocol { get; init; } = ProtocolVersion.Current;
 
+    /// <summary>Closes the Hub when asked to; null when the program behind this door isn't one to close that way.</summary>
+    public Action? Quit { get; init; }
+
     /// <summary>How long a connection has to prove itself.</summary>
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
@@ -95,7 +101,7 @@ public sealed class LocalHubEndpoint(HostEngine engine, string hubName) : IAsync
                 return; // The Deck has the Hub's version now, and says what to do about it.
             }
 
-            await CompanionService.RunAsync(engine, DeviceRef.ThisDesktop, channel, CloseAsync, connection.Token);
+            await CompanionService.RunAsync(engine, DeviceRef.ThisDesktop, channel, CloseAsync, connection.Token, Quit);
         }
         catch (Exception e) when (e is OperationCanceledException or IOException or JsonException or CryptographicException or System.Net.WebSockets.WebSocketException)
         {
@@ -169,9 +175,50 @@ public sealed class LocalHubLink : ConnectedHostLink
         : welcome.Protocol < Protocol ? "The Hub is an older version than this app. Update the Hub, or start it again if you just updated."
         : "This app is an older version than the Hub. Update the app, or start it again if you just updated.";
 
-    protected override async Task<SecureChannel?> OpenAsync(CancellationToken ct)
+    protected override Task<SecureChannel?> OpenAsync(CancellationToken ct) => OpenAsync(_infoPath, _keys, ct);
+
+    /// <summary>
+    /// Asks the Hub on this machine to close, and waits until it has. False when none is running, or it is the app
+    /// itself with a board on screen, which only its own window closes.
+    /// </summary>
+    public static async Task<bool> QuitHubAsync(string infoPath, TimeSpan wait, CancellationToken ct)
     {
-        if (LocalHubInfo.Read(_infoPath) is not { } info)
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(wait);
+        try
+        {
+            await using var channel = await OpenAsync(infoPath, DeviceKeys.Create(), timeout.Token);
+            if (channel is null)
+            {
+                return false;
+            }
+
+            await channel.SendAsync(ProtocolCodec.Encode(new Introduce("Stop", "") { Protocol = ProtocolVersion.Current }), timeout.Token);
+            if (await channel.ReceiveAsync(timeout.Token) is null)
+            {
+                return false;
+            }
+
+            await channel.SendAsync(ProtocolCodec.Encode(new QuitHub()), timeout.Token);
+            while (await channel.ReceiveAsync(timeout.Token) is not null)
+            {
+            }
+
+            return true;
+        }
+        catch (Exception e) when (e is IOException or System.Net.WebSockets.WebSocketException)
+        {
+            return true; // It closed on us, which is what was asked.
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private static async Task<SecureChannel?> OpenAsync(string infoPath, DeviceKeys keys, CancellationToken ct)
+    {
+        if (LocalHubInfo.Read(infoPath) is not { } info)
         {
             return null;
         }
@@ -182,7 +229,7 @@ public sealed class LocalHubLink : ConnectedHostLink
         try
         {
             frames = await WebSocketFrameChannel.ConnectAsync(new Uri($"ws://127.0.0.1:{info.Port}/deck"), timeout.Token);
-            return await SecureChannel.ConnectForPairingAsync(frames, _keys, Convert.FromBase64String(info.HubKey), info.Secret, timeout.Token);
+            return await SecureChannel.ConnectForPairingAsync(frames, keys, Convert.FromBase64String(info.HubKey), info.Secret, timeout.Token);
         }
         catch (Exception e) when (e is HandshakeException or FormatException or IOException or System.Net.WebSockets.WebSocketException
             || (e is OperationCanceledException && !ct.IsCancellationRequested))
