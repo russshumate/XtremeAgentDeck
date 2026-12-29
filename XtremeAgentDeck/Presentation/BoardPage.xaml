@@ -83,6 +83,14 @@
                        MaxLines="2"
                        TextTrimming="CharacterEllipsis" />
           </StackPanel>
+          <!-- How the session finished, when it ended with a report line. -->
+          <StackPanel Orientation="Horizontal" Spacing="5"
+                      Visibility="{Binding HasReport, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="CardReport">
+            <FontIcon Glyph="&#xE9D5;" FontSize="11" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            <TextBlock Text="{Binding ReportText}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                       Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" TextWrapping="WrapWholeWords" MaxLines="2" />
+          </StackPanel>
           <!-- The agent tool's files couldn't be read: say so and why, rather than show a wrong card. -->
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5"
                 Visibility="{Binding HasReadProblem, Converter={StaticResource BoolToVisibility}}"
@@ -144,15 +152,40 @@
             <TextBlock Text="{Binding SourceText}" Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
           </StackPanel>
+          <!-- The work past the session: pull request, checks, review, merge, deployment, ticket. -->
+          <StackPanel Orientation="Horizontal" Spacing="5"
+                      Visibility="{Binding ProgressIsFine, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="CardProgress">
+            <FontIcon Glyph="&#xE8AB;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{Binding ProgressText}" Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" MaxLines="2" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="5"
+                      Visibility="{Binding ProgressNeedsAttention, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="CardProgressProblem">
+            <FontIcon Glyph="&#xE7BA;" FontSize="11" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+            <TextBlock Text="{Binding ProgressText}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" MaxLines="2" />
+          </StackPanel>
+          <!-- Started by a trigger, with no one at the desk. -->
+          <StackPanel Orientation="Horizontal" Spacing="5"
+                      Visibility="{Binding HasTrigger, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="CardTrigger">
+            <FontIcon Glyph="&#xE945;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{Binding Trigger}" Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,4,0,0">
             <TextBlock Text="{Binding Branch}"
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                        TextTrimming="CharacterEllipsis" />
             <TextBlock Grid.Column="1"
-                       Text="{Binding Agent}"
+                       Text="{Binding AgentText}"
+                       ToolTipService.ToolTip="What the session cost so far, estimated at API prices, and its agent"
                        Style="{StaticResource CaptionTextBlockStyle}"
-                       Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                       Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                       AutomationProperties.AutomationId="CardAgent" />
           </Grid>
           <!-- Room for the Archive button below. -->
           <Border Height="30" Visibility="{Binding OffersArchive, Converter={StaticResource BoolToVisibility}}" />
@@ -706,6 +739,19 @@
                        AutomationProperties.AutomationId="AwayText" />
           </StackPanel>
         </Button>
+        <Button Command="{Binding OpenDigest}"
+                ToolTipService.ToolTip="While you were away: what finished, what shipped, what is stuck, and what needs you first"
+                AutomationProperties.Name="While you were away"
+                AutomationProperties.AutomationId="DigestButton">
+          <FontIcon Glyph="&#xE81C;" FontSize="16" />
+        </Button>
+        <Button Command="{Binding OpenAutopilot}"
+                ToolTipService.ToolTip="Autopilot: what starts on its own, limits, and what never happens without you"
+                AutomationProperties.Name="Autopilot"
+                Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}"
+                AutomationProperties.AutomationId="AutopilotButton">
+          <FontIcon Glyph="&#xE945;" FontSize="16" />
+        </Button>
         <Button Command="{Binding OpenReport}"
                 ToolTipService.ToolTip="Report a problem with the app: it becomes a ticket in the app's own project"
                 AutomationProperties.Name="Report an issue"
@@ -740,6 +786,32 @@
                   Background="{ThemeResource SystemFillColorCriticalBrush}" Foreground="White"
                   AutomationProperties.AutomationId="ConfirmStopAllButton" />
           <Button Grid.Column="2" Command="{Binding CancelStopAll}" Content="Cancel" AutomationProperties.AutomationId="CancelStopAllButton" />
+        </Grid>
+      </Border>
+    </Grid>
+    <!-- Housekeeping warns: low disk space, too many agents. -->
+    <Border Grid.Row="2" Grid.ColumnSpan="3" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="24,0,24,4" Canvas.ZIndex="10"
+            Background="{ThemeResource SystemFillColorCautionBackgroundBrush}" CornerRadius="8" Padding="12,6"
+            Visibility="{Binding HasHousekeepingWarning, Converter={StaticResource BoolToVisibility}}"
+            AutomationProperties.AutomationId="HousekeepingWarningBar">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <FontIcon Glyph="&#xE7BA;" FontSize="14" />
+        <TextBlock Text="{Binding HousekeepingWarning}" TextWrapping="Wrap" MaxWidth="700" AutomationProperties.AutomationId="HousekeepingWarning" />
+      </StackPanel>
+    </Border>
+
+    <!-- After the kill switch: triggers stay paused until you resume them. -->
+    <Grid Grid.Row="2" Grid.ColumnSpan="3" VerticalAlignment="Top" Margin="24,0,24,0" Canvas.ZIndex="10"
+          Visibility="{Binding TriggersPaused, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="TriggersPausedBar">
+      <Border Background="{ThemeResource SystemFillColorCautionBackgroundBrush}" CornerRadius="8" Padding="16,8">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <FontIcon Glyph="&#xE769;" FontSize="14" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="{Binding TriggersPausedText}" VerticalAlignment="Center" TextWrapping="Wrap"
+                     AutomationProperties.AutomationId="TriggersPausedText" />
+          <Button Grid.Column="2" Command="{Binding ResumeTriggers}" Content="Resume triggers"
+                  Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}"
+                  AutomationProperties.AutomationId="BoardResumeTriggersButton" />
         </Grid>
       </Border>
     </Grid>
@@ -884,6 +956,18 @@
         </Button>
         <TextBlock Grid.Column="1" Text="Session details" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+        <Button Command="{Binding GoAhead}"
+                CommandParameter="{Binding Details.Card.Id}"
+                Style="{StaticResource AccentButtonStyle}"
+                Visibility="{Binding Details.Card.AwaitsGoAhead, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="It read and summarized this work; let it carry on with the step it suggested"
+                AutomationProperties.Name="Go ahead"
+                AutomationProperties.AutomationId="GoAheadButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE768;" FontSize="14" />
+            <TextBlock Text="Go ahead" />
+          </StackPanel>
+        </Button>
         <Button Command="{Binding ShelveCard}"
                 CommandParameter="{Binding Details.Card.Id}"
                 Visibility="{Binding OpenCardShelvable, Converter={StaticResource BoolToVisibility}}"
@@ -917,6 +1001,17 @@
           <StackPanel Orientation="Horizontal" Spacing="8">
             <controls:AgentIcon Agent="{Binding Details.Card.Agent}" />
             <TextBlock Text="Open" />
+          </StackPanel>
+        </Button>
+        <Button Command="{Binding TidyUpAndArchive}"
+                CommandParameter="{Binding Details.Card.Id}"
+                Visibility="{Binding Details.CanTidyUp, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Remove its worktree, then archive it. Nothing happens if the worktree has unfinished work."
+                AutomationProperties.Name="Tidy up and archive"
+                AutomationProperties.AutomationId="TidyUpButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE74D;" FontSize="14" />
+            <TextBlock Text="Tidy up and archive" />
           </StackPanel>
         </Button>
         <Button Command="{Binding ArchiveCard}"
@@ -1023,6 +1118,15 @@
               <TextBlock Text="Reply" />
             </StackPanel>
           </Button>
+          <Button Command="{Binding SendBack}"
+                  Visibility="{Binding Details.HasReview, Converter={StaticResource BoolToVisibility}}"
+                  ToolTipService.ToolTip="Send the work back to its agent with what you wrote: the session picks up again with it"
+                  AutomationProperties.AutomationId="SendBackButton">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <FontIcon Glyph="&#xE7A7;" FontSize="14" />
+              <TextBlock Text="Send back" />
+            </StackPanel>
+          </Button>
           <Button Command="{Binding SteerSession}"
                   Visibility="{Binding Details.IsRunning, Converter={StaticResource BoolToVisibility}}"
                   ToolTipService.ToolTip="Redirect the agent: it gets your text at its next step"
@@ -1044,6 +1148,65 @@
         </StackPanel>
         <TextBlock Text="{Binding ActionMessage}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ActionMessage" />
+      </StackPanel>
+    </Grid>
+
+    <!-- While you were away: what finished, what shipped, what is stuck and why, what needs you first. -->
+    <Grid x:Name="DigestPanel"
+          RowDefinitions="Auto,*,Auto"
+          Visibility="{Binding DigestOpen, Converter={StaticResource BoolToVisibility}}"
+          AutomationProperties.AutomationId="DigestPanel">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="12,12,20,8">
+        <Button Command="{Binding CloseDigest}"
+                ToolTipService.ToolTip="Close the digest"
+                AutomationProperties.Name="Close the digest"
+                AutomationProperties.AutomationId="CloseDigestButton">
+          <FontIcon Glyph="&#xE8BB;" FontSize="14" />
+        </Button>
+        <StackPanel Grid.Column="1">
+          <TextBlock Text="While you were away" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="{Binding DigestHeadline}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AutomationId="DigestHeadline" />
+        </StackPanel>
+      </Grid>
+      <ScrollViewer Grid.Row="1">
+        <ItemsControl ItemsSource="{Binding DigestSections}" Padding="16,0,20,16" IsTabStop="False" AutomationProperties.AutomationId="DigestSections">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Spacing="6" Margin="0,0,0,16">
+                <TextBlock Text="{Binding Heading}" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3" />
+                <TextBlock Text="{Binding EmptyText}" Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
+                <ItemsControl ItemsSource="{Binding Items}" IsTabStop="False">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="10,6" Margin="0,0,0,4"
+                              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenDigestCard}"
+                              CommandParameter="{Binding SessionId}"
+                              IsEnabled="{Binding HasCard}"
+                              AutomationProperties.Name="{Binding Text}"
+                              AutomationProperties.AutomationId="DigestItem">
+                        <StackPanel>
+                          <TextBlock Text="{Binding Text}" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                     Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                      </Button>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <StackPanel Grid.Row="2" Padding="16,8,20,16" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+        <Button Command="{Binding MarkDigestRead}" Content="Done reading" Style="{StaticResource AccentButtonStyle}"
+                ToolTipService.ToolTip="The next digest starts from now"
+                AutomationProperties.AutomationId="DigestReadButton" />
       </StackPanel>
     </Grid>
 
@@ -1094,6 +1257,13 @@
                         <TextBlock Text="Urgent" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
                       </Border>
                     </Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="5"
+                                Visibility="{Binding IsGuarded, Converter={StaticResource BoolToVisibility}}"
+                                AutomationProperties.AutomationId="ApprovalGuard">
+                      <FontIcon Glyph="&#xE72E;" FontSize="11" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                      <TextBlock Text="{Binding GuardText}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                                 Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                    </StackPanel>
                     <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Headline}" FontFamily="Consolas" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                     <TextBlock Text="{Binding Context}" Style="{StaticResource CaptionTextBlockStyle}"

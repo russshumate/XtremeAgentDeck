@@ -102,10 +102,16 @@ public partial class App : Application
                         }
 
                         var agents = ChooseSessionSource(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ISettingsStore>());
-                        var starter = new SessionStarter(
-                            new ClaudeCodeLauncher(),
-                            isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
                         var time = sp.GetRequiredService<TimeProvider>();
+                        // The sample host starts make-believe sessions: nothing touches a repository in a demo.
+                        var sampleStarter = agents is SampleSessionSource sampleAgents ? new SampleSessionStarter(sampleAgents, time) : null;
+                        ISessionStarter starter = sampleStarter is not null
+                            ? sampleStarter
+                            : new SessionStarter(
+                                new ClaudeCodeLauncher(),
+                                isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+                        // Heavy builds and test runs take turns across every agent; the hooks hold one until there is a slot.
+                        var heavyJobs = new HeavyJobGate(time);
                         IAgentControl control;
                         if (agents is SampleSessionSource samples)
                         {
@@ -114,7 +120,7 @@ public partial class App : Application
                         else
                         {
                             // Claude Code's hooks call the host here; the deck's hook command finds it through hooks.json.
-                            var broker = new HookBroker(time);
+                            var broker = new HookBroker(time) { HeavyJobs = heavyJobs };
                             var endpoint = new HookEndpoint(broker);
                             endpoint.Start(HookEndpointInfo.DefaultPath);
                             control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new SystemProcessControl());
@@ -125,6 +131,56 @@ public partial class App : Application
                             ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
                             : JsonFilePauseStore.ForCurrentUser();
                         var runtime = HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource, pauses);
+                        // The autopilot works next to the engine: trigger rules, limits and guardrails, kept on the host.
+                        var hub = sp.GetRequiredService<FeedHub>();
+                        var scopes = sp.GetRequiredService<IScopeStore>();
+                        var autopilot = new Autopilot(
+                            runtime.Engine!,
+                            sp.GetRequiredService<ISettingsStore>(),
+                            time,
+                            agents is SampleSessionSource ? new InMemorySettingsStore() : new JsonFileSettingsStore(AppData.PathOf("autopilot.json")))
+                        {
+                            RepositoryExists = agents is SampleSessionSource ? _ => true : Directory.Exists,
+                            HeavyJobs = heavyJobs,
+                            // Today's spend, from the usage the agent tool records (made up on the sample host).
+                            Spend = agents as ISpendMeter,
+                            // Housekeeping: the worktrees made for sessions, disk space, and running agents (made up on the sample host).
+                            WorktreeKeeper = agents is SampleSessionSource ? new SampleWorktreeKeeper(time) : new GitWorktreeKeeper(),
+                            MoreRepositories = async ct => [.. (await scopes.LoadAsync(ct)).Scopes.SelectMany(scope => scope.Repositories)],
+                            ArchivedSessions = async ct => (await sp.GetRequiredService<IArchiveStore>().LoadAsync(ct)).Keys.ToHashSet(),
+                            // What a finished session changed, for review in the app (made up on the sample host).
+                            ChangesOf = agents is SampleSessionSource ? card => SampleDiffs.For(card.Branch) : card => GitDiff.Read(card.Folder),
+                            // Finished work is followed to its pull request, merge, deployment and ticket (made up on the sample host).
+                            Follower = new WorkFollower(
+                                agents is SampleSessionSource
+                                    ? new SamplePullRequests(time)
+                                    : new GitHubPullRequests(sp.GetRequiredService<GitHubConnection>(), sp.GetRequiredService<GitHubClient>()),
+                                time)
+                            {
+                                RepositoryOf = agents is SampleSessionSource ? _ => "example/agent-deck" : WorkFollower.FromGitRemote,
+                                TicketOf = card => TicketKeys.In(card)
+                                    .Select(key => hub.Snapshot().Tickets.TryGetValue(key, out var ticket) ? ((string Key, bool? Closed)?)(key, ticket.IsDone) : null)
+                                    .FirstOrDefault(t => t is not null),
+                            },
+                            SourceNames = [.. hub.Sources.Select(s => s.Name)],
+                            // A rule with no repository starts in the scope's, when the item's scope has exactly one.
+                            RepositoryFor = async (item, ct) => (await scopes.LoadAsync(ct)).Scopes
+                                .FirstOrDefault(scope => scope.Repositories.Count == 1 && new FeedQuery(scope).Includes(item))?.Repositories[0],
+                        };
+                        runtime.Autopilot = autopilot;
+                        // Actions an agent never takes without you stop for approval in unattended sessions.
+                        switch (control)
+                        {
+                            case ClaudeCodeControl claude:
+                                claude.Broker.Guard = autopilot.GuardFor;
+                                break;
+                            case SampleAgentControl sample:
+                                sample.Guard = (card, tool, request) => autopilot.GuardFor(tool, request, card.Folder, card.Title);
+                                sample.Starter = sampleStarter;
+                                break;
+                        }
+
+                        _ = StartAutopilotAsync(autopilot, hub, agents is SampleSessionSource, runtime.Stopping);
                         OpenLocalDoor(runtime.Engine!);
                         return runtime;
                     });
@@ -319,6 +375,30 @@ public partial class App : Application
     /// <summary>Where the Hub on this machine says how to reach it; the sample sessions get a file of their own.</summary>
     private static string LocalHubPath() => IsSampleMode() ? AppData.PathOf("sample-hub.json") : LocalHubInfo.DefaultPath;
 
+    /// <summary>
+    /// Reads the autopilot's saved settings. The sample host starts with two example rules, off, so the screen has
+    /// something to show; nothing runs until you turn triggers on.
+    /// </summary>
+    private static async Task StartAutopilotAsync(Autopilot autopilot, FeedHub hub, bool isSample, CancellationToken ct)
+    {
+        try
+        {
+            await autopilot.LoadAsync(ct);
+            if (isSample && autopilot.Triggers.Rules.IsEmpty)
+            {
+                await autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveTriggersCommand(SampleRules.Triggers), ct);
+                // The samples have six agents at work already; room for two more before work waits.
+                await autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 8 }), ct);
+            }
+
+            await autopilot.RunAsync(hub.WatchAsync(ct), ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            RecentLog.Shared.Add($"{DateTimeOffset.Now:HH:mm:ss} The autopilot couldn't start: {e.Message}");
+        }
+    }
+
     /// <summary>Lets a Deck on this machine connect without pairing. The app works without it, so a failure is only logged.</summary>
     private static void OpenLocalDoor(HostEngine engine)
     {
@@ -379,14 +459,16 @@ public partial class App : Application
             new ViewMap<BoardPage, BoardModel>(),
             new ViewMap<SettingsPage, SettingsModel>(),
             new ViewMap<DevicesPage, DevicesModel>(),
-            new ViewMap<ConnectPage, ConnectModel>()
+            new ViewMap<ConnectPage, ConnectModel>(),
+            new ViewMap<AutopilotPage, AutopilotModel>()
         );
 
         routes.Register(
             new RouteMap("Board", View: views.FindByViewModel<BoardModel>(), IsDefault: true),
             new RouteMap("Settings", View: views.FindByViewModel<SettingsModel>()),
             new RouteMap("Devices", View: views.FindByViewModel<DevicesModel>()),
-            new RouteMap("Connect", View: views.FindByViewModel<ConnectModel>())
+            new RouteMap("Connect", View: views.FindByViewModel<ConnectModel>()),
+            new RouteMap("Autopilot", View: views.FindByViewModel<AutopilotModel>())
         );
     }
 }

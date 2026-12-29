@@ -85,6 +85,12 @@ public sealed class LinkedSessionSource(IHostLink link) : ISessionSource
     /// <summary>Raised when the host's status changes.</summary>
     public event EventHandler<HostStatus>? StatusChanged;
 
+    /// <summary>The host's autopilot (triggers, limits, guardrails), as last heard; null from a host that has none.</summary>
+    public Automation.AutopilotState? Autopilot { get; private set; }
+
+    /// <summary>Raised when the host sends where its autopilot stands.</summary>
+    public event EventHandler<Automation.AutopilotState>? AutopilotChanged;
+
     /// <summary>Raised with each new state of the board, for anything else that follows it (notifications).</summary>
     public event EventHandler<IReadOnlyList<SessionCard>>? BoardUpdated;
 
@@ -124,6 +130,11 @@ public sealed class LinkedSessionSource(IHostLink link) : ISessionSource
                 case HostStatus status:
                     Status = status;
                     StatusChanged?.Invoke(this, status);
+                    break;
+
+                case AutopilotUpdate autopilot:
+                    Autopilot = autopilot.State;
+                    AutopilotChanged?.Invoke(this, autopilot.State);
                     break;
             }
         }

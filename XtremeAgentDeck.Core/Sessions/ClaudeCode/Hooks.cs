@@ -35,6 +35,22 @@ public sealed record HookCall(string Event, string SessionId, string Cwd, string
         }
     }
 
+    /// <summary>The whole command a shell tool call runs; blank for any other tool.</summary>
+    public string Command
+    {
+        get
+        {
+            try
+            {
+                return ToolInput.Length > 0 && JsonNode.Parse(ToolInput) is JsonObject input && input["command"]?.GetValue<string>() is { } command ? command : "";
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException)
+            {
+                return "";
+            }
+        }
+    }
+
     /// <summary>One line on what a tool call wants to do: the command, the file, the address.</summary>
     public string Request
     {
@@ -96,6 +112,18 @@ public sealed class HookBroker(TimeProvider time)
 
     /// <summary>How long a permission prompt waits for a decision before the desktop's own prompt takes over.</summary>
     public TimeSpan ApprovalWait { get; init; } = TimeSpan.FromMinutes(50);
+
+    /// <summary>
+    /// The slots for heavy builds and test runs, shared by every agent: a heavy command waits here for its turn. None
+    /// lets every command run at once.
+    /// </summary>
+    public Automation.HeavyJobGate? HeavyJobs { get; init; }
+
+    /// <summary>
+    /// Says whether a tool call is an action the agent never takes without you, and which ("Push"); null when it isn't.
+    /// Such a call always stops for a decision from you, whatever the agent's own permissions say.
+    /// </summary>
+    public Func<HookCall, string?>? Guard { get; set; }
 
     /// <summary>True once any hook has called in: the hooks are in place.</summary>
     public bool HasHeardFromHooks { get; private set; }
@@ -183,7 +211,8 @@ public sealed class HookBroker(TimeProvider time)
         return call.Event switch
         {
             "Stop" => await OnStopAsync(call, ct),
-            "PreToolUse" => OnPreToolUse(call),
+            "PreToolUse" => await OnPreToolUseAsync(call, ct),
+            "PostToolUse" => OnPostToolUse(call),
             "PermissionRequest" => await OnPermissionAsync(call, ct),
             _ => "",
         };
@@ -191,6 +220,7 @@ public sealed class HookBroker(TimeProvider time)
 
     private async Task<string> OnStopAsync(HookCall call, CancellationToken ct)
     {
+        HeavyJobs?.Leave(call.SessionId);
         var text = Take(_steers, call.SessionId) ?? Take(_replies, call.SessionId);
         if (text is null && Away)
         {
@@ -221,10 +251,22 @@ public sealed class HookBroker(TimeProvider time)
             : new JsonObject { ["decision"] = "block", ["reason"] = $"The user answered from another device: {text}" }.ToJsonString();
     }
 
-    private string OnPreToolUse(HookCall call)
+    private async Task<string> OnPreToolUseAsync(HookCall call, CancellationToken ct)
     {
         if (Take(_steers, call.SessionId) is not { } steer)
         {
+            if (Guard?.Invoke(call) is { } guarded)
+            {
+                return await OnGuardedAsync(call, guarded, ct);
+            }
+
+            // A heavy build or test run waits for a free slot, so they never all run at once.
+            if (HeavyJobs is { } gate && call.ToolName == "Bash" && Automation.HeavyJobs.IsHeavy(call.Request))
+            {
+                Changed?.Invoke(this, EventArgs.Empty);
+                await gate.EnterAsync(call.SessionId, call.Request, MaxWait, ct);
+            }
+
             return "";
         }
 
@@ -237,6 +279,54 @@ public sealed class HookBroker(TimeProvider time)
                 ["permissionDecisionReason"] = $"The user redirected you from another device. Don't run this; do this instead: {steer}",
             },
         }.ToJsonString();
+    }
+
+    /// <summary>
+    /// An action the agent never takes without you: it waits in the approvals inbox for your decision. Approved, it runs
+    /// (your yes stands for the agent's own prompt too); denied, or with no answer in time, it doesn't.
+    /// </summary>
+    private async Task<string> OnGuardedAsync(HookCall call, string guarded, CancellationToken ct)
+    {
+        var pending = new PendingApproval(Guid.NewGuid().ToString("N")[..12], call, time.GetUtcNow()) { Guard = guarded };
+        _approvals[pending.Id] = pending;
+        Changed?.Invoke(this, EventArgs.Empty);
+        (bool Allow, string? Message) decision;
+        try
+        {
+            decision = await pending.Decision.Task.WaitAsync(ApprovalWait, time, ct);
+        }
+        catch (Exception e) when (e is TimeoutException or OperationCanceledException)
+        {
+            if (_approvals.TryRemove(pending.Id, out _))
+            {
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+
+            decision = (false, $"No one approved this ({guarded.ToLowerInvariant()}) in time, so it was not run. Leave it for the user and carry on with the rest.");
+        }
+
+        return new JsonObject
+        {
+            ["hookSpecificOutput"] = new JsonObject
+            {
+                ["hookEventName"] = "PreToolUse",
+                ["permissionDecision"] = decision.Allow ? "allow" : "deny",
+                ["permissionDecisionReason"] = decision.Allow
+                    ? $"The user approved this {guarded.ToLowerInvariant()}."
+                    : string.IsNullOrWhiteSpace(decision.Message) ? $"The user said no to this {guarded.ToLowerInvariant()}. Don't try it another way." : decision.Message,
+            },
+        }.ToJsonString();
+    }
+
+    /// <summary>A tool call ended: a heavy job gives its slot back.</summary>
+    private string OnPostToolUse(HookCall call)
+    {
+        if (HeavyJobs is { } gate && call.ToolName == "Bash")
+        {
+            gate.Leave(call.SessionId);
+        }
+
+        return "";
     }
 
     private async Task<string> OnPermissionAsync(HookCall call, CancellationToken ct)
@@ -278,6 +368,9 @@ public sealed class HookBroker(TimeProvider time)
 /// <summary>A permission prompt waiting for a decision from a companion.</summary>
 public sealed record PendingApproval(string Id, HookCall Call, DateTimeOffset AskedAt)
 {
+    /// <summary>The action it is, when it is one an agent never takes without you ("Push"); blank for a plain prompt.</summary>
+    public string Guard { get; init; } = "";
+
     internal TaskCompletionSource<(bool Allow, string? Message)> Decision { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }
 
@@ -386,7 +479,7 @@ public static class HookInstaller
 {
     public const string Marker = "--agent-deck-hook";
 
-    private static readonly string[] Events = ["Stop", "PreToolUse", "PermissionRequest"];
+    private static readonly string[] Events = ["Stop", "PreToolUse", "PostToolUse", "PermissionRequest"];
 
     /// <summary>The user's Claude Code settings file.</summary>
     public static string UserSettingsPath(string? claudeHome = null) => Path.Combine(claudeHome ?? ClaudeCodeOptions.DefaultHome(), "settings.json");

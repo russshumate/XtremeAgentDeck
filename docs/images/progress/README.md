@@ -80,3 +80,19 @@ Phase 3, the feed and acting on items. Every shot uses made-up data: the sample 
 - `feed-search-and-filters.png` (sample): the search box narrowing the board and the Feed, with the source buttons and Unread only.
 - `deck-connected-to-local-hub.png` (sample): a Deck in its own process showing the board through the Hub on the same machine, just after the Hub was started again.
 - `agent-icon-opens-claude-desktop.png` (sample): the agent's icon on each card, which opens the session in Claude Desktop, and the same icon on Open in the details.
+
+Phase 4, the host on its own: triggers, guardrails, following work to the finish and the digest. Every shot uses made-up data from the sample host (`--sample-sessions`), taken by the app's own UI checks with `XTREMEAGENTDECK_UI_SHOTS` set; no real session, repository, account or address shows. Real data would have shown Russ's own worktree paths and sessions, and the real host has no trigger rules yet.
+
+- `autopilot-triggers.png` (sample): the Autopilot screen with triggers off and the two sample rules (start on its own with the agent-ok label, summarize first).
+- `card-started-on-its-own.png` (sample): a card a trigger started, saying so, with its report "Ready to ship".
+- `inbox-never-without-you.png` (sample): the approvals inbox with the triggered session's push first, marked "Never without you: push".
+- `why-each-session-needs-you.png` (sample): Needs you cards with their reasons: a summary that needs a decision beside a plain "Your turn".
+- `summary-waits-for-go-ahead.png` (sample): a summarized ticket's details, with Go ahead.
+- `waiting-for-a-free-slot.png` (sample): new work waiting in Working for a free agent slot.
+- `autopilot-limits-and-spend.png` (sample): Limits on the Autopilot screen: agents and builds at once, and today's spend against the daily limit.
+- `autopilot-never-without-you.png` (sample): the actions that always stop for approval in unattended sessions.
+- `work-followed-to-the-finish.png` (sample): cards following their pull requests, with checks and review.
+- `review-phone.png` (sample): a finished session's review at phone width: the pull request, its comment, Approve and merge, and Send back.
+- `kill-switch-pauses-triggers.png` (sample): the board after the kill switch, saying triggers are paused, with Resume.
+- `while-you-were-away.png` (sample): the digest: what finished, what shipped, what is stuck, and what needs you first.
+- `housekeeping-worktrees.png` (sample): the worktrees made for sessions, which can go and which stay, with the disk space and the clean-up rule.

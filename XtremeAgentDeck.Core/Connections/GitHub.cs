@@ -107,6 +107,15 @@ public sealed class GitHubClient(HttpClient http)
         using var _ = await SendAsync(HttpMethod.Patch, $"/repos/{repository}/issues/{number}", token, body, ct);
     }
 
+    /// <summary>Reads anything from GitHub's REST API (a GET), as JSON.</summary>
+    public Task<JsonDocument> GetAsync(string token, string path, CancellationToken ct) => SendAsync(HttpMethod.Get, path, token, null, ct);
+
+    /// <summary>Merges a pull request (PUT /repos/{repository}/pulls/{number}/merge).</summary>
+    public async Task MergeAsync(string token, string repository, int number, CancellationToken ct)
+    {
+        using var _ = await SendAsync(HttpMethod.Put, $"/repos/{repository}/pulls/{number}/merge", token, new { }, ct);
+    }
+
     /// <summary>The issues in a search answer. Anything missing reads as blank.</summary>
     public static IReadOnlyList<GitHubIssue> ReadIssues(JsonElement root)
     {
