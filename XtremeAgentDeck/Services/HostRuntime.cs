@@ -23,6 +23,9 @@ public sealed class HostRuntime
     /// <summary>The engine, when this app is the host.</summary>
     public HostEngine? Engine { get; }
 
+    /// <summary>The host's autopilot (triggers, limits, guardrails), when this app is the host.</summary>
+    public Autopilot? Autopilot { get; set; }
+
     /// <summary>True when this app is the host.</summary>
     public bool IsHost => Engine is not null;
 

@@ -79,7 +79,8 @@ public sealed class ClaudeCodeControl(HookBroker broker, ClaudeCodeLauncher laun
     }
 
     public IReadOnlyList<Approval> Approvals =>
-        [.. broker.Approvals.Select(p => new Approval(p.Id, p.Call.SessionId, "", "", p.Call.ToolName ?? "Tool", p.Call.Request, "", p.AskedAt, Urgency.Normal))];
+        [.. broker.Approvals.Select(p => new Approval(p.Id, p.Call.SessionId, "", "", p.Call.ToolName ?? "Tool", p.Call.Request, "", p.AskedAt,
+            p.Guard.Length > 0 ? Urgency.High : Urgency.Normal) { Guard = p.Guard })];
 
     public ValueTask<CommandResult> DecideAsync(string approvalId, bool allow, string? message, CancellationToken ct) =>
         broker.Decide(approvalId, allow, message)

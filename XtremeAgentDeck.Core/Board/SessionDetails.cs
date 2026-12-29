@@ -73,6 +73,18 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
     /// <summary>True when only the most recent part of a long transcript was read.</summary>
     public bool IsPartial { get; init; }
 
+    /// <summary>What the finished session changed and where its pull request stands, for review; null while there is nothing to review.</summary>
+    public Automation.ReviewData? Review { get; init; }
+
+    /// <summary>True when the details show changes to review.</summary>
+    public bool HasReview => Review is not null;
+
+    /// <summary>True when the review can approve and merge from here.</summary>
+    public bool CanMerge => Review is { CanMerge: true };
+
+    /// <summary>Why it can't be merged from here, when it can't.</summary>
+    public string MergeBlockedText => Review?.MergeBlocked ?? "";
+
     public string Title => Card.Title;
 
     public string Project => Card.Project;
@@ -131,6 +143,10 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
 
     /// <summary>True when the session can be taken off the board: anything but a session at work.</summary>
     public bool CanArchive => !Card.IsArchived && Card.Status != SessionStatus.Working;
+
+    /// <summary>True when the session has finished and can be tidied up: its worktree removed, then archived.</summary>
+    public bool CanTidyUp => !Card.IsArchived && Card.Status is SessionStatus.ReadyToArchive or SessionStatus.ReadyToReview
+        && Card.Folder.Replace('\\', '/').Contains("/.claude/worktrees/", StringComparison.Ordinal);
 
     /// <summary>True when the session is archived and can be put back.</summary>
     public bool CanRestore => Card.IsArchived;

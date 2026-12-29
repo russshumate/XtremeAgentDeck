@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:XtremeAgentDeck.Controls"
              xmlns:converters="using:XtremeAgentDeck.Converters"
+             xmlns:utu="using:Uno.Toolkit.UI"
              IsTabStop="False">
   <!-- One session in depth. Its DataContext is a SessionDetails. -->
   <UserControl.Resources>
@@ -74,6 +75,66 @@
           <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding LastActivityText}" Style="{StaticResource BodyTextBlockStyle}" />
         </Grid>
       </Border>
+
+      <!-- Review: what the work changed, its pull request, and approve and merge or send back. Readable on a phone. -->
+      <StackPanel Spacing="10" Visibility="{Binding HasReview, Converter={StaticResource BoolToVisibility}}"
+                  AutomationProperties.AutomationId="ReviewSection">
+        <TextBlock Text="Review" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3" />
+        <TextBlock Text="{Binding Review.SummaryText}" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"
+                   AutomationProperties.AutomationId="ReviewSummary" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <FontIcon Glyph="&#xE8AB;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+          <TextBlock Text="{Binding Review.PullRequestText}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                     AutomationProperties.AutomationId="ReviewPullRequest" />
+          <HyperlinkButton Padding="0" NavigateUri="{Binding Review.PullRequestLink}" Content="Open"
+                           Visibility="{Binding Review.HasPullRequest, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding Review.Comments}" IsTabStop="False"
+                      Visibility="{Binding Review.HasComments, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="ReviewComments">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <StackPanel Padding="10,6" Margin="0,0,0,6" CornerRadius="6" Background="{ThemeResource LayerFillColorDefaultBrush}">
+                <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                  <Run Text="{Binding Author}" /><Run Text=" · " /><Run Text="{Binding AtText}" />
+                </TextBlock>
+                <TextBlock Text="{Binding Body}" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ItemsControl ItemsSource="{Binding Review.Files}" IsTabStop="False" AutomationProperties.AutomationId="ReviewFiles">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,0,0,6"
+                        AutomationProperties.Name="{Binding Path}">
+                <Expander.Header>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{Binding Path}" TextWrapping="Wrap" FontFamily="Consolas" Style="{StaticResource CaptionTextBlockStyle}" />
+                    <TextBlock Grid.Column="1" Text="{Binding CountText}" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                  </Grid>
+                </Expander.Header>
+                <TextBlock Text="{Binding Patch}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+              </Expander>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding MergeBlockedText}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AutomationId="ReviewMergeBlocked" />
+        <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.ApproveAndMerge}"
+                CommandParameter="{Binding Card.Id}"
+                Style="{StaticResource AccentButtonStyle}"
+                Visibility="{Binding CanMerge, Converter={StaticResource BoolToVisibility}}"
+                AutomationProperties.AutomationId="ApproveAndMergeButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE73E;" FontSize="14" />
+            <TextBlock Text="Approve and merge" />
+          </StackPanel>
+        </Button>
+        <TextBlock Text="To send it back, write what should change in the reply box below and press Send back: its agent picks the session up with your comment."
+                   Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+      </StackPanel>
 
       <!-- The latest messages, in full. -->
       <StackPanel Spacing="8" Visibility="{Binding HasMessages, Converter={StaticResource BoolToVisibility}}">
