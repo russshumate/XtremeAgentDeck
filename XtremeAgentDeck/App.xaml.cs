@@ -314,9 +314,21 @@ public partial class App : Application
     /// started with --companion.
     /// </summary>
     internal static bool IsCompanionMode() =>
-        Environment.GetCommandLineArgs().Contains("--companion", StringComparer.OrdinalIgnoreCase)
+        !IsWebDemo
+        && (Environment.GetCommandLineArgs().Contains("--companion", StringComparer.OrdinalIgnoreCase)
         || IsLocalHubMode()
-        || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+        || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()));
+
+    /// <summary>
+    /// The hosted web demo (built with -p:WebDemo=true): in a browser, this copy is a host of its own with the sample
+    /// sessions, so a visitor sees the board at work without a desktop to pair with.
+    /// </summary>
+    internal static bool IsWebDemo =>
+#if WEB_DEMO
+        OperatingSystem.IsBrowser();
+#else
+        false;
+#endif
 
     private static HubLock? _hubLock;
     private static bool _isHubRunning;
@@ -327,7 +339,7 @@ public partial class App : Application
     /// </summary>
     private static void ChooseHostOrDeck()
     {
-        if (IsCompanionMode())
+        if (IsCompanionMode() || IsWebDemo)
         {
             return;
         }
@@ -405,7 +417,8 @@ public partial class App : Application
 
     /// <summary>The sample sessions asked for at start, with XTREMEAGENTDECK_SAMPLE_SESSIONS=1 or --sample-sessions.</summary>
     internal static bool IsSampleDemo() =>
-        Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SAMPLE_SESSIONS") == "1"
+        IsWebDemo
+        || Environment.GetEnvironmentVariable("XTREMEAGENTDECK_SAMPLE_SESSIONS") == "1"
         || Environment.GetCommandLineArgs().Contains("--sample-sessions", StringComparer.OrdinalIgnoreCase);
 
     private static bool? _samplesChosen;

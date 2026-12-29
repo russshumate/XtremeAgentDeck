@@ -752,6 +752,12 @@
                    TextWrapping="WrapWholeWords"
                    AutomationProperties.LiveSetting="Polite"
                    AutomationProperties.AutomationId="AgentToolWarning" />
+        <TextBlock Text="A live demo in your browser, with made-up sessions and tickets. The app itself runs next to your agents on your desktop."
+                   Visibility="{Binding IsWebDemo, Converter={StaticResource BoolToVisibility}}"
+                   Style="{StaticResource CaptionTextBlockStyle}"
+                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                   TextWrapping="WrapWholeWords"
+                   AutomationProperties.AutomationId="WebDemoNote" />
         <TextBlock Text="{Binding LinkText}"
                    Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}"
                    Style="{StaticResource CaptionTextBlockStyle}"

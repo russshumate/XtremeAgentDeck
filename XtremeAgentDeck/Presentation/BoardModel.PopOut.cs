@@ -7,6 +7,9 @@ namespace XtremeAgentDeck.Presentation;
 /// </summary>
 public partial record BoardModel
 {
+    /// <summary>True in the hosted web demo: the board says its sessions are made up.</summary>
+    public bool IsWebDemo => App.IsWebDemo;
+
     /// <summary>True where views can open in windows of their own: the desktop.</summary>
     public bool CanPopOut => PopOutRequests.IsSupported;
 

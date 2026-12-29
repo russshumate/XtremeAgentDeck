@@ -6,6 +6,8 @@ XtremeAgentDeck is a cross-platform app, built with [Uno Platform](https://platf
 
 > XtremeAgentDeck is our entry for **UNO TANK** (Uno Platform, finals at UNOCONF 2027).
 
+**[Try the live demo in your browser](https://russshumate.github.io/XtremeAgentDeck/)**: the whole app, running on made-up sample sessions, with nothing to install. ([How it's hosted](docs/hosting.md).)
+
 ![The XtremeAgentDeck board on desktop, light theme](docs/images/board-light.png)
 
 <p>
