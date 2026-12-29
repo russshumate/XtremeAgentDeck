@@ -103,7 +103,7 @@ The board at the top, the search and the feed shots show the app at work on its 
 
 Every card says which tickets its session works on, however it was started: the key from its Source link, from its branch name (`agent/shop-41-…`) or from its title, with the ticket's status and epic and a link to it. A key found only in a branch or title shows once the feed's sources know the ticket, so a branch like `fix-3-typos` shows nothing. Search finds a card by its ticket's key, status or epic.
 
-**Open** (on a card, or in its details with Ctrl+O) brings the session up in Claude Desktop, ready to type, whether it is running or ended, with `claude --desktop --resume` from the session's folder (Claude Code 2.1.285 or later, and a Claude subscription). A session still running in a terminal stays there. When Claude Desktop can't take a session, its details say why and offer **Resume in a terminal** instead.
+The agent's icon on a card (or **Open** in its details, Ctrl+O) brings the session up in Claude Desktop, ready to type, whether it is running or ended, with `claude --desktop --resume` from the session's folder (Claude Code 2.1.285 or later, and a Claude subscription). A session still running in a terminal stays there. When Claude Desktop can't take a session, its details say why and offer **Resume in a terminal** instead.
 
 Search narrows the board to the sessions that match, in every column at once, and the Feed to the items that match, with the same rule. Under the Feed's filters, a button per source shows only that source's items, and **Unread only** shows what changed since you last looked at it (acting on an item or starting work on it marks it seen; **Mark all read** clears them all). What you have seen is kept on this device.
 

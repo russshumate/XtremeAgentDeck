@@ -38,7 +38,7 @@
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        TextTrimming="CharacterEllipsis" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,50,0">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,54,0">
             <TextBlock Text="Archived"
                        Visibility="{Binding IsArchived, Converter={StaticResource BoolToVisibility}}"
                        Style="{StaticResource CaptionTextBlockStyle}"
@@ -215,7 +215,7 @@
               ToolTipService.ToolTip="Open in Claude Desktop, ready to type (Ctrl+O in the details)"
               AutomationProperties.Name="Open in Claude Desktop"
               AutomationProperties.AutomationId="CardOpenButton">
-        <FontIcon Glyph="&#xE8A7;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <controls:AgentIcon Agent="{Binding Agent}" />
       </Button>
       </StackPanel>
       <Button HorizontalAlignment="Right"
@@ -999,7 +999,7 @@
             <KeyboardAccelerator Key="O" Modifiers="Control" />
           </Button.KeyboardAccelerators>
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <FontIcon Glyph="&#xE8A7;" FontSize="14" />
+            <controls:AgentIcon Agent="{Binding Details.Card.Agent}" />
             <TextBlock Text="Open" />
           </StackPanel>
         </Button>
@@ -1366,8 +1366,12 @@
                               CommandParameter="{Binding Id}"
                               Visibility="{utu:AncestorBinding AncestorType=Page, Path=DataContext.CanOpenSessions, Converter={StaticResource BoolToVisibility}}"
                               AutomationProperties.Name="Open in Claude Desktop"
-                              AutomationProperties.AutomationId="ShelfOpenInDesktopButton"
-                              Content="Open" />
+                              AutomationProperties.AutomationId="ShelfOpenInDesktopButton">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <controls:AgentIcon Agent="{Binding Agent}" />
+                          <TextBlock Text="Open" />
+                        </StackPanel>
+                      </Button>
                     </StackPanel>
                   </StackPanel>
                 </Border>
