@@ -107,7 +107,9 @@ The agent's icon on a card (or **Open** in its details, Ctrl+O) brings the sessi
 
 Search narrows the board to the sessions that match, in every column at once, and the Feed to the items that match, with the same rule. Under the Feed's filters, a button per source shows only that source's items, and **Unread only** shows what changed since you last looked at it (acting on an item or starting work on it marks it seen; **Mark all read** clears them all). What you have seen is kept on this device.
 
-The board works from the keyboard: Tab to a card, the arrow keys move between cards and columns (and on into the next project), Enter opens a card, Escape closes it, Ctrl+F or / jumps to the search box, and Ctrl+N starts a new session.
+The board works from the keyboard: Tab to a card, the arrow keys move between cards and columns (and on into the next project), Enter opens a card, Escape closes it, Ctrl+F or / jumps to the search box, and Ctrl+N starts a new session. A side panel takes the focus when it opens and gives it back to the card when it closes. Every control has a name for screen readers, and a card reads out its title, its column and what it waits for, its project and how long ago it last did something.
+
+The app follows the system's **high contrast** theme and its **reduce motion** setting on Windows, macOS and Linux (GNOME), and Settings > Display can turn either on for the app alone. In high contrast the system's colours are used throughout, including the status colours and the agent marks.
 
 ![The board filtered by a search](docs/images/board-search.png)
 

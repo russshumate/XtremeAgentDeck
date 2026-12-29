@@ -333,8 +333,34 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
 
+        await Check("Settings follow the system's high contrast and reduce-motion settings, and can turn less motion on", async () =>
+        {
+            Invoke("SettingsButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings to be ready");
+            await WaitFor(() => IsShown("DisplaySection") && Text("DisplaySystemText").Length > 0, "the Display section");
+            var system = SystemDisplay.System;
+            Expect(Text("DisplaySystemText"), system.SystemText);
+            var motion = One<CheckBox>("AlwaysReduceMotionBox");
+            await WaitFor(() => motion.IsChecked == false && motion.Command is { } c && c.CanExecute(false), "less motion to start off");
+            Tick(motion, true);
+            await WaitFor(() => SystemDisplay.ReduceMotion && Text("DisplayMessage").Contains("animations reduced", StringComparison.Ordinal), "less motion to apply at once");
+            await Shot("settings-display", "DisplaySection");
+            Tick(motion, false);
+            await WaitFor(() => SystemDisplay.ReduceMotion == system.ReduceMotion, "motion to follow the system again");
+            Invoke("SettingsBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
         await Check("Light and dark", async () =>
         {
+            if (SystemDisplay.Current.HighContrast)
+            {
+                // The system's high contrast colours are used: light and dark don't apply, so there's no switch.
+                Same(IsShown("ThemeToggleButton"), false, "a light and dark switch in high contrast");
+                await Shot("high-contrast-board");
+                return;
+            }
+
             var root = (FrameworkElement)window.Content!;
             var before = root.ActualTheme;
             Invoke("ThemeToggleButton");
@@ -434,7 +460,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => IsShown("DetailsPanel") && FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is DependencyObject f && IsInside(f, "DetailsPanel"), "the focus to move into the details");
             NoNameless("a card's details");
             Invoke("CloseDetailsButton");
-            await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) == focusedCard, "the focus to come back to the card");
+            var cardId = ((CardView)focusedCard.DataContext).Id;
+            await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is Button { DataContext: CardView { Id: var id } } && id == cardId, "the focus to come back to the card");
 
             foreach (var (open, panel, close) in new[] { ("InboxButton", "InboxPanel", "CloseInboxButton"), ("NewSessionButton", "NewSessionPanel", "CloseNewSessionButton"), ("ReportButton", "ReportPanel", "CloseReportButton"), ("ShelfButton", "ShelfPanel", "CloseShelfButton") })
             {
@@ -673,6 +700,13 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
     private void InvokeCard(string title) =>
         Press(VisibleCards().FirstOrDefault(b => b.DataContext is CardView { Title: var t } && t == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
+
+    /// <summary>Ticks or clears a box the way a click does: the box changes, then its command runs.</summary>
+    private static void Tick(CheckBox box, bool on)
+    {
+        box.IsChecked = on;
+        box.Command?.Execute(on);
+    }
 
     private static void Press(ButtonBase button)
     {

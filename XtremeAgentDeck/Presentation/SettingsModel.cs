@@ -449,6 +449,51 @@ public partial record SettingsModel(
     /// <summary>The scopes file, to edit by hand.</summary>
     public string ScopesFile => Scopes.FilePath ?? "";
 
+    // ── Display ─────────────────────────────────────────────────────────────────
+
+    /// <summary>What the system asks for, in a sentence.</summary>
+    public string DisplaySystemText => SystemDisplay.System.SystemText;
+
+    /// <summary>High contrast even when the system's is off. Applies the next time the app starts.</summary>
+    public IState<bool> AlwaysHighContrast => State.Async(this, async ct =>
+        (await Settings.LoadAsync(DisplaySettings.Section, new DisplaySettings(), ct)).AlwaysHighContrast);
+
+    /// <summary>Fewer animations even when the system doesn't ask. Applies at once.</summary>
+    public IState<bool> AlwaysReduceMotion => State.Async(this, async ct =>
+        (await Settings.LoadAsync(DisplaySettings.Section, new DisplaySettings(), ct)).AlwaysReduceMotion);
+
+    /// <summary>Turns "Always use high contrast" on or off, from its box.</summary>
+    public async ValueTask SetHighContrast(bool on, CancellationToken ct)
+    {
+        await AlwaysHighContrast.UpdateAsync(_ => on, ct);
+        await SaveDisplay(s => s with { AlwaysHighContrast = on }, ct);
+    }
+
+    /// <summary>Turns "Always reduce motion" on or off, from its box.</summary>
+    public async ValueTask SetReduceMotion(bool on, CancellationToken ct)
+    {
+        await AlwaysReduceMotion.UpdateAsync(_ => on, ct);
+        await SaveDisplay(s => s with { AlwaysReduceMotion = on }, ct);
+    }
+
+    /// <summary>What the app does now, and what waits for a restart.</summary>
+    public IState<string> DisplayMessage => State<string>.Value(this, () => DisplayNow());
+
+    private async ValueTask SaveDisplay(Func<DisplaySettings, DisplaySettings> change, CancellationToken ct)
+    {
+        var saved = change(await Settings.LoadAsync(DisplaySettings.Section, new DisplaySettings(), ct));
+        await Settings.SaveAsync(DisplaySettings.Section, saved, ct);
+        SystemDisplay.Update(saved);
+        var restart = SystemDisplay.System.With(saved).HighContrast != SystemDisplay.Current.HighContrast;
+        await DisplayMessage.UpdateAsync(_ => DisplayNow() + (restart ? " High contrast changes the next time the app starts." : ""), ct);
+    }
+
+    private static string DisplayNow() =>
+        $"Now: high contrast {(SystemDisplay.Current.HighContrast ? "on" : "off")}, animations {(SystemDisplay.Current.ReduceMotion ? "reduced" : "on")}.";
+
+    /// <summary>Light and dark don't apply while high contrast is on: the system's colours are used then.</summary>
+    public bool ShowsThemeSwitch => !SystemDisplay.Current.HighContrast;
+
     /// <summary>Switches between the light and dark themes.</summary>
     public async ValueTask ToggleTheme() =>
         await Theme.SetThemeAsync(Theme.IsDark ? AppTheme.Light : AppTheme.Dark);

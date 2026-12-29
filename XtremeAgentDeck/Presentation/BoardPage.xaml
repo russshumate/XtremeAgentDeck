@@ -37,6 +37,7 @@
             <TextBlock Text="{Binding Project}"
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="NoWrap"
                        TextTrimming="CharacterEllipsis" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,54,0">
             <TextBlock Text="Archived"
@@ -173,13 +174,15 @@
                       AutomationProperties.AutomationId="CardTrigger">
             <FontIcon Glyph="&#xE945;" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <TextBlock Text="{Binding Trigger}" Style="{StaticResource CaptionTextBlockStyle}"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
           </StackPanel>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,4,0,0">
             <TextBlock Text="{Binding Branch}"
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                       TextTrimming="CharacterEllipsis" />
+                       TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis"
+                       ToolTipService.ToolTip="{Binding Branch}" />
             <TextBlock Grid.Column="1"
                        Text="{Binding AgentText}"
                        ToolTipService.ToolTip="What the session cost so far, estimated at API prices, and its agent"
@@ -352,7 +355,7 @@
         <StackPanel Spacing="4">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
           <Ellipse Width="8" Height="8" VerticalAlignment="Center"
-                   Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                   Fill="{ThemeResource UnreadDotBrush}"
                    Visibility="{Binding IsUnread, Converter={StaticResource BoolToVisibility}}"
                    ToolTipService.ToolTip="Changed since you last looked"
                    AutomationProperties.Name="Unread"
@@ -769,6 +772,7 @@
         </Button>
         <Button x:Name="ThemeButton"
                 Command="{Binding ToggleTheme}"
+                Visibility="{Binding ShowsThemeSwitch, Converter={StaticResource BoolToVisibility}}"
                 ToolTipService.ToolTip="Switch between light and dark"
                 AutomationProperties.Name="Switch between light and dark"
                 AutomationProperties.AutomationId="ThemeToggleButton">

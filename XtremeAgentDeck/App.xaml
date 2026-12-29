@@ -19,6 +19,8 @@
           <SolidColorBrush x:Key="StatusPausedBrush" Color="#69797E" />
           <SolidColorBrush x:Key="StatusReadyToReviewBrush" Color="#8764B8" />
           <SolidColorBrush x:Key="StatusReadyToArchiveBrush" Color="#0F7B0F" />
+          <SolidColorBrush x:Key="AgentClaudeBrush" Color="#D97757" />
+          <SolidColorBrush x:Key="UnreadDotBrush" Color="#005FB8" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="StatusNeedsYouBrush" Color="#F7A35C" />
@@ -26,6 +28,8 @@
           <SolidColorBrush x:Key="StatusPausedBrush" Color="#A6B4BA" />
           <SolidColorBrush x:Key="StatusReadyToReviewBrush" Color="#C3A6FF" />
           <SolidColorBrush x:Key="StatusReadyToArchiveBrush" Color="#6CCB5F" />
+          <SolidColorBrush x:Key="AgentClaudeBrush" Color="#D97757" />
+          <SolidColorBrush x:Key="UnreadDotBrush" Color="#60CDFF" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
           <SolidColorBrush x:Key="StatusNeedsYouBrush" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -33,6 +37,8 @@
           <SolidColorBrush x:Key="StatusPausedBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
           <SolidColorBrush x:Key="StatusReadyToReviewBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
           <SolidColorBrush x:Key="StatusReadyToArchiveBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+          <SolidColorBrush x:Key="AgentClaudeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="UnreadDotBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 

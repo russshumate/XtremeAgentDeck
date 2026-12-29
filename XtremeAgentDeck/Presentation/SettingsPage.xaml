@@ -406,7 +406,8 @@
           <TextBlock Text="Board" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
           <Border Style="{StaticResource SectionCard}">
             <StackPanel Spacing="16">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12"
+                    Visibility="{Binding ShowsThemeSwitch, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                   <TextBlock Text="Theme" Style="{StaticResource BodyTextBlockStyle}" />
                   <TextBlock Text="Light or dark."
@@ -475,6 +476,32 @@
                            AutomationProperties.Name="Days of history"
                            AutomationProperties.AutomationId="HistoryDaysBox" />
               </Grid>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        <!-- Display: high contrast and less motion, on top of what the system asks. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="DisplaySection">
+          <TextBlock Text="Display" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="{Binding DisplaySystemText}"
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords"
+                     AutomationProperties.AutomationId="DisplaySystemText" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="12">
+              <CheckBox Content="Always use high contrast (applies the next time the app starts)"
+                        IsChecked="{Binding AlwaysHighContrast}"
+                        Command="{Binding SetHighContrast}"
+                        CommandParameter="{Binding IsChecked, RelativeSource={RelativeSource Self}}"
+                        AutomationProperties.AutomationId="AlwaysHighContrastBox" />
+              <CheckBox Content="Always reduce motion: scrolling jumps instead of gliding"
+                        IsChecked="{Binding AlwaysReduceMotion}"
+                        Command="{Binding SetReduceMotion}"
+                        CommandParameter="{Binding IsChecked, RelativeSource={RelativeSource Self}}"
+                        AutomationProperties.AutomationId="AlwaysReduceMotionBox" />
+              <TextBlock Text="{Binding DisplayMessage}" TextWrapping="WrapWholeWords"
+                         AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="DisplayMessage" />
             </StackPanel>
           </Border>
         </StackPanel>

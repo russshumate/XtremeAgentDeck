@@ -32,6 +32,10 @@ public partial class App : Application
         }
 
         ChooseHostOrDeck();
+
+        // High contrast and less motion, as the system asks (and Settings > Display adds); before the window is made.
+        SystemDisplay.Apply(LoadDisplaySettings(), Environment.GetCommandLineArgs());
+
         var builder = this.CreateBuilder(args)
             // Add navigation support for toolkit controls such as TabBar and NavigationView
             .UseToolkitNavigation()
@@ -345,6 +349,25 @@ public partial class App : Application
             ? null
             : new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath);
         return store?.LoadAsync(CompanionSettings.Section, new CompanionSettings(), CancellationToken.None).AsTask().GetAwaiter().GetResult().Host is not null;
+    }
+
+    /// <summary>The saved Display settings; the sample sessions keep none, so they follow the system and the arguments.</summary>
+    private static DisplaySettings LoadDisplaySettings()
+    {
+        if (IsSampleMode() || OperatingSystem.IsBrowser())
+        {
+            return new DisplaySettings();
+        }
+
+        try
+        {
+            return new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath)
+                .LoadAsync(DisplaySettings.Section, new DisplaySettings(), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new DisplaySettings();
+        }
     }
 
     /// <summary>The value after an argument, such as the folder after --data-dir.</summary>

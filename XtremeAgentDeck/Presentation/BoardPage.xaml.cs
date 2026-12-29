@@ -24,7 +24,7 @@ public sealed partial class BoardPage : Page
         }
     }
 
-    private readonly Dictionary<FrameworkElement, Control> _focusBeforePanel = [];
+    private readonly Dictionary<FrameworkElement, (Control Control, string? CardId)> _focusBeforePanel = [];
 
     private void OnPanelShownOrHidden(FrameworkElement panel)
     {
@@ -39,7 +39,7 @@ public sealed partial class BoardPage : Page
             var how = FocusState.Programmatic;
             if (FocusManager.GetFocusedElement(XamlRoot) is Control before && !IsInside(before, panel))
             {
-                _focusBeforePanel[panel] = before;
+                _focusBeforePanel[panel] = (before, (before.DataContext as CardView)?.Id);
                 how = before.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic;
             }
 
@@ -52,8 +52,16 @@ public sealed partial class BoardPage : Page
                 }
             });
         }
-        else if (_focusBeforePanel.Remove(panel, out var before) && before.XamlRoot is not null && IsShown(before))
+        else if (_focusBeforePanel.Remove(panel, out var was))
         {
+            // A card may have been drawn again while the panel was open: find it again by its session.
+            var before = was.CardId is { } id && FindCard(this, id) is { } card ? card : was.Control;
+
+            if (before.XamlRoot is null || !IsShown(before))
+            {
+                return;
+            }
+
             var inPanel = FocusManager.GetFocusedElement(XamlRoot) as Control;
             before.Focus(inPanel?.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic);
         }
@@ -135,7 +143,7 @@ public sealed partial class BoardPage : Page
         if (next is not null && next != card.Id && FindCard(lanes, next) is { } button)
         {
             button.Focus(FocusState.Keyboard);
-            button.StartBringIntoView();
+            button.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = !SystemDisplay.ReduceMotion });
         }
     }
 

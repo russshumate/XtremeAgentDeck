@@ -1395,6 +1395,9 @@ public partial record BoardModel(
     public async ValueTask OpenAutopilot(CancellationToken ct) =>
         await Navigator.NavigateViewModelAsync<AutopilotModel>(this, cancellation: ct);
 
+    /// <summary>Light and dark don't apply while high contrast is on: the system's colours are used then.</summary>
+    public bool ShowsThemeSwitch => !SystemDisplay.Current.HighContrast;
+
     /// <summary>Switches between the light and dark themes.</summary>
     public async ValueTask ToggleTheme() =>
         await Theme.SetThemeAsync(Theme.IsDark ? AppTheme.Light : AppTheme.Dark);
