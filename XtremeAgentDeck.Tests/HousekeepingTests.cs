@@ -1,4 +1,5 @@
 using XtremeAgentDeck.Core.Automation;
+using XtremeAgentDeck.Core.Feed;
 using XtremeAgentDeck.Core.Settings;
 using static XtremeAgentDeck.Tests.HostEngineTests;
 
@@ -95,6 +96,37 @@ public class HousekeepingTests
         clean.Message.Should().StartWith("Removed 2 worktrees. Kept: dirty-work (has uncommitted changes: kept)");
         autopilot.Housekeeping.Worktrees.Should().ContainSingle().Which.Branch.Should().Be("agent/dirty-work");
         autopilot.Memory.Journal.Should().Contain(e => e.Text.StartsWith("Cleaned up: the worktree merged-work", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task When_the_sessions_are_read_after_the_first_look_it_looks_again_at_once()
+    {
+        var (_, merged, _, _) = ScratchWithWorktrees();
+        var engine = new HostEngine(new ListSource(), new FakeStarter(), time: new FixedTime(Now));
+        var autopilot = new Autopilot(engine, new InMemorySettingsStore()) { WorktreeKeeper = new GitWorktreeKeeper() };
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        _ = autopilot.RunAsync(NoFeed(), stop.Token);
+        while (autopilot.Housekeeping.At == DateTimeOffset.MinValue)
+        {
+            await Task.Delay(20, stop.Token);
+        }
+
+        autopilot.Housekeeping.Worktrees.Should().BeEmpty("no session has said where to look yet");
+        engine.Publish([Card("s1", SessionStatus.ReadyToArchive) with { Folder = merged }]);
+
+        while (autopilot.Housekeeping.Worktrees.Count < 3)
+        {
+            await Task.Delay(20, stop.Token);
+        }
+
+        autopilot.Housekeeping.FreeBytes.Should().BeGreaterThan(0);
+        await stop.CancelAsync();
+
+        static async IAsyncEnumerable<FeedSnapshot> NoFeed()
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
     }
 
     [Test]
