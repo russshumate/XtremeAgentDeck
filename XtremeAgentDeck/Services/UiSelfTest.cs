@@ -571,6 +571,19 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("dashboard-waiting-on-you", "WaitingSection");
         });
 
+        await Check("Dashboard: agent usage and cost per day, with the daily spend limit as a line, and per project", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("CostSection");
+            Same(chart.Format, Core.Dashboard.ChartFormat.Money, "money on the cost chart");
+            Same(chart.Reference, 25.0, "the sample host's daily limit of $25 as the line");
+            Same(chart.LineName, "Agent hours", "agent hours over the bars");
+            Same(chart.Bars.Count(b => b.Values[0] > 0) >= 5, true, "cost on most days");
+            var projects = One<ItemsControl>("CostByProject").Items.Count;
+            Same(projects, 3, "the three sample projects' costs");
+            await Shot("dashboard-cost", "CostSection");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)

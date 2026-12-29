@@ -344,3 +344,43 @@ public partial class DashboardTests
         Report(new DailyHistory()).Waiting.Summary.Should().Be("No session waited on you in these days.");
     }
 }
+
+/// <summary>XAD-93: agent usage and cost per day.</summary>
+public partial class DashboardTests
+{
+    [Test]
+    public void Cost_each_day_with_the_limit_the_hours_and_the_cost_per_project()
+    {
+        var history = new DailyHistory
+        {
+            Sessions =
+            [
+                Session("a", At(2)) with { Days = [new SessionDay(Today.AddDays(-2), 30m, 120), new SessionDay(Today.AddDays(-1), 5m, 30)] },
+                Session("b", At(1), project: "blog") with { Days = [new SessionDay(Today.AddDays(-1), 15m, 90)] },
+                Session("c", At(20)) with { Days = [new SessionDay(Today.AddDays(-20), 99m, 600)] },
+            ],
+        };
+
+        var report = Report(history, limit: 25m);
+
+        report.Cost.Bars.Select(b => b.Values[0]).Should().Equal(0, 0, 0, 0, 30, 20, 0);
+        report.Cost.Line.Should().Equal(0, 0, 0, 0, 2, 2, 0);
+        report.Cost.Reference.Should().Be(25);
+        report.Cost.ReferenceName.Should().Be("Daily limit");
+        report.Cost.Bars[4].Text.Should().Be("Sun Dec 27: $30.00 cost, 2.0 h of agent work");
+        report.Cost.Bars[5].Items.Should().Equal("Task b: $15.00", "Task a: $5.00");
+        report.Cost.Summary.Should().Be("$50.00 in 7 days, $7.14 a day, for 4.0 h of agent work. Over the daily limit of $25.00 on 1 day.");
+        report.CostByProject.Select(p => p.Text).Should().Equal("shop $35.00 (70%)", "blog $15.00 (30%)");
+    }
+
+    [Test]
+    public void With_no_limit_the_cost_says_so()
+    {
+        var history = new DailyHistory { Sessions = [Session("a", At(1)) with { Days = [new SessionDay(Today.AddDays(-1), 2m, 30)] }] };
+
+        var report = Report(history);
+
+        report.Cost.Reference.Should().BeNull();
+        report.Cost.Summary.Should().EndWith("No daily spend limit is set.");
+    }
+}

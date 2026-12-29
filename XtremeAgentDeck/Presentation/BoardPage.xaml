@@ -825,6 +825,19 @@
                 </ItemsControl>
               </StackPanel>
             </Border>
+            <Border Style="{StaticResource DashboardCard}" AutomationProperties.AutomationId="CostSection">
+              <StackPanel Spacing="10">
+                <ContentControl Content="{Binding Dashboard.Cost}" ContentTemplate="{StaticResource ChartCardTemplate}"
+                                HorizontalContentAlignment="Stretch" IsTabStop="False" />
+                <TextBlock Text="Cost per project" Style="{StaticResource CaptionTextBlockStyle}" />
+                <ItemsControl ItemsSource="{Binding Dashboard.CostByProject}" ItemTemplate="{StaticResource BreakdownTemplate}"
+                              ItemsPanel="{StaticResource WrapPanel}" IsTabStop="False"
+                              AutomationProperties.Name="Cost per project"
+                              AutomationProperties.AutomationId="CostByProject" />
+                <TextBlock Text="Estimated from the usage the agent tools record, at list prices. The daily limit is the one set in Autopilot."
+                           Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              </StackPanel>
+            </Border>
             <!-- Charts -->
           </StackPanel>
         </ScrollViewer>

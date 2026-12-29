@@ -369,7 +369,7 @@ public sealed partial class BarChart : UserControl
     {
         ChartFormat.Minutes when value >= 60 => $"{value / 60:0.#} h",
         ChartFormat.Minutes => $"{value:0} min",
-        ChartFormat.Money when value >= 10 => $"${value:0}",
+        ChartFormat.Money => value == Math.Round(value) ? $"${value:0}" : $"${value:0.00}",
         _ => Core.Dashboard.Chart.Show(value, format),
     };
 

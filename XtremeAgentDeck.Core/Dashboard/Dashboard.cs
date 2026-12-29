@@ -141,6 +141,12 @@ public sealed record DashboardReport(DashboardRange Range, string ScopeName)
 
     public bool HasLongestWaits => !LongestWaits.IsEmpty;
 
+    /// <summary>XAD-93: what the agents cost each day, with the daily limit, and their working hours as a line.</summary>
+    public Chart Cost { get; init; } = Chart.Empty;
+
+    /// <summary>XAD-93: the cost per project, highest first.</summary>
+    public ImmutableList<Breakdown> CostByProject { get; init; } = [];
+
     public string EmptyText => IsEmpty ? "Nothing happened in these days yet. The host records tickets, sessions and pull requests as they go." : "";
 }
 
@@ -180,6 +186,7 @@ public static partial class DashboardBuilder
         report = WithPullRequests(report, history, input);
         report = WithTimeToFinish(report, history, input);
         report = WithWaiting(report, history, input);
+        report = WithCost(report, history, input);
         return report;
     }
 
