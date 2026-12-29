@@ -31,6 +31,7 @@ public partial class App : Application
             AppData.UseFolder(dataDir);
         }
 
+        ChooseHostOrDeck();
         var builder = this.CreateBuilder(args)
             // Add navigation support for toolkit controls such as TabBar and NavigationView
             .UseToolkitNavigation()
@@ -98,97 +99,31 @@ public partial class App : Application
                     {
                         if (IsCompanionMode())
                         {
-                            return HostRuntime.ForCompanion();
+                            return HostRuntime.ForCompanion(IsLocalHubMode(), IsLocalHubMode() && IsSampleMode());
                         }
 
-                        var agents = ChooseSessionSource(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ISettingsStore>());
+                        var settings = sp.GetRequiredService<ISettingsStore>();
                         var time = sp.GetRequiredService<TimeProvider>();
-                        // The sample host starts make-believe sessions: nothing touches a repository in a demo.
-                        var sampleStarter = agents is SampleSessionSource sampleAgents ? new SampleSessionStarter(sampleAgents, time) : null;
-                        ISessionStarter starter = sampleStarter is not null
-                            ? sampleStarter
-                            : new SessionStarter(
-                                new ClaudeCodeLauncher(),
-                                isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
-                        // Heavy builds and test runs take turns across every agent; the hooks hold one until there is a slot.
-                        var heavyJobs = new HeavyJobGate(time);
-                        IAgentControl control;
-                        if (agents is SampleSessionSource samples)
-                        {
-                            control = new SampleAgentControl(samples, time);
-                        }
-                        else
-                        {
-                            // Claude Code's hooks call the host here; the deck's hook command finds it through hooks.json.
-                            var broker = new HookBroker(time) { HeavyJobs = heavyJobs };
-                            var endpoint = new HookEndpoint(broker);
-                            endpoint.Start(HookEndpointInfo.DefaultPath);
-                            control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new SystemProcessControl());
-                        }
+                        var agents = ChooseSessionSource(time, settings);
 
-                        // The host keeps the paused sessions, so a pause made on any device shows on every device.
-                        var pauses = agents is SampleSessionSource
-                            ? JsonFilePauseStore.ForCurrentUser("sample-paused.json")
-                            : JsonFilePauseStore.ForCurrentUser();
-                        var runtime = HostRuntime.ForHost(agents, starter, control, isSample: agents is SampleSessionSource, pauses);
-                        // The autopilot works next to the engine: trigger rules, limits and guardrails, kept on the host.
-                        var hub = sp.GetRequiredService<FeedHub>();
-                        var scopes = sp.GetRequiredService<IScopeStore>();
-                        var autopilot = new Autopilot(
-                            runtime.Engine!,
-                            sp.GetRequiredService<ISettingsStore>(),
-                            time,
-                            agents is SampleSessionSource ? new InMemorySettingsStore() : new JsonFileSettingsStore(AppData.PathOf("autopilot.json")))
-                        {
-                            RepositoryExists = agents is SampleSessionSource ? _ => true : Directory.Exists,
-                            HeavyJobs = heavyJobs,
-                            // Today's spend, from the usage the agent tool records (made up on the sample host).
-                            Spend = agents as ISpendMeter,
-                            // Housekeeping: the worktrees made for sessions, disk space, and running agents (made up on the sample host).
-                            WorktreeKeeper = agents is SampleSessionSource ? new SampleWorktreeKeeper(time) : new GitWorktreeKeeper(),
-                            MoreRepositories = async ct => [.. (await scopes.LoadAsync(ct)).Scopes.SelectMany(scope => scope.Repositories)],
-                            ArchivedSessions = async ct => (await sp.GetRequiredService<IArchiveStore>().LoadAsync(ct)).Keys.ToHashSet(),
-                            // What a finished session changed, for review in the app (made up on the sample host).
-                            ChangesOf = agents is SampleSessionSource ? card => SampleDiffs.For(card.Branch) : card => GitDiff.Read(card.Folder),
-                            // Finished work is followed to its pull request, merge, deployment and ticket (made up on the sample host).
-                            Follower = new WorkFollower(
-                                agents is SampleSessionSource
-                                    ? new SamplePullRequests(time)
-                                    : new GitHubPullRequests(sp.GetRequiredService<GitHubConnection>(), sp.GetRequiredService<GitHubClient>()),
-                                time)
-                            {
-                                RepositoryOf = agents is SampleSessionSource ? _ => "example/agent-deck" : WorkFollower.FromGitRemote,
-                                TicketOf = card => TicketKeys.In(card)
-                                    .Select(key => hub.Snapshot().Tickets.TryGetValue(key, out var ticket) ? ((string Key, bool? Closed)?)(key, ticket.IsDone) : null)
-                                    .FirstOrDefault(t => t is not null),
-                            },
-                            SourceNames = [.. hub.Sources.Select(s => s.Name)],
-                            // A rule with no repository starts in the scope's, when the item's scope has exactly one.
-                            RepositoryFor = async (item, ct) => (await scopes.LoadAsync(ct)).Scopes
-                                .FirstOrDefault(scope => scope.Repositories.Count == 1 && new FeedQuery(scope).Includes(item))?.Repositories[0],
-                        };
-                        runtime.Autopilot = autopilot;
-                        // Actions an agent never takes without you stop for approval in unattended sessions.
-                        switch (control)
-                        {
-                            case ClaudeCodeControl claude:
-                                claude.Broker.Guard = autopilot.GuardFor;
-                                break;
-                            case SampleAgentControl sample:
-                                sample.Guard = (card, tool, request) => autopilot.GuardFor(tool, request, card.Folder, card.Title);
-                                sample.Starter = sampleStarter;
-                                break;
-                        }
+                        // The host reads the same feed, scopes and archive as this app's own board.
+                        var sources = new HostSources(
+                            sp.GetRequiredService<FeedHub>(),
+                            agents is SampleSessionSource ? new SamplePullRequests(time) : new GitHubPullRequests(sp.GetRequiredService<GitHubConnection>(), sp.GetRequiredService<GitHubClient>()),
+                            sp.GetRequiredService<IScopeStore>(),
+                            sp.GetRequiredService<IArchiveStore>());
+                        var hub = new HubHost(agents, sources, settings, sp.GetRequiredService<ISecretStore>(), time, Log);
 
-                        _ = StartAutopilotAsync(autopilot, hub, agents is SampleSessionSource, runtime.Stopping);
-                        OpenLocalDoor(runtime.Engine!);
-                        return runtime;
+                        // Another copy with the sample sessions may be the host for a separate Deck already.
+                        hub.Start(_hubLock is not null ? LocalHubPath() : null);
+                        return HostRuntime.ForHost(hub);
                     });
                     // Opening a session in Claude Desktop happens on the desktop that runs it.
-                    services.AddSingleton<ISessionOpener>(_ => IsCompanionMode() ? new NoSessionOpener()
+                    services.AddSingleton<ISessionOpener>(_ => IsCompanionMode() && !IsLocalHubMode() ? new NoSessionOpener()
                         : IsSampleMode() ? new SampleSessionOpener()
                         : new ClaudeDesktopOpener(new SystemProcessRunner(), new ClaudeCodeLauncher()));
-                    services.AddSingleton<RemoteAccess>();
+                    services.AddSingleton(sp => sp.GetRequiredService<HostRuntime>().Hub?.Remote ?? new RemoteAccess(
+                        engine: null, isSample: false, sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<ISecretStore>(), sp.GetRequiredService<TimeProvider>()));
                     services.AddSingleton<DeckNotifications>();
                     services.AddSingleton<CompanionConnection>();
                     services.AddSingleton<ISessionSource>(sp => sp.GetRequiredService<HostRuntime>().Board);
@@ -208,9 +143,9 @@ public partial class App : Application
                         : new JsonFileScopeStore(ScopesFilePath()));
 
                     // Feed sources: every one plugs in as an IFeedSource; the hub polls each on its own schedule.
-                    if (IsCompanionMode())
+                    if (IsCompanionMode() && !IsLocalHubMode())
                     {
-                        // The feed lives on the host, with its tokens; a companion has no sources of its own yet.
+                        // The feed lives on the host's machine, with its tokens; a companion elsewhere has no sources of its own yet.
                     }
                     else if (IsSampleMode())
                     {
@@ -233,7 +168,7 @@ public partial class App : Application
                     services.AddSingleton<ScopeSelection>();
 
                     // Settings: one file, a section per feature. Tokens go to the operating system's secure store.
-                    services.AddSingleton<ISettingsStore>(_ => IsSampleMode() && !IsCompanionMode()
+                    services.AddSingleton<ISettingsStore>(_ => IsSampleMode() && (!IsCompanionMode() || IsLocalHubMode())
                         ? new InMemorySettingsStore()
                         : new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath));
                     // Phones keep the companion's device key in the app's private storage, so a paired phone stays paired.
@@ -267,6 +202,7 @@ public partial class App : Application
                 .UseNavigation(ReactiveViewModelMappings.ViewModelMappings, RegisterRoutes)
             );
         MainWindow = builder.Window;
+        MainWindow.Title = WorktreeName.AddTo("XtremeAgentDeck", AppContext.BaseDirectory);
 
         #if DEBUG
         MainWindow.UseStudio();
@@ -324,12 +260,8 @@ public partial class App : Application
         var isDesktop = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
         if (!wantSample && isDesktop)
         {
-            // Read once at start: a new history window applies the next time the app starts.
-            var board = settings.LoadAsync(BoardSettings.Section, new BoardSettings(), CancellationToken.None).AsTask().GetAwaiter().GetResult();
             // --claude-home <folder> reads another Claude Code data folder (CLAUDE_CONFIG_DIR does the same), for checks.
-            var options = new ClaudeCodeOptions { RecentWindow = board.HistoryWindow };
-            options = ArgumentAfter("--claude-home") is { } home ? options with { Home = Path.GetFullPath(home) } : options;
-            var claude = new ClaudeCodeSessionSource(options, time);
+            var claude = HubHost.ClaudeSessions(settings, ArgumentAfter("--claude-home"), time);
             if (claude.IsAvailable)
             {
                 return claude;
@@ -367,49 +299,44 @@ public partial class App : Application
         || IsLocalHubMode()
         || !(OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
 
-    /// <summary>True when this copy is only a Deck for the Hub on the same machine: started with --local-hub.</summary>
-    private static bool IsLocalHubMode() =>
-        Environment.GetCommandLineArgs().Contains("--local-hub", StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Where the Hub on this machine says how to reach it; the sample sessions get a file of their own.</summary>
-    private static string LocalHubPath() => IsSampleMode() ? AppData.PathOf("sample-hub.json") : LocalHubInfo.DefaultPath;
+    private static HubLock? _hubLock;
+    private static bool _isHubRunning;
 
     /// <summary>
-    /// Reads the autopilot's saved settings. The sample host starts with two example rules, off, so the screen has
-    /// something to show; nothing runs until you turn triggers on.
+    /// The sessions of one machine have one host. When the Hub (or another copy of the app) is it already, this copy is
+    /// a Deck for it; otherwise this copy is the host for as long as it runs.
     /// </summary>
-    private static async Task StartAutopilotAsync(Autopilot autopilot, FeedHub hub, bool isSample, CancellationToken ct)
+    private static void ChooseHostOrDeck()
     {
+        if (IsCompanionMode())
+        {
+            return;
+        }
+
         try
         {
-            await autopilot.LoadAsync(ct);
-            if (isSample && autopilot.Triggers.Rules.IsEmpty)
-            {
-                await autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveTriggersCommand(SampleRules.Triggers), ct);
-                // The samples have six agents at work already; room for two more before work waits.
-                await autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 8 }), ct);
-            }
+            _hubLock = HubLock.TryTake(HubLock.PathFor(IsSampleMode()));
 
-            await autopilot.RunAsync(hub.WatchAsync(ct), ct);
+            // Any number of copies may show the sample sessions, each its own.
+            _isHubRunning = _hubLock is null && !IsSampleMode();
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            RecentLog.Shared.Add($"{DateTimeOffset.Now:HH:mm:ss} The autopilot couldn't start: {e.Message}");
+            Log($"Couldn't check for a running Hub: {e.Message}");
         }
     }
 
-    /// <summary>Lets a Deck on this machine connect without pairing. The app works without it, so a failure is only logged.</summary>
-    private static void OpenLocalDoor(HostEngine engine)
-    {
-        try
-        {
-            new LocalHubEndpoint(engine, Environment.MachineName).Start(LocalHubPath());
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Net.Sockets.SocketException)
-        {
-            RecentLog.Shared.Add($"{DateTimeOffset.Now:HH:mm:ss} The local connection for a separate Deck couldn't open: {e.Message}");
-        }
-    }
+    /// <summary>
+    /// True when this copy is only a Deck for the Hub on the same machine: one is running, or it was started with
+    /// --local-hub.
+    /// </summary>
+    private static bool IsLocalHubMode() =>
+        _isHubRunning || Environment.GetCommandLineArgs().Contains("--local-hub", StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Where the Hub on this machine says how to reach it; the sample sessions get a file of their own.</summary>
+    private static string LocalHubPath() => LocalHubInfo.PathFor(IsSampleMode());
+
+    private static void Log(string line) => RecentLog.Shared.Add($"{DateTimeOffset.Now:HH:mm:ss} {line}");
 
     /// <summary>True when the companion has a host saved, so the board can open first.</summary>
     private static bool IsPairedCompanion()

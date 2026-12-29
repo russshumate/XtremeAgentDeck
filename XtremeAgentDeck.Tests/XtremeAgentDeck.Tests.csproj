@@ -21,5 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\XtremeAgentDeck.Core\XtremeAgentDeck.Core.csproj" />
+    <!-- The Hub program itself: tests start it as its own process. -->
+    <ProjectReference Include="..\XtremeAgentDeck.Hub\XtremeAgentDeck.Hub.csproj" />
   </ItemGroup>
 </Project>

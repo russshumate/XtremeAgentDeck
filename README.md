@@ -103,7 +103,7 @@ The board at the top, the search and the feed shots show the app at work on its 
 
 Every card says which tickets its session works on, however it was started: the key from its Source link, from its branch name (`agent/shop-41-…`) or from its title, with the ticket's status and epic and a link to it. A key found only in a branch or title shows once the feed's sources know the ticket, so a branch like `fix-3-typos` shows nothing. Search finds a card by its ticket's key, status or epic.
 
-**Open** (on a card, or in its details with Ctrl+O) brings the session up in Claude Desktop, ready to type, whether it is running or ended, with `claude --desktop --resume` from the session's folder (Claude Code 2.1.285 or later, and a Claude subscription). A session still running in a terminal stays there. When Claude Desktop can't take a session, its details say why and offer **Resume in a terminal** instead.
+The agent's icon on a card (or **Open** in its details, Ctrl+O) brings the session up in Claude Desktop, ready to type, whether it is running or ended, with `claude --desktop --resume` from the session's folder (Claude Code 2.1.285 or later, and a Claude subscription). A session still running in a terminal stays there. When Claude Desktop can't take a session, its details say why and offer **Resume in a terminal** instead.
 
 Search narrows the board to the sessions that match, in every column at once, and the Feed to the items that match, with the same rule. Under the Feed's filters, a button per source shows only that source's items, and **Unread only** shows what changed since you last looked at it (acting on an item or starting work on it marks it seen; **Mark all read** clears them all). What you have seen is kept on this device.
 
@@ -177,6 +177,7 @@ The solution:
 | `XtremeAgentDeck` | The Uno Platform app (single project, Fluent theme, MVUX) for desktop, WebAssembly, Android and iOS |
 | `XtremeAgentDeck.Core` | Plain .NET: sessions, board columns and the rules that arrange them, with no UI |
 | `XtremeAgentDeck.Tests` | Unit tests for `XtremeAgentDeck.Core` |
+| `XtremeAgentDeck.Hub` | The [Hub](#the-hub-the-host-without-a-window): the host as a program of its own, without a window |
 | `XtremeAgentDeck.Relay` | The optional [relay](docs/relay.md) that passes encrypted messages between a host and companions on other networks |
 
 On a desktop with Claude Code the board shows its real sessions; run with `--sample-sessions` to see the made-up ones instead, or `--claude-home <folder>` to read another Claude Code data folder.
@@ -234,7 +235,20 @@ To try it on one machine, run a second copy as a companion with its own data fol
 XtremeAgentDeck --companion --data-dir <another folder> --pair "<the invite link>"
 ```
 
-**A separate Deck on the same machine.** The host also opens a door only this computer can use, on a port of its own choosing, and writes how to reach it to `hub.json` in its data folder, a file only you can read. A second copy started with `XtremeAgentDeck --local-hub` uses it: no pairing, full control and nothing masked, as on the host itself. It waits when the host isn't running, connects again after a restart, and says so when the two are versions that don't fit together. With `--data-dir`, give both copies the same folder.
+### The Hub: the host without a window
+
+`XtremeAgentDeck.Hub` runs what the app runs as the host (sessions, hooks, approvals, paired devices, and the autopilot with its triggers, limits and guardrails), with no window. Closing the app then no longer cuts your phone off:
+
+```
+XtremeAgentDeck.Hub
+XtremeAgentDeck.Hub --stop
+```
+
+It uses the app's own data folder, so settings, paired devices and history carry over and nothing needs pairing again. Hooks you installed from the app are pointed at the Hub when it starts. `hub.log` in the data folder says what it did, and the agents keep running when it stops.
+
+A computer has one host per user and data folder: the Hub, or the app when no Hub is running. Open the app while the Hub runs and it is a Deck for it: no pairing, full control and nothing masked. The two find each other through `hub.json` in the data folder, a file only you can read, over a connection only this computer can use. The Deck connects again after the Hub restarts, and says so when the two are versions that don't fit together. For now, change paired devices, privacy words and hooks in the app with the Hub stopped.
+
+`XtremeAgentDeck --local-hub` is a Deck only: it waits for a Hub instead of becoming the host.
 
 ### Checking the screens
 

@@ -36,6 +36,9 @@ public static class AppData
     /// A name for a secret that belongs to this data folder, so two copies of the app on one machine keep their keys
     /// apart. The default folder keeps the plain name.
     /// </summary>
-    public static string SecretName(string name) =>
-        IsCustom ? $"{name}:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Folder.ToLowerInvariant())))[..8].ToLowerInvariant()}" : name;
+    public static string SecretName(string name) => IsCustom ? SecretName(name, Folder) : name;
+
+    /// <summary>The name a copy with this data folder gives the secret.</summary>
+    public static string SecretName(string name, string folder) =>
+        $"{name}:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(folder.ToLowerInvariant())))[..8].ToLowerInvariant()}";
 }

@@ -88,6 +88,21 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     /// <summary>The daily spend limit in dollars, as typed; 0 for none.</summary>
     public IState<string> DailyLimit => State<string>.Value(this, () => Latest.Limits.DailySpendLimit.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
 
+    /// <summary>
+    /// "Not saved yet." while the limits as typed differ from the host's; empty once they match. It also says the boxes'
+    /// words have reached the model, so Save sends what is on screen.
+    /// </summary>
+    public IFeed<string> LimitsUnsaved => Feed.Combine(MaxAgents, MaxHeavyJobs, DailyLimit, StateNow)
+        .Select(x => IsSaved(x.Item1, x.Item2, x.Item3, x.Item4.Limits) ? "" : "Not saved yet.");
+
+    private static bool IsSaved(string? agents, string? heavy, string? daily, LimitSettings saved)
+    {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        return int.TryParse(agents, out var a) && a == saved.MaxAgents
+            && int.TryParse(heavy, out var h) && h == saved.MaxHeavyJobs
+            && decimal.TryParse((daily ?? "").Trim().TrimStart('$'), System.Globalization.NumberStyles.Number, invariant, out var d) && d == saved.DailySpendLimit;
+    }
+
     /// <summary>Saves the limits on the host.</summary>
     public async ValueTask SaveLimits(CancellationToken ct)
     {
@@ -240,21 +255,24 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
 
     public IState<bool> RuleMineOnly => State<bool>.Value(this, () => true);
 
+    /// <summary>The rule the form describes, in the words the list will show.</summary>
+    public IFeed<string> NewRuleText => Feed.Combine(Feed.Combine(RuleSource, RuleFilter, RuleAction), Feed.Combine(RuleLabel, RuleRepository, RuleMineOnly))
+        .Select(x => RuleFrom(x.Item1.Item1, x.Item1.Item2, x.Item1.Item3, x.Item2.Item1, x.Item2.Item2, x.Item2.Item3).Summary);
+
+    private static TriggerRule RuleFrom(string? source, string? filter, string? actionText, string? label, string? repository, bool mineOnly) => new()
+    {
+        Source = source is null or AnySource ? "" : source,
+        Filter = (filter ?? "").Trim(),
+        Action = Enum.GetValues<NewWorkAction>().FirstOrDefault(a => new TriggerRule { Action = a }.ActionText == actionText),
+        Label = (label ?? "").Trim(),
+        Repository = (repository ?? "").Trim(),
+        MineOnly = mineOnly,
+    };
+
     /// <summary>Adds a rule from the form, at the end of the list.</summary>
     public async ValueTask AddRule(CancellationToken ct)
     {
-        var actionText = await RuleAction ?? "";
-        var action = Enum.GetValues<NewWorkAction>().FirstOrDefault(a => new TriggerRule { Action = a }.ActionText == actionText);
-        var source = await RuleSource ?? AnySource;
-        var rule = new TriggerRule
-        {
-            Source = source == AnySource ? "" : source,
-            Filter = (await RuleFilter ?? "").Trim(),
-            Action = action,
-            Label = (await RuleLabel ?? "").Trim(),
-            Repository = (await RuleRepository ?? "").Trim(),
-            MineOnly = await RuleMineOnly,
-        };
+        var rule = RuleFrom(await RuleSource, await RuleFilter, await RuleAction, await RuleLabel, await RuleRepository, await RuleMineOnly);
         await Send(new SaveTriggersCommand(Latest.Triggers.WithRule(rule)), ct);
         if (Latest.Triggers.Rules.Any(r => r.Id == rule.Id))
         {

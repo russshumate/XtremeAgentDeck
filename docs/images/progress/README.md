@@ -79,6 +79,7 @@ Phase 3, the feed and acting on items. Every shot uses made-up data: the sample 
 - `read-only-teammate-view.png` (sample host): a teammate's read-only companion, with no reply box and no action buttons.
 - `feed-search-and-filters.png` (sample): the search box narrowing the board and the Feed, with the source buttons and Unread only.
 - `deck-connected-to-local-hub.png` (sample): a Deck in its own process showing the board through the Hub on the same machine, just after the Hub was started again.
+- `agent-icon-opens-claude-desktop.png` (sample): the agent's icon on each card, which opens the session in Claude Desktop, and the same icon on Open in the details.
 
 Phase 4, the host on its own: triggers, guardrails, following work to the finish and the digest. Every shot uses made-up data from the sample host (`--sample-sessions`), taken by the app's own UI checks with `XTREMEAGENTDECK_UI_SHOTS` set; no real session, repository, account or address shows. Real data would have shown Russ's own worktree paths and sessions, and the real host has no trigger rules yet.
 

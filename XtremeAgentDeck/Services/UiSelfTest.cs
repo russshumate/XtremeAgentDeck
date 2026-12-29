@@ -95,10 +95,10 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => IsShown("ReviewSection") && Text("ReviewSummary") == "+64 \u22123 in 3 files, against origin/main", "the changes to review");
             Expect(Text("ReviewPullRequest"), "PR #26", "checks passed", "approved");
             Same(One<ItemsControl>("ReviewFiles").Items.Count, 3, "files in the review");
-            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));
+            await ResizeAsync(420, 860);
             await WaitFor(() => IsShown("ReviewSection") && IsShown("ApproveAndMergeButton"), "the review at phone width");
             await Shot("review-phone", "ReviewSection");
-            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 900));
+            await ResizeAsync(1440, 900);
             await WaitFor(() => One<Button>("ApproveAndMergeButton") is { Command: { } merge } b && merge.CanExecute(b.CommandParameter), "Approve and merge to be ready");
             Invoke("ApproveAndMergeButton");
             await WaitFor(() => Text("ActionMessage").StartsWith("Merged example/agent-deck#26", StringComparison.Ordinal), "the pull request to be merged");
@@ -180,6 +180,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("ShelfPutBackButton");
             await WaitFor(() => IsShown("ShelfEmpty"), "the Shelf to empty");
             Invoke("CloseShelfButton");
+            await WaitFor(() => !IsShown("ShelfPanel"), "the Shelf to close");
             await WaitFor(() => VisibleCards().Count == 12, "the card back on the board");
         });
 
@@ -203,6 +204,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<ItemsControl>("RuleList").Items.Count == 2, "the two sample rules");
             await Shot("autopilot-triggers");
             One<TextBox>("RuleFilterBox").Text = "key:DECK billing";
+            await WaitFor(() => Text("NewRuleText").Contains("billing", StringComparison.Ordinal), "the new rule to read as typed");
             await WaitFor(() => One<Button>("AddRuleButton").Command is { } add && add.CanExecute(null), "Add rule to be ready");
             Invoke("AddRuleButton");
             await WaitFor(() => One<ItemsControl>("RuleList").Items.Count == 3, "the new rule");
@@ -274,7 +276,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("AutopilotButton");
             await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot");
             await WaitFor(() => Text("SlotsText").Contains("of 8 agents running", StringComparison.Ordinal), "the sample limit of eight agents");
-            One<TextBox>("MaxAgentsBox").Text = "1";
+            await TypeLimitAsync("1");
             Invoke("SaveLimitsButton");
             await WaitFor(() => Text("SlotsText").Contains("of 1 agents running", StringComparison.Ordinal), "the limit to be one");
             Invoke("ToggleTriggersButton");
@@ -288,8 +290,9 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("waiting-for-a-free-slot");
             Invoke("AutopilotButton");
             await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot again");
-            One<TextBox>("MaxAgentsBox").Text = "12";
+            await TypeLimitAsync("12");
             Invoke("SaveLimitsButton");
+            await WaitFor(() => Text("SlotsText").Contains("of 12 agents running", StringComparison.Ordinal), "the limit to be twelve");
             await WaitFor(() => !Text("SlotsText").Contains("waiting for a free slot", StringComparison.Ordinal), "the waiting work to start");
             Invoke("AutopilotBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
@@ -346,6 +349,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Expect(Text("ReportIncluded"), "Also sent: version", "log lines, masked");
             One<TextBox>("ReportSummaryBox").Text = "The feed flickers when it refreshes";
             One<TextBox>("ReportTextBox").Text = "It happens every minute.";
+            await WaitFor(() => Text("ReportTitle") == "Title: The feed flickers when it refreshes", "the title to read as typed");
             Invoke("FileReportButton");
             await WaitFor(() => Text("ReportMessage").StartsWith("Filed DECK-50", StringComparison.Ordinal), "the ticket to be filed");
             Invoke("CloseReportButton");
@@ -401,9 +405,9 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("A narrow window stacks the board", async () =>
         {
-            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));
+            await ResizeAsync(420, 860);
             await WaitFor(() => IsShown("NarrowBoard") && !IsShown("WideBoard"), "the narrow board");
-            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 900));
+            await ResizeAsync(1440, 900);
             await WaitFor(() => IsShown("WideBoard"), "the wide board");
         });
 
@@ -413,7 +417,64 @@ public sealed class UiSelfTest(Window window, string reportPath)
         return _report.ExitCode;
     }
 
-    private Task Check(string name, Func<Task> check) => _report.RunAsync(name, check, Screenshot);
+    private Task Check(string name, Func<Task> check) => _report.RunAsync(name, check, Screenshot, BackToBoardAsync);
+
+    /// <summary>
+    /// Types the agent limit and waits until the screen says it isn't saved yet: the words have reached the model, so
+    /// Save sends them and not the number before.
+    /// </summary>
+    private async Task TypeLimitAsync(string agents)
+    {
+        One<TextBox>("MaxAgentsBox").Text = agents;
+        await WaitFor(() => Text("LimitsUnsavedText") == "Not saved yet.", $"the limit of {agents} to reach the screen's model");
+    }
+
+    /// <summary>
+    /// Resizes the window and waits until the page has been laid out at the new width. A resize lands later than the
+    /// call, so a check that goes on at once can see the old layout, and a second resize can be overtaken by the first.
+    /// </summary>
+    private async Task ResizeAsync(int width, int height)
+    {
+        window.AppWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
+        var root = (FrameworkElement)window.Content!;
+        await WaitFor(() => root.XamlRoot is { RasterizationScale: > 0 } xamlRoot
+            && Math.Abs(root.ActualWidth - (width / xamlRoot.RasterizationScale)) < 24, $"the window to be {width} wide");
+    }
+
+    /// <summary>
+    /// After a failed check, back to where every check starts: the board, at its usual size, with no page or panel over
+    /// it. Without this, one failure left on another page fails every check after it.
+    /// </summary>
+    private async Task BackToBoardAsync()
+    {
+        await ResizeAsync(1440, 900);
+        string[] backs = ["DevicesBackButton", "SettingsBackButton", "AutopilotBackButton"];
+        var until = DateTime.UtcNow + Wait;
+        while (!IsShown("BoardSummary"))
+        {
+            if (DateTime.UtcNow > until)
+            {
+                throw new UiCheckFailed("Waited 20 s to get back to the board.");
+            }
+
+            if (backs.SelectMany(Find).OfType<Button>().FirstOrDefault(b => b.Command?.CanExecute(b.CommandParameter) == true) is { } back)
+            {
+                Press(back);
+                await Task.Delay(500);
+            }
+
+            await Task.Delay(100);
+        }
+
+        string[] panels = ["DetailsPanel", "InboxPanel", "ShelfPanel", "DigestPanel", "ReportPanel", "ActPanel", "NewSessionPanel"];
+        string[] closes = ["CloseDetailsButton", "CloseInboxButton", "CloseShelfButton", "CloseDigestButton", "CloseReportButton", "CloseActionsButton", "CloseNewSessionButton"];
+        foreach (var close in closes.Where(IsShown))
+        {
+            Invoke(close);
+        }
+
+        await WaitFor(() => !panels.Any(IsShown), "every panel to close");
+    }
 
     /// <summary>
     /// With XTREMEAGENTDECK_UI_SHOTS set to a folder, keeps a named picture of the window at this point, for the

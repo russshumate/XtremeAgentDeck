@@ -36,6 +36,39 @@ public class UiTestReportTests
     }
 
     [Test]
+    public async Task A_failed_check_recovers_after_its_screenshot_and_a_passing_one_never_does()
+    {
+        var report = new UiTestReport();
+        var steps = new List<string>();
+        Task Recover()
+        {
+            steps.Add("recover");
+            return Task.CompletedTask;
+        }
+
+        await report.RunAsync("Passes", () => Task.CompletedTask, recover: Recover);
+        await report.RunAsync("Fails", () => throw new UiCheckFailed("Waited 20 s for the inbox."), name =>
+        {
+            steps.Add("screenshot");
+            return Task.FromResult<string?>(null);
+        }, Recover);
+
+        steps.Should().Equal("screenshot", "recover");
+        report.Checks[1].Message.Should().Be("Waited 20 s for the inbox.");
+    }
+
+    [Test]
+    public async Task A_recovery_that_fails_is_told_in_the_check_that_failed()
+    {
+        var report = new UiTestReport();
+
+        await report.RunAsync("Fails", () => throw new UiCheckFailed("Waited 20 s for the inbox."),
+            recover: () => throw new UiCheckFailed("No visible ButtonBase \u201CAutopilotBackButton\u201D."));
+
+        report.Checks.Single().Message.Should().Be("Waited 20 s for the inbox. Then could not get back to the start: No visible ButtonBase \u201CAutopilotBackButton\u201D.");
+    }
+
+    [Test]
     public void No_checks_at_all_is_a_failure() => new UiTestReport().ExitCode.Should().Be(1);
 }
 

@@ -165,12 +165,23 @@ public sealed class HookBroker(TimeProvider time)
     /// <summary>True while the session is stopped and waiting for a reply from a companion.</summary>
     public bool IsWaiting(string sessionId) => _waitingStops.ContainsKey(sessionId);
 
-    /// <summary>Gives a session a reply. Returns true when it was waiting and has it now; false when it gets it at its next stop.</summary>
-    public bool Reply(string sessionId, string text)
+    /// <summary>Gives a reply to a session that is waiting for one. False when it isn't waiting: the reply is not kept.</summary>
+    public bool TryReplyNow(string sessionId, string text)
     {
         if (_waitingStops.TryRemove(sessionId, out var waiting) && waiting.TrySetResult(text))
         {
             Changed?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Gives a session a reply. Returns true when it was waiting and has it now; false when it gets it at its next stop.</summary>
+    public bool Reply(string sessionId, string text)
+    {
+        if (TryReplyNow(sessionId, text))
+        {
             return true;
         }
 
@@ -181,9 +192,8 @@ public sealed class HookBroker(TimeProvider time)
     /// <summary>Redirects a session: delivered at its next tool call or stop.</summary>
     public bool Steer(string sessionId, string text)
     {
-        if (_waitingStops.TryRemove(sessionId, out var waiting) && waiting.TrySetResult(text))
+        if (TryReplyNow(sessionId, text))
         {
-            Changed?.Invoke(this, EventArgs.Empty);
             return true;
         }
 
@@ -534,6 +544,45 @@ public static class HookInstaller
         }
 
         Save(settingsPath, root);
+    }
+
+    /// <summary>
+    /// Points hooks that are already installed at another program, such as the Hub instead of the app. Leaves the file
+    /// alone when there are none, or they belong to a copy with another data folder. True when something changed.
+    /// </summary>
+    public static bool UpdateProgram(string settingsPath, string program)
+    {
+        if (!File.Exists(settingsPath))
+        {
+            return false;
+        }
+
+        var root = Load(settingsPath);
+        var command = CommandFor(program);
+        var changed = false;
+        foreach (var name in Events)
+        {
+            foreach (var entry in (root["hooks"]?[name] as JsonArray)?.Where(IsOurs).ToList() ?? [])
+            {
+                foreach (var hook in (JsonArray)entry!["hooks"]!)
+                {
+                    if (hook?["command"]?.GetValue<string>() is { } old && old != command && AfterMarker(old) == AfterMarker(command))
+                    {
+                        hook["command"] = command;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        if (changed)
+        {
+            Save(settingsPath, root);
+        }
+
+        return changed;
+
+        static string? AfterMarker(string text) => text.IndexOf(Marker, StringComparison.Ordinal) is >= 0 and var at ? text[(at + Marker.Length)..].Trim() : null;
     }
 
     /// <summary>Takes the deck's hooks out, leaving everything else as it was.</summary>

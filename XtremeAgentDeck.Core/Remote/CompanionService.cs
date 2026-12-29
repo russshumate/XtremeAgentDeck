@@ -3,8 +3,9 @@ namespace XtremeAgentDeck.Core.Remote;
 /// <summary>What the host does for one companion once it is let in, however it connected: the board, details and commands.</summary>
 internal static class CompanionService
 {
-    /// <summary>Answers a companion until it leaves. <paramref name="close"/> ends the connection when sending the board fails.</summary>
-    public static async Task RunAsync(HostEngine engine, DeviceRef device, SecureChannel channel, Func<Task> close, CancellationToken ct)
+    /// <summary>Answers a companion until it leaves. <paramref name="close"/> ends the connection when sending the board fails;
+    /// <paramref name="quit"/> closes the Hub, for those who may.</summary>
+    public static async Task RunAsync(HostEngine engine, DeviceRef device, SecureChannel channel, Func<Task> close, CancellationToken ct, Action? quit = null)
     {
         Task? pump = null;
         while (await channel.ReceiveAsync(ct) is { } bytes)
@@ -27,6 +28,10 @@ internal static class CompanionService
                 case DetailsRequest request:
                     var details = await engine.GetDetailsAsync(device, request.SessionId, ct);
                     await SendAsync(new DetailsReply(request.RequestId, details is null ? null : DetailsData.From(details)));
+                    break;
+
+                case QuitHub when quit is not null:
+                    quit();
                     break;
 
                 case CommandRequest request:

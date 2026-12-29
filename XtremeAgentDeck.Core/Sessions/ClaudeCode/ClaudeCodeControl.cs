@@ -89,15 +89,18 @@ public sealed class ClaudeCodeControl(HookBroker broker, ClaudeCodeLauncher laun
 
     public ValueTask<CommandResult> ReplyAsync(SessionCard session, string text, CancellationToken ct)
     {
-        if (broker.Reply(session.Id, text))
+        // Kept for later only when the answer says so: a reply that failed, or that a resumed session already has,
+        // must not turn up again at the session's next stop.
+        const string Sent = "Sent: the agent carries on with your answer.";
+        if (broker.TryReplyNow(session.Id, text))
         {
-            return Ok("Sent: the agent carries on with your answer.");
+            return Ok(Sent);
         }
 
         var running = session.ProcessId > 0 && processes.IsRunning(session.ProcessId);
         if (running && session.Status == SessionStatus.Working)
         {
-            return Ok("Queued: the agent gets it when it finishes what it is doing.");
+            return Ok(broker.Reply(session.Id, text) ? Sent : "Queued: the agent gets it when it finishes what it is doing.");
         }
 
         if (!running)
@@ -119,11 +122,9 @@ public sealed class ClaudeCodeControl(HookBroker broker, ClaudeCodeLauncher laun
     }
 
     public ValueTask<CommandResult> SteerAsync(SessionCard session, string text, CancellationToken ct) =>
-        broker.Steer(session.Id, text)
-            ? Ok("Sent: the agent carries on with your new direction.")
-            : broker.HasHeardFromHooks
-                ? Ok("Queued: the agent gets it at its next step.")
-                : Failed("Install the deck's hooks (Settings on the desktop) to steer sessions from here.");
+        !broker.HasHeardFromHooks ? Failed("Install the deck's hooks (Settings on the desktop) to steer sessions from here.")
+        : broker.Steer(session.Id, text) ? Ok("Sent: the agent carries on with your new direction.")
+        : Ok("Queued: the agent gets it at its next step.");
 
     public ValueTask<CommandResult> InterruptAsync(SessionCard session, CancellationToken ct)
     {

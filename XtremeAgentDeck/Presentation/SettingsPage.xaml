@@ -163,7 +163,7 @@
 
         <!-- Connections: one row per service the app reads from. Only the host keeps tokens. -->
         <StackPanel Spacing="8" AutomationProperties.AutomationId="ConnectionsSection"
-                    Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
+                    Visibility="{Binding HasConnections, Converter={StaticResource BoolToVisibility}}">
           <TextBlock Text="Connections" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="The services that feed your work. Tokens are kept in this computer's secure store and are never shown again."
                      Style="{StaticResource CaptionTextBlockStyle}"

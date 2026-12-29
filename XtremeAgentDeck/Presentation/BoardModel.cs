@@ -111,6 +111,12 @@ public partial record BoardModel(
         await ShelfOpen.UpdateAsync(_ => open, ct);
     }
 
+    /// <summary>
+    /// Hides the Shelf. Its close button uses this, not the toggle: a late toggle would open it again over whatever
+    /// opened since.
+    /// </summary>
+    public async ValueTask CloseShelf(CancellationToken ct) => await ShelfOpen.UpdateAsync(_ => false, ct);
+
     /// <summary>Puts a session on the Shelf: off the board, still running, until you put it back.</summary>
     public async ValueTask ShelveCard(string id, CancellationToken ct)
     {
@@ -438,7 +444,7 @@ public partial record BoardModel(
 
     /// <summary>What the empty feed says.</summary>
     public IFeed<string> FeedEmptyText => Feed.Combine(ScopedFeed, FilteredFeed).Select(x =>
-        Runtime.IsCompanion ? "The feed shows on your desktop, where its connections and tokens are."
+        !Runtime.IsOnThisMachine ? "The feed shows on your desktop, where its connections and tokens are."
         : !x.Item1.Sources.Any(s => s.IsConnected) ? x.Item1.EmptyText
         : x.Item2.Filter switch
         {
@@ -448,7 +454,7 @@ public partial record BoardModel(
         });
 
     /// <summary>How each source is doing.</summary>
-    public IFeed<string> FeedStatus => ScopedFeed.Select(f => Runtime.IsCompanion ? "" : f.StatusText);
+    public IFeed<string> FeedStatus => ScopedFeed.Select(f => !Runtime.IsOnThisMachine ? "" : f.StatusText);
 
     /// <summary>How many items the Feed column shows.</summary>
     public IFeed<int> FeedCount => FilteredFeed.Select(f => f.Items.Count);
@@ -611,6 +617,11 @@ public partial record BoardModel(
 
     /// <summary>What you did, what you expected and what happened instead.</summary>
     public IState<string> ReportText => State<string>.Value(this, () => "");
+
+    /// <summary>The ticket's title as it will be filed, or what is missing before it can be.</summary>
+    public IFeed<string> ReportTitle => ReportSummary.Select(s => string.IsNullOrWhiteSpace(s)
+        ? "Say in one line what went wrong: it becomes the ticket's title."
+        : $"Title: {s.Trim()}");
 
     /// <summary>How filing the report went.</summary>
     public IState<string> ReportMessage => State<string>.Value(this, () => "");
@@ -881,6 +892,9 @@ public partial record BoardModel(
 
         await InboxOpen.UpdateAsync(_ => open, ct);
     }
+
+    /// <summary>Closes the inbox; never opens it, however late it runs.</summary>
+    public async ValueTask CloseInbox(CancellationToken ct) => await InboxOpen.UpdateAsync(_ => false, ct);
 
     /// <summary>Approves a waiting step: the agent goes ahead.</summary>
     public async ValueTask Approve(string approvalId, CancellationToken ct) => await Decide(approvalId, true, ct);
@@ -1347,6 +1361,9 @@ public partial record BoardModel(
 
     /// <summary>True when this board is the host's own.</summary>
     public bool IsHost => Runtime.IsHost;
+
+    /// <summary>True when the feed's connections are kept on this machine.</summary>
+    public bool HasConnections => Runtime.IsOnThisMachine;
 
     /// <summary>On a companion: which host it reads, and whether it is connected right now.</summary>
     public IFeed<string> LinkText => Feed.AsyncEnumerable(WatchLink);

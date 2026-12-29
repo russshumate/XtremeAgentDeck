@@ -168,6 +168,9 @@ public partial record SettingsModel(
     /// <summary>True on a companion: it is paired with a host and keeps no tokens of its own.</summary>
     public bool IsCompanion => Runtime.IsCompanion;
 
+    /// <summary>True when the feed's connections are kept on this machine, by this app or beside the Hub.</summary>
+    public bool HasConnections => Runtime.IsOnThisMachine;
+
     /// <summary>Opens the host's Devices screen: pairing, and the paired devices.</summary>
     public async ValueTask OpenDevices(CancellationToken ct) => await Navigator.NavigateRouteAsync(this, "Devices", cancellation: ct);
 
