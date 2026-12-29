@@ -211,6 +211,7 @@ public partial class App : Application
                 .UseNavigation(ReactiveViewModelMappings.ViewModelMappings, RegisterRoutes)
             );
         MainWindow = builder.Window;
+        MainWindow.Title = WorktreeName.AddTo("XtremeAgentDeck", AppContext.BaseDirectory);
 
         #if DEBUG
         MainWindow.UseStudio();
