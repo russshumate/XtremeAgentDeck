@@ -472,6 +472,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("The dashboard opens beside the feed with the key figures on top, follows the range and the scope, and pops out", async () =>
         {
+            await ClearNotificationsAsync();
             Invoke("DashboardButton");
             await WaitFor(() => IsShown("Dashboard") && VisibleCards().Count == 0, "the dashboard in place of the board");
             await WaitFor(() => Find("KeyFigure").Count() >= 4, "the key figures");
