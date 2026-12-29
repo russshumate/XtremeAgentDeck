@@ -190,6 +190,7 @@ public sealed class PopOutWindows
             "board" => (1200, 850),
             "details" => (560, 900),
             "inbox" => (480, 800),
+            "dashboard" => (1100, 900),
             _ => (440, 900),
         };
         var place = new ScreenRect(position.X + size.Width - (width / 2), position.Y + (40 * (_open.Count + 1)), width, height);
@@ -267,6 +268,7 @@ public sealed class PopOutWindows
         "feed" => "PoppedFeedTemplate",
         "inbox" => "InboxListTemplate",
         "details" => "PoppedDetailsTemplate",
+        "dashboard" => "PoppedDashboardTemplate",
         _ => "",
     };
 

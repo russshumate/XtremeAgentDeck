@@ -207,6 +207,13 @@ public sealed class UsageTracker(TimeZoneInfo? zone = null)
         o.ValueKind == JsonValueKind.Object && o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }
 
+/// <summary>Something that knows what one session cost on each day: what the dashboard's history keeps.</summary>
+public interface ISessionSpend
+{
+    /// <summary>What the session cost on each day it ran; null when it can't say.</summary>
+    IReadOnlyDictionary<DateOnly, decimal>? SpendByDay(Board.SessionCard card);
+}
+
 /// <summary>Something that knows what the agents cost on a day: what the daily spend limit is checked against.</summary>
 public interface ISpendMeter
 {

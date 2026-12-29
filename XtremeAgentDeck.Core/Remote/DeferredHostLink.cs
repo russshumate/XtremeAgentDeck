@@ -86,6 +86,9 @@ public sealed class DeferredHostLink : IHostLink
     public async ValueTask<SessionDetails?> GetDetailsAsync(string sessionId, CancellationToken ct) =>
         Current is { } link ? await link.GetDetailsAsync(sessionId, ct) : null;
 
+    public async ValueTask<Dashboard.DailyHistory?> GetHistoryAsync(DateTimeOffset from, CancellationToken ct) =>
+        Current is { } link ? await link.GetHistoryAsync(from, ct) : null;
+
     public async ValueTask<CommandResult> SendAsync(HostCommand command, CancellationToken ct) =>
         Current is { } link ? await link.SendAsync(command, ct) : CommandResult.Failed("This device isn't paired with a host yet.");
 }

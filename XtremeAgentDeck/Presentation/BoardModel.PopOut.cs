@@ -50,6 +50,11 @@ public partial record BoardModel
             await InboxOpen.UpdateAsync(_ => false, ct);
         }
 
+        if (view == "dashboard")
+        {
+            await DashboardOpen.UpdateAsync(_ => false, ct);
+        }
+
         PopOutRequests.Ask(view);
     }
 
@@ -68,6 +73,7 @@ public partial record BoardModel
         "feed" => FeedPoppedOut,
         "inbox" => InboxPoppedOut,
         "details" => DetailsPoppedOut,
+        "dashboard" => DashboardPoppedOut,
         _ => null,
     };
 }

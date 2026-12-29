@@ -58,6 +58,12 @@ public sealed record PullRequestInfo(string Repository, int Number, string Url, 
     public string DeployedTo { get; init; } = "";
 
     public DateTimeOffset? DeployedAt { get; init; }
+
+    /// <summary>When it was opened, when the host says.</summary>
+    public DateTimeOffset? OpenedAt { get; init; }
+
+    /// <summary>When it was merged, when the host says.</summary>
+    public DateTimeOffset? MergedAt { get; init; }
 }
 
 /// <summary>

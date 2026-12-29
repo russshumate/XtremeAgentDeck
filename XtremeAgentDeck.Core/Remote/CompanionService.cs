@@ -30,6 +30,11 @@ internal static class CompanionService
                     await SendAsync(new DetailsReply(request.RequestId, details is null ? null : DetailsData.From(details)));
                     break;
 
+                case HistoryRequest request:
+                    var history = await engine.GetHistoryAsync(device, request.From, ct);
+                    await SendAsync(new HistoryReply(request.RequestId, history));
+                    break;
+
                 case QuitHub when quit is not null:
                     quit();
                     break;

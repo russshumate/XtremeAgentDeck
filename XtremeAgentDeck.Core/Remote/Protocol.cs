@@ -94,6 +94,7 @@ public sealed record DetailsData(
 [JsonDerivedType(typeof(Welcome), "welcome")]
 [JsonDerivedType(typeof(HostStatus), "status")]
 [JsonDerivedType(typeof(AutopilotUpdate), "autopilot")]
+[JsonDerivedType(typeof(HistoryReply), "history")]
 public abstract record HostMessage;
 
 /// <summary>A board update: either the whole board or the changes since a version the companion has.</summary>
@@ -111,6 +112,9 @@ public sealed record BoardDelta(long FromVersion, long Version, ImmutableList<Ca
 
 /// <summary>The answer to a <see cref="DetailsRequest"/>; no details when the session is gone.</summary>
 public sealed record DetailsReply(int RequestId, DetailsData? Details) : HostMessage;
+
+/// <summary>The answer to a <see cref="HistoryRequest"/>: the daily history from the day asked; none when the host keeps none.</summary>
+public sealed record HistoryReply(int RequestId, Dashboard.DailyHistory? History) : HostMessage;
 
 /// <summary>How a command went.</summary>
 public sealed record CommandReply(int RequestId, CommandResult Result) : HostMessage;
@@ -157,6 +161,7 @@ public sealed record HostNotice(string Kind, string Text) : HostMessage
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "t")]
 [JsonDerivedType(typeof(Subscribe), "watch")]
 [JsonDerivedType(typeof(DetailsRequest), "details?")]
+[JsonDerivedType(typeof(HistoryRequest), "history?")]
 [JsonDerivedType(typeof(CommandRequest), "do")]
 [JsonDerivedType(typeof(Introduce), "hello")]
 [JsonDerivedType(typeof(QuitHub), "quit")]
@@ -174,6 +179,9 @@ public sealed record Subscribe(long SinceVersion) : CompanionMessage;
 
 /// <summary>Asks for one session's details.</summary>
 public sealed record DetailsRequest(int RequestId, string SessionId) : CompanionMessage;
+
+/// <summary>Asks for the daily history: what was open on <paramref name="From"/>, and everything since.</summary>
+public sealed record HistoryRequest(int RequestId, DateTimeOffset From) : CompanionMessage;
 
 /// <summary>Asks the host to do something.</summary>
 public sealed record CommandRequest(int RequestId, HostCommand Command) : CompanionMessage;
@@ -401,6 +409,7 @@ public sealed record Approval(
 [JsonSerializable(typeof(HostMessage))]
 [JsonSerializable(typeof(CompanionMessage))]
 [JsonSerializable(typeof(HostCommand))]
+[JsonSerializable(typeof(Dashboard.DailyHistory))]
 public sealed partial class ProtocolJson : JsonSerializerContext;
 
 /// <summary>Asks the Hub to close. Heard only at its local door: from any other device it does nothing.</summary>

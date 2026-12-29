@@ -16,7 +16,7 @@ public readonly record struct ScreenRect(int X, int Y, int Width, int Height)
 }
 
 /// <summary>Where a popped-out view's window was: which view, and its place and size.</summary>
-/// <param name="View">"board", "feed", "inbox" or "details".</param>
+/// <param name="View">"board", "feed", "inbox", "details" or "dashboard".</param>
 public sealed record PopOutPlacement(string View, ScreenRect Place);
 
 /// <summary>The views popped out into windows of their own, kept for the next start.</summary>
@@ -27,7 +27,7 @@ public sealed record PopOutSettings
     public ImmutableList<PopOutPlacement> Windows { get; init; } = [];
 
     /// <summary>The views that can pop out, in the order they are restored.</summary>
-    public static ImmutableList<string> Views { get; } = ["board", "feed", "inbox", "details"];
+    public static ImmutableList<string> Views { get; } = ["board", "feed", "inbox", "details", "dashboard"];
 
     public PopOutPlacement? For(string view) => Windows.FirstOrDefault(w => w.View == view);
 
@@ -45,6 +45,7 @@ public sealed record PopOutSettings
         "feed" => "Feed",
         "inbox" => "Approvals",
         "details" => "Session details",
+        "dashboard" => "Dashboard",
         _ => view,
     };
 }

@@ -470,6 +470,168 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => pops.Open.Count == 0 && pops.Saved.Windows.Count == 0, "every window closed and forgotten");
         });
 
+        await Check("The dashboard opens beside the feed with the key figures on top, follows the range and the scope, and pops out", async () =>
+        {
+            await ClearNotificationsAsync();
+            Invoke("DashboardButton");
+            await WaitFor(() => IsShown("Dashboard") && VisibleCards().Count == 0, "the dashboard in place of the board");
+            await WaitFor(() => Find("KeyFigure").Count() >= 4, "the key figures");
+            Expect(Text("DashboardHeading"), "Last 7 days", "All sessions");
+            var figures = Find("KeyFigure").Select(AutomationProperties.GetName).ToList();
+            Same(figures.Any(f => f.StartsWith("Tickets closed: ", StringComparison.Ordinal) && !f.StartsWith("Tickets closed: 0", StringComparison.Ordinal)), true, "tickets closed in the last 7 days");
+            Same(figures.Any(f => f.StartsWith("Sessions run: ", StringComparison.Ordinal)), true, "sessions run");
+            var week = Find("KeyFigureValue").OfType<TextBlock>().First().Text;
+            One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 30 days";
+            await WaitFor(() => Text("DashboardHeading").StartsWith("Last 30 days", StringComparison.Ordinal), "the 30-day range");
+            await WaitFor(() => int.Parse(Find("KeyFigureValue").OfType<TextBlock>().First().Text) > int.Parse(week), "more tickets closed in 30 days than in 7");
+            One<ComboBox>("DashboardRangePicker").SelectedItem = "Custom";
+            await WaitFor(() => IsShown("DashboardFrom") && IsShown("DashboardTo"), "the two dates of a custom range");
+            One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 7 days";
+            await Shot("dashboard");
+
+            var pops = PopOutWindows.Current ?? throw new UiCheckFailed("No pop-out windows on this desktop.");
+            Invoke("PopOutDashboardButton");
+            await WaitFor(() => pops.Open.ContainsKey("dashboard") && !IsShown("Dashboard") && VisibleCards().Count > 0, "the dashboard in a window of its own, the board back");
+            await WaitFor(() => In(pops.Open["dashboard"]).OfType<FrameworkElement>().Count(e => AutomationProperties.GetAutomationId(e) == "KeyFigure") >= 4, "the key figures there");
+            pops.Close("dashboard");
+            await WaitFor(() => !pops.Open.ContainsKey("dashboard") && pops.Saved.Windows.Count == 0, "the dashboard window closed and forgotten");
+            Invoke("DashboardButton");
+            await WaitFor(() => IsShown("Dashboard"), "the dashboard in the main window again");
+            NoNameless("the dashboard");
+            Invoke("DashboardButton");
+            await WaitFor(() => !IsShown("Dashboard") && VisibleCards().Count > 0, "the board again");
+        });
+
+        await Check("Dashboard: tickets closed per day, with the average, and a day's tickets listed when it is picked", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("TicketsClosedSection");
+            Same(chart.Bars.Count, 7, "days in the tickets chart");
+            Same(chart.Reference is > 0, true, "an average line");
+            Expect(Text("ChartSummary"), "tickets closed in 7 days", "a day on average");
+            var control = One<Controls.BarChart>("Chart");
+            var busy = chart.Bars.FindLastIndex(b => b.Values[0] > 0);
+            control.Select(busy);
+            await WaitFor(() => Find("ChartPickedDay").OfType<TextBlock>().First().Text.Contains("DECK-", StringComparison.Ordinal), "the picked day's tickets");
+            Same(Find("ChartDay").Count(e => AutomationProperties.GetName(e).Contains("closed", StringComparison.Ordinal)) >= 7, true, "every day named for screen readers");
+            await Shot("dashboard-tickets-closed", "TicketsClosedSection");
+        });
+
+        await Check("Dashboard: tickets opened versus closed, with the backlog as a line", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("OpenedClosedSection");
+            Same(string.Join(",", chart.Series.Select(s => s.Name)), "Opened,Closed", "series");
+            Same(chart.HasLine && chart.Line.All(v => v > 0), true, "a backlog line on every day");
+            Same(chart.Summary.Contains("the backlog went from", StringComparison.Ordinal), true, "the backlog in words");
+            await Shot("dashboard-opened-closed", "OpenedClosedSection");
+        });
+
+        await Check("Dashboard: agent sessions per day, the most at once, and how each ended", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("SessionsSection");
+            Same(string.Join(",", chart.Series.Select(s => s.Name)), "Started,Finished", "series");
+            Same(chart.Line.Max() >= 3, true, "three or more at once on the busiest day");
+            var endings = Find("BreakdownText").OfType<TextBlock>().Select(t => t.Text).ToList();
+            Same(endings.Any(t => t.StartsWith("Merged ", StringComparison.Ordinal)) && endings.Any(t => t.StartsWith("Abandoned ", StringComparison.Ordinal)), true, "the endings");
+            await Shot("dashboard-sessions", "SessionsSection");
+        });
+
+        await Check("Dashboard: pull requests opened and merged per day, and how often checks passed on the first run", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("PullRequestsSection");
+            Same(string.Join(",", chart.Series.Select(s => s.Name)), "Opened,Merged", "series");
+            Same(chart.Bars.Sum(b => b.Values[1]) > 0, true, "pull requests merged in the last 7 days");
+            Expect(Text("CheckPassText"), "Checks passed on the first run for", "%");
+            Same(Find("KeyFigure").Any(f => AutomationProperties.GetName(f).StartsWith("Checks passed first time: ", StringComparison.Ordinal)), true, "the pass rate among the key figures");
+            await Shot("dashboard-pull-requests", "PullRequestsSection");
+        });
+
+        await Check("Dashboard: time to finish a ticket and a session, as a median and a spread, with the slowest listed", async () =>
+        {
+            await OpenDashboardAsync();
+            var measures = Find("TimeMeasure").Select(AutomationProperties.GetName).ToList();
+            Same(measures.Count, 2, "time measures");
+            Same(measures[0].StartsWith("Ticket cycle time: ", StringComparison.Ordinal) && measures[0].Contains("median", StringComparison.Ordinal), true, "the ticket cycle time");
+            Same(measures[1].StartsWith("Session length: ", StringComparison.Ordinal) && measures[1].Contains("half took between", StringComparison.Ordinal), true, "the session length's spread");
+            Same(Find("TimeMeasureSlowest").OfType<ItemsControl>().All(i => i.Items.Count is > 0 and <= 5), true, "the slowest listed");
+            await Shot("dashboard-time-to-finish", "TimeToFinishSection");
+        });
+
+        await Check("Dashboard: time waiting on you, per day and per session", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("WaitingSection");
+            Same(chart.Format, Core.Dashboard.ChartFormat.Minutes, "minutes on the waiting chart");
+            Same(chart.Bars.Count(b => b.Values[0] > 0) >= 4, true, "waits on most days");
+            Expect(chart.Summary, "Sessions waited on you", "at the median");
+            Same(One<ItemsControl>("LongestWaits").Items.Count is > 0 and <= 5, true, "the sessions that waited longest");
+            Same(Find("KeyFigure").Any(f => AutomationProperties.GetName(f).StartsWith("Waiting on you: ", StringComparison.Ordinal)), true, "the time waiting among the key figures");
+            await Shot("dashboard-waiting-on-you", "WaitingSection");
+        });
+
+        await Check("Dashboard: agent usage and cost per day, with the daily spend limit as a line, and per project", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("CostSection");
+            Same(chart.Format, Core.Dashboard.ChartFormat.Money, "money on the cost chart");
+            Same(chart.Reference, 25.0, "the sample host's daily limit of $25 as the line");
+            Same(chart.LineName, "Agent hours", "agent hours over the bars");
+            Same(chart.Bars.Count(b => b.Values[0] > 0) >= 5, true, "cost on most days");
+            var projects = One<ItemsControl>("CostByProject").Items.Count;
+            Same(projects, 3, "the three sample projects' costs");
+            await Shot("dashboard-cost", "CostSection");
+        });
+
+        await Check("Dashboard: the same measures split by project", async () =>
+        {
+            await OpenDashboardAsync();
+            var rows = Find("ProjectRow").Select(AutomationProperties.GetName).ToList();
+            Same(rows.Count, 3, "the three sample projects");
+            Same(rows[0].StartsWith("agent-deck: ", StringComparison.Ordinal), true, "the busiest project first");
+            Same(rows.All(r => r.Contains("tickets closed", StringComparison.Ordinal) && r.Contains("of agent time", StringComparison.Ordinal)), true, "each project's measures");
+            await Shot("dashboard-by-project", "ProjectsSection");
+        });
+
+        await Check("Dashboard: a summary of the week copies as text for a check-in", async () =>
+        {
+            await OpenDashboardAsync();
+            var summary = One<TextBox>("SummaryText").Text;
+            Expect(summary, "Week of", "tickets closed", "agent sessions run", "pull requests merged", "Agent cost: $", "Shipped:");
+            Invoke("CopySummaryButton");
+            await WaitFor(() => Text("SummaryMessage").StartsWith("Copied", StringComparison.Ordinal), "the summary to be copied");
+            static string Words(string text) => string.Join(' ', text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
+            Same(Words(TextClipboard.LastCopied), Words(summary), "what was copied");
+            await Shot("dashboard-weekly-summary", "SummarySection");
+        });
+
+        await Check("Dashboard on a phone: a tab beside Board and Feed, key figures first, then one chart per screen", async () =>
+        {
+            await ClearNotificationsAsync();
+            await ResizeAsync(420, 860);
+            await WaitFor(() => IsShown("DashboardTabButton"), "the Dashboard tab");
+            Invoke("DashboardTabButton");
+            await WaitFor(() => IsShown("Dashboard") && IsShown("BoardTabButton") && VisibleCards().Count == 0, "the dashboard under the tabs");
+            var pager = One<Controls.DashboardPager>("DashboardPager");
+            await WaitFor(() => pager.IsPaged && IsShown("DashboardNextButton"), "one section at a time");
+            Same(pager.Titles.First(), "Key figures", "the key figures first");
+            Same(pager.Index, 0, "the first page");
+            await WaitFor(() => Find("KeyFigure").Count() >= 4 && !IsShown("TicketsClosedSection"), "only the key figures");
+            await Shot("dashboard-phone-key-figures");
+            Invoke("DashboardNextButton");
+            await WaitFor(() => IsShown("TicketsClosedSection") && !IsShown("KeyFigures") && Text("DashboardPage").StartsWith("Tickets closed · 2 of", StringComparison.Ordinal), "the first chart on a screen of its own");
+            await Shot("dashboard-phone-chart");
+            pager.Show(pager.Titles.Count - 1);
+            await WaitFor(() => IsShown("SummarySection") && !One<Button>("DashboardNextButton").IsEnabled, "the last page, with no Next");
+            NoNameless("the dashboard on a phone");
+            Invoke("BoardTabButton");
+            await WaitFor(() => !IsShown("Dashboard") && VisibleCards().Count > 0, "the board tab again");
+            await ResizeAsync(1440, 900);
+            await WaitFor(() => IsShown("WideBoard") && VisibleCards().Count > 0, "the wide board");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)
@@ -651,7 +813,20 @@ public sealed class UiSelfTest(Window window, string reportPath)
         return _report.ExitCode;
     }
 
-    private Task Check(string name, Func<Task> check) => _report.RunAsync(name, check, Screenshot, BackToBoardAsync);
+    /// <summary>
+    /// Runs a check. With XTREMEAGENTDECK_UI_ONLY set to some words, only the checks whose names have them run (and the
+    /// first, which waits for the board): for working on a few checks without running them all.
+    /// </summary>
+    private Task Check(string name, Func<Task> check)
+    {
+        var only = Environment.GetEnvironmentVariable("XTREMEAGENTDECK_UI_ONLY");
+        if (only is { Length: > 0 } && _report.Count > 0 && !name.Contains(only, StringComparison.OrdinalIgnoreCase))
+        {
+            return Task.CompletedTask;
+        }
+
+        return _report.RunAsync(name, check, Screenshot, BackToBoardAsync);
+    }
 
     /// <summary>
     /// Types the agent limit and waits until the screen says it isn't saved yet: the words have reached the model, so
@@ -703,6 +878,11 @@ public sealed class UiSelfTest(Window window, string reportPath)
             }
 
             await Task.Delay(100);
+        }
+
+        if (IsShown("DashboardHost"))
+        {
+            Invoke("DashboardButton");
         }
 
         string[] panels = ["WelcomePanel", "DetailsPanel", "InboxPanel", "ShelfPanel", "DigestPanel", "ReportPanel", "ActPanel", "NewSessionPanel"];
@@ -865,6 +1045,28 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
     private void InvokeCard(string title) =>
         Press(VisibleCards().FirstOrDefault(b => b.DataContext is CardView { Title: var t } && t == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
+
+    /// <summary>Opens the dashboard in the main window, at its usual range, and waits for its figures.</summary>
+    private async Task OpenDashboardAsync()
+    {
+        await ClearNotificationsAsync();
+        if (!IsShown("Dashboard"))
+        {
+            Invoke("DashboardButton");
+        }
+
+        await WaitFor(() => IsShown("Dashboard") && Find("KeyFigure").Count() >= 4, "the dashboard");
+        One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 7 days";
+        await WaitFor(() => Text("DashboardHeading").StartsWith("Last 7 days", StringComparison.Ordinal), "the last 7 days");
+    }
+
+    /// <summary>The chart drawn in a section of the dashboard.</summary>
+    private Core.Dashboard.Chart ChartIn(string section)
+    {
+        var root = One<FrameworkElement>(section);
+        return All(root).OfType<Controls.BarChart>().Where(IsVisible).Select(c => Controls.BarChart.Unwrap(c.Chart)).FirstOrDefault(c => c is not null)
+            ?? throw new UiCheckFailed($"No chart drawn in \u201C{section}\u201D.");
+    }
 
     /// <summary>Dismisses the notifications left on screen by earlier checks, so a picture shows what is under them.</summary>
     private async Task ClearNotificationsAsync()

@@ -40,7 +40,14 @@ public sealed partial record GitHubSettings
 /// <summary>An issue (or pull request) as the feed needs it.</summary>
 public sealed record GitHubIssue(
     string Repository, int Number, string Title, string Body, string State, string Author, ImmutableList<string> Assignees,
-    ImmutableList<string> Labels, DateTimeOffset Updated, string Url, bool IsPullRequest);
+    ImmutableList<string> Labels, DateTimeOffset Updated, string Url, bool IsPullRequest)
+{
+    /// <summary>When it was opened.</summary>
+    public DateTimeOffset? Created { get; init; }
+
+    /// <summary>When it was closed; null while open.</summary>
+    public DateTimeOffset? Closed { get; init; }
+}
 
 /// <summary>Something went wrong with GitHub, in words fit to show.</summary>
 public sealed class GitHubException(string message, HttpStatusCode? status = null, Exception? inner = null) : Exception(message, inner)
@@ -150,7 +157,11 @@ public sealed class GitHubClient(HttpClient http)
                 Names(i, "labels", "name"),
                 DateTimeOffset.TryParse(Text(i, "updated_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at : DateTimeOffset.MinValue,
                 url,
-                i.TryGetProperty("pull_request", out var pr) && pr.ValueKind == JsonValueKind.Object));
+                i.TryGetProperty("pull_request", out var pr) && pr.ValueKind == JsonValueKind.Object)
+            {
+                Created = DateTimeOffset.TryParse(Text(i, "created_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var created) ? created : null,
+                Closed = DateTimeOffset.TryParse(Text(i, "closed_at"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var closed) ? closed : null,
+            });
         }
 
         return list;

@@ -511,10 +511,18 @@ public partial record BoardModel(
     public async ValueTask ToggleFeed(CancellationToken ct) => await FeedOpen.UpdateAsync(open => !open, ct);
 
     /// <summary>On a phone: shows the board tab.</summary>
-    public async ValueTask ShowBoardTab(CancellationToken ct) => await PhoneFeedTab.UpdateAsync(_ => false, ct);
+    public async ValueTask ShowBoardTab(CancellationToken ct)
+    {
+        await DashboardOpen.UpdateAsync(_ => false, ct);
+        await PhoneFeedTab.UpdateAsync(_ => false, ct);
+    }
 
     /// <summary>On a phone: shows the feed tab.</summary>
-    public async ValueTask ShowFeedTab(CancellationToken ct) => await PhoneFeedTab.UpdateAsync(_ => true, ct);
+    public async ValueTask ShowFeedTab(CancellationToken ct)
+    {
+        await DashboardOpen.UpdateAsync(_ => false, ct);
+        await PhoneFeedTab.UpdateAsync(_ => true, ct);
+    }
 
     /// <summary>What the search box holds. Every word must appear somewhere on a card.</summary>
     public IState<string> Search => State<string>.Value(this, () => "");

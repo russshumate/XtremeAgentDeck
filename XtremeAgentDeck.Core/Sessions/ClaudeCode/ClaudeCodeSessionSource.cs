@@ -36,12 +36,16 @@ public sealed record ClaudeCodeOptions
 /// <c>projects/&lt;folder&gt;/&lt;session&gt;.jsonl</c> for each session's transcript.
 /// It only reads; it never changes those files.
 /// </summary>
-public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMeter
+public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMeter, ISessionSpend
 {
     private readonly UsageTracker _usage = new();
 
     /// <summary>The estimated cost of every session's model calls on a day, from the usage in their transcripts.</summary>
     public decimal SpentOn(DateTimeOffset day) => _usage.SpentOn(_usage.DayOf(day));
+
+    /// <summary>What a session cost on each day, from the usage in its transcript.</summary>
+    public IReadOnlyDictionary<DateOnly, decimal>? SpendByDay(SessionCard card) =>
+        _transcripts.TryGetValue(card.Id, out var path) && File.Exists(path) ? _usage.Read(path).ByDay : null;
 
     /// <summary>The card with what its session cost so far, from the usage its transcript records.</summary>
     private SessionCard WithCost(SessionCard card, string? path) =>

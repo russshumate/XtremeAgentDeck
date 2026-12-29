@@ -9,7 +9,7 @@ namespace XtremeAgentDeck.Core.Feed;
 /// assigned to you, the ones that mention you, the pull requests you are asked to review, and lately changed
 /// issues you are part of. An issue's repository ties it to the scope with that repository.
 /// </summary>
-public sealed partial class GitHubFeedSource(GitHubConnection connection, GitHubClient client, TimeProvider? time = null) : IFeedSource, IFeedActions
+public sealed partial class GitHubFeedSource(GitHubConnection connection, GitHubClient client, TimeProvider? time = null) : IFeedSource, IFeedActions, ITicketHistory
 {
     /// <summary>The repository and number of an item from this source ("github:owner/name#12").</summary>
     public static (string Repository, int Number)? IssueOf(FeedItem item)
@@ -126,6 +126,52 @@ public sealed partial class GitHubFeedSource(GitHubConnection connection, GitHub
             return FeedFetch.Failed(e.Message);
         }
     }
+
+    /// <summary>The searches for the history: issues opened since a day, closed since it, and still open.</summary>
+    public static IReadOnlyList<string> HistorySearches(IReadOnlyCollection<string> repositories, DateTimeOffset since)
+    {
+        var repos = string.Concat(repositories.Where(r => GitHubSettings.RepositoryName().IsMatch(r)).Select(r => $" repo:{r}"));
+        var day = since.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return repos.Length == 0 ? [] : [$"is:issue created:>={day}{repos}", $"is:issue closed:>={day}{repos}", $"is:issue is:open{repos}"];
+    }
+
+    public async ValueTask<IReadOnlyList<Dashboard.TicketFact>?> HistoryAsync(IReadOnlyList<Board.BoardScope> scopes, DateTimeOffset since, CancellationToken ct)
+    {
+        if (await connection.GetSignInAsync(ct) is not { } signIn)
+        {
+            return null;
+        }
+
+        try
+        {
+            var found = new Dictionary<string, Dashboard.TicketFact>(StringComparer.OrdinalIgnoreCase);
+            foreach (var search in HistorySearches(signIn.Settings.Repositories, since))
+            {
+                foreach (var issue in await client.SearchAsync(signIn.Token, search, 100, ct))
+                {
+                    if (!issue.IsPullRequest && HistoryOf(issue) is { } fact)
+                    {
+                        found[fact.Key] = fact;
+                    }
+                }
+            }
+
+            return [.. found.Values];
+        }
+        catch (GitHubException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>An issue as the history keeps it; null when GitHub didn't say when it was opened.</summary>
+    public static Dashboard.TicketFact? HistoryOf(GitHubIssue issue) => issue.Created is { } created
+        ? new Dashboard.TicketFact(KeyOf(issue.Repository, issue.Number), issue.Title, "GitHub", issue.Repository.Split('/')[^1], created)
+        {
+            ClosedAt = issue.State == "closed" ? issue.Closed ?? issue.Updated : null,
+            Url = issue.Url,
+        }
+        : null;
 
     /// <summary>
     /// The key an issue's branch is named after: its repository's name and number ("agent-deck-12"), shown as

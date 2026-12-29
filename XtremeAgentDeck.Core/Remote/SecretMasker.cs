@@ -119,6 +119,14 @@ public sealed partial class SecretMasker
             : null,
     };
 
+    /// <summary>The daily history with every title, folder and branch in it masked.</summary>
+    public Dashboard.DailyHistory Mask(Dashboard.DailyHistory history) => history with
+    {
+        Tickets = [.. history.Tickets.Select(t => t with { Title = Mask(t.Title), Project = Mask(t.Project) })],
+        Sessions = [.. history.Sessions.Select(s => s with { Title = Mask(s.Title), Project = Mask(s.Project), Folder = Mask(s.Folder), Branch = Mask(s.Branch) })],
+        PullRequests = [.. history.PullRequests.Select(p => p with { Title = Mask(p.Title), Project = Mask(p.Project), Folder = Mask(p.Folder), Branch = Mask(p.Branch) })],
+    };
+
     public Approval Mask(Approval approval) => approval with
     {
         Title = Mask(approval.Title),
@@ -136,6 +144,7 @@ public sealed partial class SecretMasker
         ApprovalsUpdate a => a with { Approvals = [.. a.Approvals.Select(Mask)] },
         CommandReply r => r with { Result = r.Result with { Message = Mask(r.Result.Message) } },
         HostNotice n => n with { Text = Mask(n.Text) },
+        HistoryReply { History: { } history } h => h with { History = Mask(history) },
         _ => message,
     };
 

@@ -114,3 +114,21 @@ Phase 5, polish: keyboard and screen readers, high contrast and reduced motion, 
 - `high-contrast-settings-display.png`: Settings > Display in high contrast.
 - `popped-out-details.png`: a card's details in a window of their own, following the card opened on the board.
 - `popped-out-feed.png`: the Feed in a window of its own, live.
+
+## 2026-12-29-dashboard
+
+Phase 6, the productivity dashboard, built the same day as Phase 5, so in a folder of its own to leave the Phase 5 shots as they were. All shots use the made-up sample sessions and their six weeks of made-up history (`--sample-sessions`), taken by the app's own UI checks (`XTREMEAGENTDECK_UI_SHOTS`); the high contrast one also with `--high-contrast`.
+
+- `dashboard.png`: the dashboard beside the Feed: the range, the scope and the key figures.
+- `dashboard-tickets-closed.png`: tickets closed per day with the average, and a picked day's tickets listed.
+- `dashboard-opened-closed.png`: tickets opened and closed each day, with the open backlog as a line.
+- `dashboard-sessions.png`: agent sessions started and finished, the most at once, and how they ended.
+- `dashboard-pull-requests.png`: pull requests opened and merged, and how often checks passed on the first run.
+- `dashboard-time-to-finish.png`: ticket cycle time and session length: median, middle half and slowest.
+- `dashboard-waiting-on-you.png`: time sessions waited on you each day, and the ones that waited longest.
+- `dashboard-cost.png`: agent cost per day with the daily limit, agent hours, and cost per project.
+- `dashboard-by-project.png`: the same measures by project.
+- `dashboard-weekly-summary.png`: the summary of the week to copy into a check-in.
+- `dashboard-phone-key-figures.png`: the Dashboard tab on a narrow screen, key figures first.
+- `dashboard-phone-chart.png`: the next page: one chart per screen, with Previous and Next.
+- `high-contrast-dashboard.png`: a chart in the system's high contrast theme: filled and outlined bars tell the series apart.

@@ -99,7 +99,12 @@ public sealed class GitHubPullRequests(GitHubConnection connection, GitHubClient
             : Text(p, "state") == "closed" ? PullRequestState.Closed
             : draft ? PullRequestState.Draft
             : PullRequestState.Open;
-        return new PullRequestInfo(repository, number, Text(p, "html_url"), state) { MergeCommit = merged ? Text(p, "merge_commit_sha") : "" };
+        return new PullRequestInfo(repository, number, Text(p, "html_url"), state)
+        {
+            MergeCommit = merged ? Text(p, "merge_commit_sha") : "",
+            OpenedAt = TimeOf(p, "created_at"),
+            MergedAt = merged ? TimeOf(p, "merged_at") : null,
+        };
     }
 
     private static string HeadOf(JsonElement root) =>
@@ -191,4 +196,7 @@ public sealed class GitHubPullRequests(GitHubConnection connection, GitHubClient
             : null;
 
     private static string Text(JsonElement o, string name) => GitHubClient.Text(o, name);
+
+    private static DateTimeOffset? TimeOf(JsonElement o, string name) =>
+        DateTimeOffset.TryParse(Text(o, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at : null;
 }

@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using XtremeAgentDeck.Core.Automation;
 using XtremeAgentDeck.Core.Board;
 using XtremeAgentDeck.Core.Connections;
+using XtremeAgentDeck.Core.Dashboard;
 using XtremeAgentDeck.Core.Feed;
 using XtremeAgentDeck.Core.Sessions;
 using XtremeAgentDeck.Core.Sessions.ClaudeCode;
@@ -24,11 +25,16 @@ public sealed class HubHost : IAsyncDisposable
     private readonly FeedHub _feed;
     private Task _running = Task.CompletedTask;
     private Task _automating = Task.CompletedTask;
+    private Task _recording = Task.CompletedTask;
+    private readonly HostSources _sources;
+    private readonly TimeProvider _time;
 
     public HubHost(ISessionSource agents, HostSources sources, ISettingsStore settings, ISecretStore secrets, TimeProvider time, Action<string> log)
     {
         _log = log;
         _feed = sources.Feed;
+        _sources = sources;
+        _time = time;
 
         // Heavy builds and test runs take turns across every agent; the hooks hold one until there is a slot.
         var heavyJobs = new HeavyJobGate(time);
@@ -59,6 +65,15 @@ public sealed class HubHost : IAsyncDisposable
             PauseStore = IsSample ? JsonFilePauseStore.ForCurrentUser("sample-paused.json") : JsonFilePauseStore.ForCurrentUser(),
         };
         Remote = new RemoteAccess(Engine, IsSample, settings, secrets, time);
+
+        // The daily history for the dashboard, kept on the host like the pauses (made up for the samples).
+        History = new HistoryRecorder(IsSample ? new InMemoryHistoryStore(SampleHistory.Make(time.GetUtcNow())) : JsonFileHistoryStore.ForCurrentUser(), time)
+        {
+            SpendOf = agents is ISessionSpend spend ? spend.SpendByDay : null,
+            StartOf = async (card, ct) => (await agents.GetDetailsAsync(card, ct)).StartedAt,
+        };
+        Engine.History = History;
+        Engine.BoardChanged += (_, _) => History.ObserveBoard(Engine.Cards);
 
         // The autopilot works next to the engine: trigger rules, limits and guardrails, kept on the host.
         Autopilot = new Autopilot(Engine, settings, time, IsSample ? new InMemorySettingsStore() : new JsonFileSettingsStore(AppData.PathOf("autopilot.json")))
@@ -114,6 +129,18 @@ public sealed class HubHost : IAsyncDisposable
     /// <summary>The paired devices, and the door they come in by.</summary>
     public RemoteAccess Remote { get; }
 
+    /// <summary>The daily history the dashboard draws from.</summary>
+    public HistoryRecorder History { get; }
+
+    /// <summary>How often the history is saved and looks at the clock.</summary>
+    public static TimeSpan RecordEvery { get; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>How often the ticket sources are asked what was opened and closed.</summary>
+    public static TimeSpan TicketsEvery { get; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>How far back the first look at the ticket sources goes: the backfill.</summary>
+    public static TimeSpan BackfillFor { get; } = TimeSpan.FromDays(120);
+
     /// <summary>True when the sessions are the made-up samples.</summary>
     public bool IsSample { get; }
 
@@ -142,6 +169,7 @@ public sealed class HubHost : IAsyncDisposable
         _hooks?.Start(HookEndpointInfo.DefaultPath);
         _running = Task.Run(() => WatchSessionsAsync(_stop.Token));
         _automating = Task.Run(() => AutomateAsync(_stop.Token));
+        _recording = Task.Run(() => RecordAsync(_stop.Token));
         if (localDoor is null)
         {
             return;
@@ -196,6 +224,75 @@ public sealed class HubHost : IAsyncDisposable
     }
 
     /// <summary>Follows the sessions; when that fails, says why and starts over, rather than show a board that stands still.</summary>
+    /// <summary>
+    /// Keeps the daily history: reads it at start, backfills tickets from the ticket sources and session starts from the
+    /// agent tool, then every minute takes another look and saves what changed.
+    /// </summary>
+    private async Task RecordAsync(CancellationToken ct)
+    {
+        try
+        {
+            await History.LoadAsync(ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"The dashboard's history couldn't be read: {e.Message}");
+        }
+
+        var tickets = _feed.Sources.OfType<ITicketHistory>().ToList();
+        var nextTickets = DateTimeOffset.MinValue;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var now = _time.GetUtcNow();
+                History.Scopes = (await _sources.Scopes.LoadAsync(ct)).Scopes;
+                History.ObserveBoard(Engine.Cards);
+                await History.FillStartsAsync(Engine.Cards, ct);
+                if (now >= nextTickets)
+                {
+                    nextTickets = now + TicketsEvery;
+                    var since = now - (History.History.Tickets.IsEmpty ? BackfillFor : TimeSpan.FromDays(3));
+                    foreach (var source in tickets)
+                    {
+                        if (await source.HistoryAsync(History.Scopes, since, ct) is { } found)
+                        {
+                            History.ObserveTickets(found);
+                        }
+                    }
+                }
+
+                await History.SaveIfChangedAsync(ct);
+                await Task.Delay(RecordEvery, _time, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception e)
+            {
+                _log($"Keeping the dashboard's history failed, trying again: {e.GetType().Name}: {e.Message}");
+                try
+                {
+                    await Task.Delay(RecordEvery, _time, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+
+        try
+        {
+            await History.SaveIfChangedAsync(CancellationToken.None);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"The dashboard's history couldn't be saved: {e.Message}");
+        }
+    }
+
     private async Task WatchSessionsAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -232,6 +329,7 @@ public sealed class HubHost : IAsyncDisposable
         await Remote.DisposeAsync();
         await _running;
         await _automating;
+        await _recording;
         if (_door is not null)
         {
             await _door.DisposeAsync(); // Last: whoever asked the Hub to close waits for this one.

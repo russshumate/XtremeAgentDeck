@@ -168,6 +168,7 @@ public abstract class ConnectedHostLink(TimeProvider? time = null) : IHostLink, 
                 int? requestId = message switch
                 {
                     DetailsReply reply => reply.RequestId,
+                    HistoryReply reply => reply.RequestId,
                     CommandReply reply => reply.RequestId,
                     _ => null,
                 };
@@ -233,6 +234,18 @@ public abstract class ConnectedHostLink(TimeProvider? time = null) : IHostLink, 
             return await RequestAsync(id => new DetailsRequest(id, sessionId), ct) is DetailsReply { Details: { } details }
                 ? details.ToDetails()
                 : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    public async ValueTask<Dashboard.DailyHistory?> GetHistoryAsync(DateTimeOffset from, CancellationToken ct)
+    {
+        try
+        {
+            return await RequestAsync(id => new HistoryRequest(id, from), ct) is HistoryReply { History: { } history } ? history : null;
         }
         catch (IOException)
         {
