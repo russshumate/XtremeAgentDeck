@@ -1,0 +1,29 @@
+name: macOS build
+
+# GitHub's macOS runners sometimes stall for lack of capacity. This build lives in its own workflow,
+# so it still runs and reports on every push and pull request, but a stall doesn't fail CI.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  desktop:
+    name: Desktop (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build XtremeAgentDeck/XtremeAgentDeck.csproj -c Release -p:AppTargets=net10.0-desktop

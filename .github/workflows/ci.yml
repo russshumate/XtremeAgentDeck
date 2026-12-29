@@ -30,12 +30,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-15]
+        os: [windows-latest, ubuntu-latest]
+        # macOS builds in its own workflow, macos.yml, so a stalled macOS runner doesn't fail this one.
     runs-on: ${{ matrix.os }}
-    # GitHub's macOS runners sometimes never arrive. The macOS build still runs and shows its result,
-    # but it doesn't fail the run, and it gives up after 20 minutes instead of holding up a pull request.
-    continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
-    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
