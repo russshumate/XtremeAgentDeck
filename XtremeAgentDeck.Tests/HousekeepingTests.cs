@@ -1,0 +1,163 @@
+using XtremeAgentDeck.Core.Automation;
+using XtremeAgentDeck.Core.Settings;
+using static XtremeAgentDeck.Tests.HostEngineTests;
+
+namespace XtremeAgentDeck.Tests;
+
+/// <summary>Housekeeping for worktrees, disk space and running agents (XAD-109). Real git, in scratch repositories only.</summary>
+public class HousekeepingTests
+{
+    private static (string Repo, string Merged, string Ahead, string Dirty) ScratchWithWorktrees()
+    {
+        var repo = GitScratch.NewRepository();
+        var merged = Worktrees.Create(repo, "agent/merged-work").Folder!;
+        var ahead = Worktrees.Create(repo, "agent/unmerged-work").Folder!;
+        File.WriteAllText(Path.Combine(ahead, "cart.cs"), "class Cart {}\n");
+        GitScratch.Commit(ahead, "cart");
+        var dirty = Worktrees.Create(repo, "agent/dirty-work").Folder!;
+        File.WriteAllText(Path.Combine(dirty, "notes.md"), "not committed\n");
+        return (repo, merged, ahead, dirty);
+    }
+
+    [Test]
+    public void Worktrees_made_for_sessions_are_listed_with_branch_size_age_and_whether_they_are_merged()
+    {
+        var (repo, merged, ahead, dirty) = ScratchWithWorktrees();
+
+        var trees = new GitWorktreeKeeper().Scan([repo]);
+
+        trees.Should().HaveCount(3, "the main checkout isn't a session's worktree");
+        var m = trees.Single(t => t.Branch == "agent/merged-work");
+        m.IsMerged.Should().BeTrue();
+        m.CanClean.Should().BeTrue();
+        m.SizeBytes.Should().BeGreaterThan(0);
+        var a = trees.Single(t => t.Branch == "agent/unmerged-work");
+        a.IsMerged.Should().BeFalse();
+        a.CanClean.Should().BeFalse();
+        a.UnfinishedText.Should().Be("its branch has commits that aren't merged or pushed");
+        var d = trees.Single(t => t.Branch == "agent/dirty-work");
+        d.HasChanges.Should().BeTrue();
+        d.CanClean.Should().BeFalse("never one with uncommitted changes");
+        d.StateText.Should().Be("Has uncommitted changes: kept");
+        Path.GetFullPath(d.Path).Should().Be(Path.GetFullPath(dirty));
+        merged.Should().NotBeNull();
+        ahead.Should().NotBeNull();
+    }
+
+    [Test]
+    public void Removing_a_merged_worktree_keeps_its_branch_and_one_with_changes_is_refused()
+    {
+        var (repo, merged, _, dirty) = ScratchWithWorktrees();
+        var keeper = new GitWorktreeKeeper();
+        var trees = keeper.Scan([repo]);
+
+        keeper.Remove(trees.Single(t => t.Branch == "agent/merged-work")).Should().BeNull();
+        keeper.Remove(trees.Single(t => t.Branch == "agent/dirty-work")).Should().Be("It has uncommitted changes, so it stays.");
+
+        Directory.Exists(merged).Should().BeFalse();
+        Directory.Exists(dirty).Should().BeTrue();
+        GitScratch.Git(repo, "branch", "--list", "agent/merged-work").Should().Contain("agent/merged-work");
+    }
+
+    [Test]
+    public void Only_folders_under_claude_worktrees_count_as_session_worktrees()
+    {
+        GitWorktreeKeeper.IsSessionWorktree("/code/shop/.claude/worktrees/cart").Should().BeTrue();
+        GitWorktreeKeeper.IsSessionWorktree("/code/shop").Should().BeFalse();
+        GitWorktreeKeeper.IsSessionWorktree("/code/shop/worktrees/cart").Should().BeFalse();
+    }
+
+    [Test]
+    public async Task The_autopilot_lists_them_with_their_sessions_and_cleans_up_only_what_may_go()
+    {
+        var (repo, merged, ahead, _) = ScratchWithWorktrees();
+        var engine = new HostEngine(new ListSource(), new FakeStarter(), time: new FixedTime(Now));
+        var autopilot = new Autopilot(engine, new InMemorySettingsStore())
+        {
+            WorktreeKeeper = new GitWorktreeKeeper(),
+            ArchivedSessions = _ => ValueTask.FromResult<IReadOnlySet<string>>(new HashSet<string> { "s2" }),
+        };
+        engine.Publish([
+            Card("s1", SessionStatus.ReadyToArchive) with { Title = "Merged work", Folder = merged },
+            Card("s2", SessionStatus.ReadyToReview) with { Title = "Unmerged work", Folder = ahead },
+        ]);
+
+        var scan = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new ScanWorktreesCommand(), CancellationToken.None);
+
+        scan.Message.Should().StartWith("3 worktrees");
+        var report = autopilot.Housekeeping;
+        report.Worktrees.Single(w => w.Branch == "agent/merged-work").Session.Should().Be("Merged work");
+        report.Worktrees.Single(w => w.Branch == "agent/unmerged-work").IsArchived.Should().BeTrue();
+        report.CanCleanCount.Should().Be(2, "merged, or its session archived");
+
+        var clean = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new CleanWorktreesCommand([.. report.Worktrees.Select(w => w.Path)]), CancellationToken.None);
+
+        clean.Message.Should().StartWith("Removed 2 worktrees. Kept: dirty-work (has uncommitted changes: kept)");
+        autopilot.Housekeeping.Worktrees.Should().ContainSingle().Which.Branch.Should().Be("agent/dirty-work");
+        autopilot.Memory.Journal.Should().Contain(e => e.Text.StartsWith("Cleaned up: the worktree merged-work", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public async Task Tidy_up_removes_a_finished_cards_worktree_and_does_nothing_with_unfinished_work()
+    {
+        var (_, merged, ahead, dirty) = ScratchWithWorktrees();
+        var engine = new HostEngine(new ListSource(), new FakeStarter(), time: new FixedTime(Now));
+        _ = new Autopilot(engine, new InMemorySettingsStore()) { WorktreeKeeper = new GitWorktreeKeeper() };
+        engine.Publish([
+            Card("done", SessionStatus.ReadyToArchive) with { Folder = merged },
+            Card("ahead", SessionStatus.ReadyToReview) with { Folder = ahead },
+            Card("dirty", SessionStatus.ReadyToReview) with { Folder = dirty },
+        ]);
+
+        var done = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new TidyUpCommand("done"), CancellationToken.None);
+        var unmerged = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new TidyUpCommand("ahead"), CancellationToken.None);
+        var changed = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new TidyUpCommand("dirty"), CancellationToken.None);
+
+        done.Succeeded.Should().BeTrue();
+        done.Message.Should().StartWith("Removed its worktree");
+        Directory.Exists(merged).Should().BeFalse();
+        unmerged.Should().Be(CommandResult.Failed("Kept its worktree and didn't archive it: its branch has commits that aren't merged or pushed."));
+        changed.Should().Be(CommandResult.Failed("Kept its worktree and didn't archive it: it has uncommitted changes."));
+        Directory.Exists(ahead).Should().BeTrue();
+        Directory.Exists(dirty).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task Merged_worktrees_are_cleaned_up_on_their_own_after_the_days_you_set_and_never_otherwise()
+    {
+        var keeper = new SampleWorktreeKeeper(new FixedTime(Now));
+        var engine = new HostEngine(new ListSource(), new FakeStarter(), time: new FixedTime(Now));
+        var autopilot = new Autopilot(engine, new InMemorySettingsStore()) { WorktreeKeeper = keeper };
+
+        await autopilot.ScanAsync(CancellationToken.None);
+        autopilot.Housekeeping.Worktrees.Should().HaveCount(5, "nothing goes on its own by default");
+
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveHousekeepingCommand(new HousekeepingSettings { AutoCleanMergedAfterDays = 5 }), CancellationToken.None);
+        await autopilot.ScanAsync(CancellationToken.None);
+
+        autopilot.Housekeeping.Worktrees.Select(w => w.Name).Should().NotContain("deck-33-card-reuse", "merged six days ago")
+            .And.Contain("deck-35-scopes", "merged four days ago");
+        autopilot.Memory.Journal.Should().Contain(e => e.Text.StartsWith("Cleaned up on its own", StringComparison.Ordinal));
+    }
+
+    [Test]
+    public void Low_disk_space_and_too_many_agents_raise_a_warning()
+    {
+        var warnings = Housekeeping.Warnings(3L * 1024 * 1024 * 1024, new HousekeepingSettings { MinFreeGb = 10 }, running: 5, maxAgents: 3);
+
+        warnings.Should().Equal(
+            "Low disk space: 3.0 GB free, under the 10 GB you set. Clean up worktrees, or free some room.",
+            "5 agents are running, more than the 3 you allow. New work waits for a free slot until fewer run.");
+        Housekeeping.Warnings(50L * 1024 * 1024 * 1024, new HousekeepingSettings(), running: 2, maxAgents: 3).Should().BeEmpty();
+    }
+
+    [Test]
+    public void The_report_travels_to_companions()
+    {
+        var state = new AutopilotState { Housekeeping = new HousekeepingReport([new("/x/.claude/worktrees/a", "/x", "agent/a", 1024, Now, true, false)], 99, Now) };
+
+        var back = (AutopilotUpdate)ProtocolCodec.DecodeHost(ProtocolCodec.Encode(new AutopilotUpdate(state)));
+
+        back.State.Housekeeping.Worktrees.Single().CanClean.Should().BeTrue();
+    }
+}

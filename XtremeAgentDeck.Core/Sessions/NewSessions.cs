@@ -13,6 +13,9 @@ public sealed record NewSessionRequest(string Repository, string Task, string? B
 {
     /// <summary>What to do when the branch already exists.</summary>
     public BranchUse Use { get; init; } = BranchUse.Ask;
+
+    /// <summary>True when the agent may only read: it can't change files until you say go ahead (a summary first).</summary>
+    public bool ReadOnly { get; init; }
 }
 
 /// <summary>What to do when a new session's branch already exists.</summary>
@@ -65,6 +68,9 @@ public interface IAgentLauncher
 {
     /// <summary>Starts the agent in <paramref name="folder"/> with <paramref name="prompt"/> as its first prompt; null on success, else why not.</summary>
     string? Launch(string folder, string prompt);
+
+    /// <summary>Starts the agent; with <paramref name="readOnly"/>, in a mode where it reads and plans but changes nothing.</summary>
+    string? Launch(string folder, string prompt, bool readOnly) => Launch(folder, prompt);
 }
 
 /// <summary>Makes a branch and a git worktree for it.</summary>
@@ -328,7 +334,7 @@ public sealed class SessionStarter(IAgentLauncher launcher, bool isSupported = t
         }
 
         // The worktree stays even if the agent won't start, so nothing is lost; say where it is.
-        return launcher.Launch(made.Folder!, request.Task.Trim()) is { } error
+        return launcher.Launch(made.Folder!, request.Task.Trim(), request.ReadOnly) is { } error
             ? made with { Succeeded = false, Message = $"Created {made.Branch} in {made.Folder}, but the agent didn't start: {error}" }
             : made with { Message = $"Started on {made.Branch} in {made.Folder}" };
     }
@@ -341,6 +347,28 @@ public sealed class SessionStarter(IAgentLauncher launcher, bool isSupported = t
 public sealed class ClaudeCodeLauncher(string command = "claude") : IAgentLauncher
 {
     public string? Launch(string folder, string prompt) => Launch(folder, prompt, resume: null);
+
+    /// <summary>Starts the agent; read-only starts it in Claude Code's plan mode, where it reads and plans but edits nothing.</summary>
+    public string? Launch(string folder, string prompt, bool readOnly)
+    {
+        if (!readOnly)
+        {
+            return Launch(folder, prompt, resume: null);
+        }
+
+        try
+        {
+            using var process = Process.Start(StartInfo(folder, prompt, resume: null, options: ReadOnlyOptions));
+            return process is null ? "the process didn't start" : null;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return $"couldn't run {command} ({e.Message})";
+        }
+    }
+
+    /// <summary>Claude Code's plan mode: it reads and plans, and asks before it changes anything.</summary>
+    public static IReadOnlyList<string> ReadOnlyOptions { get; } = ["--permission-mode", "plan"];
 
     /// <summary>Starts the agent; with <paramref name="resume"/>, it picks that session up again with the prompt as your next message.</summary>
     public string? Launch(string folder, string prompt, string? resume)
@@ -374,9 +402,9 @@ public sealed class ClaudeCodeLauncher(string command = "claude") : IAgentLaunch
     /// How the agent is started on this system. The prompt is passed as one argument, never through a shell's
     /// parsing; with no prompt, the agent waits for you to type.
     /// </summary>
-    public ProcessStartInfo StartInfo(string folder, string? prompt, string? resume = null)
+    public ProcessStartInfo StartInfo(string folder, string? prompt, string? resume = null, IReadOnlyList<string>? options = null)
     {
-        var resumeArgs = resume is null ? [] : new[] { "--resume", resume };
+        var resumeArgs = (options ?? []).Concat(resume is null ? [] : new[] { "--resume", resume }).ToArray();
         if (OperatingSystem.IsMacOS())
         {
             // Terminal runs a shell line, so quote every part of it.

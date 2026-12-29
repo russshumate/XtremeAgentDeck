@@ -15,6 +15,31 @@ public sealed class SampleFeedSource(TimeProvider time) : IFeedSource, ITicketDi
     public ValueTask<FeedActionResult> ActAsync(FeedItem item, FeedActionRequest request, CancellationToken ct) => ValueTask.FromResult(_actions.Act(item, request));
 
     private readonly System.Collections.Concurrent.ConcurrentQueue<FeedItem> _reported = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<FeedItem> _arrived = new();
+
+    /// <summary>
+    /// A new sample ticket arrives, assigned to you, as if someone had just filed it: for showing triggers in a demo.
+    /// It carries the start rule's label, so the sample rules pick it up when triggers are on.
+    /// </summary>
+    /// <param name="summarize">True for a ticket labelled for the sample summarize rule instead.</param>
+    public FeedItem Arrive(bool summarize = false)
+    {
+        var n = _arrived.Count + 1;
+        var key = $"DECK-{60 + n}";
+        var title = summarize ? "Approvals inbox at phone width" : n == 1 ? "Show the daily spend in the header" : $"Sample ticket {n} that arrived just now";
+        var item = new FeedItem($"sample:{key}", Name, key, title, "Ana Ruiz", time.GetUtcNow(), FeedReasons.AssignedToYou)
+        {
+            Url = Board.SampleSessionSource.TicketSite + key,
+            Status = "To Do",
+            Body = summarize
+                ? "Every permission prompt from every session in one list on the phone, answered with one tap."
+                : "Show today's spend next to the limit, so you see it before it stops anything.",
+            IsMine = true,
+            Labels = [summarize ? "summarize" : Automation.TriggerRule.DefaultStartLabel],
+        };
+        _arrived.Enqueue(item);
+        return item;
+    }
 
     /// <summary>Files a made-up ticket for the report: it shows in the sample feed, ready to start work on.</summary>
     public ValueTask<IssueFiled> FileAsync(IssueReport report, CancellationToken ct)
@@ -74,26 +99,28 @@ public sealed class SampleFeedSource(TimeProvider time) : IFeedSource, ITicketDi
     public ValueTask<FeedFetch> FetchAsync(FeedQuery query, CancellationToken ct)
     {
         var now = _made;
-        FeedItem Ticket(string key, string title, string who, int minutesAgo, string reason, string status, string body) =>
+        FeedItem Ticket(string key, string title, string who, int minutesAgo, string reason, string status, string body, params string[] labels) =>
             new($"sample:{key}", Name, key, title, who, now.AddMinutes(-minutesAgo), reason)
             {
                 Url = Board.SampleSessionSource.TicketSite + key,
                 Status = status,
                 Body = body,
                 IsMine = reason == FeedReasons.AssignedToYou,
+                Labels = [.. labels],
             };
 
         return ValueTask.FromResult(new FeedFetch([.. _actions.Apply(
         [
             .. _reported,
+            .. _arrived,
             Ticket("DECK-38", "Outlook inbox as a feed source", "Ana Ruiz", 12, "Assigned to you", "To Do",
-                "Show the emails that need you in the feed, next to the tickets, and let an email start a session like a ticket does."),
+                "Show the emails that need you in the feed, next to the tickets, and let an email start a session like a ticket does.", "agent-ok"),
             Ticket("DECK-26", "Turn a ticket into agent work", "Sam Lee", 55, "Changed", "In Review",
                 "Pick a ticket in the feed and press Start work: the agent gets a branch of its own, the ticket as its task, and its card links back."),
             Ticket("DECK-23", "Pair a phone with the host", "Kim Tan", 60 * 5, "Changed", "In Progress",
                 "Show a code on the host, type it on the phone, and keep the two paired through the relay."),
             Ticket("DECK-40", "Approvals inbox on the phone", "Ana Ruiz", 60 * 20, "Assigned to you", "To Do",
-                "Every permission prompt from every session in one list, answered with one tap."),
+                "Every permission prompt from every session in one list, answered with one tap.", "summarize"),
             Ticket("DECK-41", "Shelf for long-running sessions", "Kim Tan", 60 * 30, "Changed", "To Do",
                 "Keep a session that runs for weeks off the board without archiving it, and show when it needs you."),
             Ticket("DECK-44", "Search and filter the feed", "Unassigned", 60 * 24 * 9, "Open", "To Do",

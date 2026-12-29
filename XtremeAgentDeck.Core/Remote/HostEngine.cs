@@ -86,6 +86,28 @@ public interface IAgentControl
     event EventHandler? StatusChanged;
 }
 
+/// <summary>The host working on its own (triggers, limits, guardrails): what the engine hands its commands to.</summary>
+public interface IHostAutomation
+{
+    /// <summary>Where it stands, for a companion that just connected.</summary>
+    AutopilotUpdate Update();
+
+    /// <summary>Does what a companion asks of it.</summary>
+    ValueTask<CommandResult> ExecuteAsync(DeviceRef device, AutomationCommand command, CancellationToken ct);
+
+    /// <summary>The cards as the board shows them, with what the automation adds (how a session started, and more).</summary>
+    IReadOnlyList<SessionCard> Decorate(IReadOnlyList<SessionCard> cards);
+
+    /// <summary>Starts a session you asked for, now or when an agent slot frees up.</summary>
+    ValueTask<CommandResult> StartAsync(NewSessionRequest request, CancellationToken ct);
+
+    /// <summary>What a finished session changed and where its pull request stands, for review; null when there is nothing to review.</summary>
+    ValueTask<Automation.ReviewData?> ReviewAsync(SessionCard card, CancellationToken ct);
+
+    /// <summary>The kill switch was pressed: nothing new starts on its own until you resume it.</summary>
+    ValueTask<string> PauseAsync(string by, CancellationToken ct);
+}
+
 /// <summary>An agent tool the host can't drive: every command says so.</summary>
 public sealed class NoAgentControl : IAgentControl
 {
@@ -214,6 +236,15 @@ public sealed class HostEngine
         return new ApprovalsUpdate(ApprovalRanking.Rank(enriched));
     }
 
+    /// <summary>The host working on its own, when it does: triggers, limits, guardrails.</summary>
+    public IHostAutomation? Automation { get; set; }
+
+    /// <summary>Starts new sessions on this host.</summary>
+    public ISessionStarter Starter => _starter;
+
+    /// <summary>Takes the agent tools' last board in again, for a change the host made on its own (a decoration).</summary>
+    public BoardDelta? Republish() => Publish(RawCards());
+
     /// <summary>The agents' control: replies, steering, approvals, the kill switch.</summary>
     public IAgentControl Agents => _agents;
 
@@ -313,6 +344,7 @@ public sealed class HostEngine
         {
             BoardUpdate update => For(device, new BoardSnapshot(update.Version, [.. Snapshot().Cards.Where(c => device.MaySee(c.ToCard())).Select(WithoutNote)])),
             ApprovalsUpdate => new ApprovalsUpdate([]),
+            AutopilotUpdate => null,
             HostNotice { Kind: HostNotice.Revoked } notice => notice,
             HostNotice => null,
             _ => For(device, message),
@@ -352,6 +384,7 @@ public sealed class HostEngine
         lock (_gate)
         {
             _raw = cards;
+            cards = Automation?.Decorate(cards) ?? cards;
             cards = _pauses.Count == 0 ? cards : SessionPauses.Apply(cards, _pauses);
             var next = ImmutableDictionary.CreateBuilder<string, CardData>(StringComparer.Ordinal);
             var order = ImmutableList.CreateBuilder<string>();
@@ -491,6 +524,11 @@ public sealed class HostEngine
                             yield return approvals;
                         }
 
+                        if (Automation is { } automation && ForViewer(device, automation.Update()) is { } autopilot)
+                        {
+                            yield return autopilot;
+                        }
+
                     }
 
                     first = false;
@@ -541,6 +579,11 @@ public sealed class HostEngine
         }
 
         var details = await _source.GetDetailsAsync(data.ToCard(), ct);
+        if (Automation is { } automation && await automation.ReviewAsync(data.ToCard(), ct) is { } review)
+        {
+            details = details with { Review = review };
+        }
+
         return device.IsLocal ? details : Masker.Mask(DetailsData.From(details)).ToDetails();
     }
 
@@ -610,11 +653,22 @@ public sealed class HostEngine
             StartCommand start => await Start(start, ct),
             AwayCommand away => await _agents.SetAwayAsync(away.On, ct),
             DecideCommand decide => await _agents.DecideAsync(decide.ApprovalId, decide.Allow, decide.Message, ct),
-            StopAllCommand => await _agents.StopAllAsync(Running(), ct),
+            StopAllCommand => await StopAllAsync(ct),
             PauseCommand pause => await SetPauseAsync(pause.Session, pause.Note, true, ct),
             ResumeCommand resume => await SetPauseAsync(resume.Session, null, false, ct),
+            AutomationCommand automation when Automation is { } autopilot => await autopilot.ExecuteAsync(device, automation, ct),
+            AutomationCommand => CommandResult.Failed("This host doesn't run triggers."),
             _ => CommandResult.Failed("The host doesn't know that command."),
         };
+    }
+
+    /// <summary>The kill switch: every running agent stops, and triggers pause until you resume them.</summary>
+    private async ValueTask<CommandResult> StopAllAsync(CancellationToken ct)
+    {
+        // Paused first, so nothing starts in the moment the agents stop.
+        var paused = Automation is { } automation ? await automation.PauseAsync("the kill switch", ct) : "";
+        var result = await _agents.StopAllAsync(Running(), ct);
+        return paused.Length > 0 ? result with { Message = $"{result.Message} {paused}" } : result;
     }
 
     /// <summary>Puts a session on hold or takes it off, keeps the list, and shows the change on every device.</summary>
@@ -646,6 +700,11 @@ public sealed class HostEngine
 
     private async ValueTask<CommandResult> Start(StartCommand start, CancellationToken ct)
     {
+        if (Automation is { } automation)
+        {
+            return await automation.StartAsync(new NewSessionRequest(start.Repository, start.Task, start.Branch), ct);
+        }
+
         var result = await _starter.StartAsync(new NewSessionRequest(start.Repository, start.Task, start.Branch), ct);
         return new CommandResult(result.Succeeded, result.Message);
     }

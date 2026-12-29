@@ -154,6 +154,7 @@ public sealed partial class GitHubFeedSource(GitHubConnection connection, GitHub
             Status = issue.State == "closed" ? "Closed" : issue.IsPullRequest ? "Pull request" : issue.Labels.FirstOrDefault() ?? "Open",
             IsDone = issue.State == "closed",
             IsMine = reason is AssignedToYou or ReviewAsked or MentionsYou,
+            Labels = issue.Labels,
         };
     }
 

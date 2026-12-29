@@ -68,6 +68,7 @@ if (one is null)
 ISettingsStore settings = isSample ? new InMemorySettingsStore() : new JsonFileSettingsStore(JsonFileSettingsStore.DefaultPath);
 ISecretStore secrets = isSample ? new InMemorySecretStore() : SecretStores.ForThisMachine();
 ISessionSource sessions = isSample ? new SampleSessionSource(time) : HubHost.ClaudeSessions(settings, After("--claude-home"), time);
+var sources = isSample ? HostSources.ForSamples(time) : HostSources.ForThisMachine(settings, secrets, time);
 
 var stop = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
 void OnSignal(PosixSignalContext signal)
@@ -80,7 +81,7 @@ using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnSigna
 using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnSignal);
 using var hangUp = PosixSignalRegistration.Create(PosixSignal.SIGHUP, OnSignal);
 
-await using (var hub = new HubHost(sessions, settings, secrets, time, Log))
+await using (var hub = new HubHost(sessions, sources, settings, secrets, time, Log))
 {
     hub.Start(door, () => stop.TrySetResult("asked to"));
     Log($"The Hub started (process {Environment.ProcessId}).");

@@ -104,7 +104,15 @@ public partial class App : Application
 
                         var settings = sp.GetRequiredService<ISettingsStore>();
                         var time = sp.GetRequiredService<TimeProvider>();
-                        var hub = new HubHost(ChooseSessionSource(time, settings), settings, sp.GetRequiredService<ISecretStore>(), time, Log);
+                        var agents = ChooseSessionSource(time, settings);
+
+                        // The host reads the same feed, scopes and archive as this app's own board.
+                        var sources = new HostSources(
+                            sp.GetRequiredService<FeedHub>(),
+                            agents is SampleSessionSource ? new SamplePullRequests(time) : new GitHubPullRequests(sp.GetRequiredService<GitHubConnection>(), sp.GetRequiredService<GitHubClient>()),
+                            sp.GetRequiredService<IScopeStore>(),
+                            sp.GetRequiredService<IArchiveStore>());
+                        var hub = new HubHost(agents, sources, settings, sp.GetRequiredService<ISecretStore>(), time, Log);
 
                         // Another copy with the sample sessions may be the host for a separate Deck already.
                         hub.Start(_hubLock is not null ? LocalHubPath() : null);
@@ -376,14 +384,16 @@ public partial class App : Application
             new ViewMap<BoardPage, BoardModel>(),
             new ViewMap<SettingsPage, SettingsModel>(),
             new ViewMap<DevicesPage, DevicesModel>(),
-            new ViewMap<ConnectPage, ConnectModel>()
+            new ViewMap<ConnectPage, ConnectModel>(),
+            new ViewMap<AutopilotPage, AutopilotModel>()
         );
 
         routes.Register(
             new RouteMap("Board", View: views.FindByViewModel<BoardModel>(), IsDefault: true),
             new RouteMap("Settings", View: views.FindByViewModel<SettingsModel>()),
             new RouteMap("Devices", View: views.FindByViewModel<DevicesModel>()),
-            new RouteMap("Connect", View: views.FindByViewModel<ConnectModel>())
+            new RouteMap("Connect", View: views.FindByViewModel<ConnectModel>()),
+            new RouteMap("Autopilot", View: views.FindByViewModel<AutopilotModel>())
         );
     }
 }

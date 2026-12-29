@@ -29,11 +29,19 @@ public sealed record CardData(
     string ReadProblem = "",
     string Origin = "",
     DateTimeOffset? PausedAt = null,
-    string PauseNote = "")
+    string PauseNote = "",
+    WorkReport Report = WorkReport.None,
+    string ReportNote = "",
+    string Trigger = "",
+    bool AwaitsGoAhead = false,
+    WaitingFor Waiting = WaitingFor.Nothing,
+    decimal Cost = 0m,
+    Automation.WorkProgress? Progress = null)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
-        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote);
+        card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote,
+        card.Report, card.ReportNote, card.Trigger, card.AwaitsGoAhead, card.Waiting, card.Cost, card.Progress);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -48,6 +56,13 @@ public sealed record CardData(
         Origin = Origin ?? "",
         PausedAt = PausedAt,
         PauseNote = PauseNote,
+        Report = Report,
+        ReportNote = ReportNote ?? "",
+        Trigger = Trigger ?? "",
+        AwaitsGoAhead = AwaitsGoAhead,
+        Waiting = Waiting,
+        Cost = Cost,
+        Progress = Progress,
     };
 }
 
@@ -57,12 +72,13 @@ public sealed record DetailsData(
     ImmutableList<TimelineEntry> Timeline,
     ImmutableList<SessionMessage> Messages,
     DateTimeOffset? StartedAt = null,
-    bool IsPartial = false)
+    bool IsPartial = false,
+    Automation.ReviewData? Review = null)
 {
     public static DetailsData From(SessionDetails details) =>
-        new(CardData.From(details.Card), details.Timeline, details.Messages, details.StartedAt, details.IsPartial);
+        new(CardData.From(details.Card), details.Timeline, details.Messages, details.StartedAt, details.IsPartial, details.Review);
 
-    public SessionDetails ToDetails() => new(Card.ToCard(), Timeline, Messages) { StartedAt = StartedAt, IsPartial = IsPartial };
+    public SessionDetails ToDetails() => new(Card.ToCard(), Timeline, Messages) { StartedAt = StartedAt, IsPartial = IsPartial, Review = Review };
 }
 
 // ── Host to companion ────────────────────────────────────────────────────────────
@@ -77,6 +93,7 @@ public sealed record DetailsData(
 [JsonDerivedType(typeof(HostNotice), "notice")]
 [JsonDerivedType(typeof(Welcome), "welcome")]
 [JsonDerivedType(typeof(HostStatus), "status")]
+[JsonDerivedType(typeof(AutopilotUpdate), "autopilot")]
 public abstract record HostMessage;
 
 /// <summary>A board update: either the whole board or the changes since a version the companion has.</summary>
@@ -105,6 +122,9 @@ public sealed record ApprovalsUpdate(ImmutableList<Approval> Approvals) : HostMe
 /// <param name="Away">True while sessions that stop wait for an answer from a companion instead of the desktop.</param>
 /// <param name="CanAnswer">True when the host can pass replies and approvals to its agents (their hooks are in place).</param>
 public sealed record HostStatus(bool Away, bool CanAnswer) : HostMessage;
+
+/// <summary>The host working on its own: trigger rules and where they stand. Sent whole: it is small.</summary>
+public sealed record AutopilotUpdate(Automation.AutopilotState State) : HostMessage;
 
 /// <summary>The host's answer to <see cref="Introduce"/>: the connection is open.</summary>
 /// <param name="HostName">The host's name, to show on the companion.</param>
@@ -171,6 +191,16 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(AwayCommand), "away")]
 [JsonDerivedType(typeof(PauseCommand), "pause")]
 [JsonDerivedType(typeof(ResumeCommand), "resume")]
+[JsonDerivedType(typeof(SaveTriggersCommand), "save-triggers")]
+[JsonDerivedType(typeof(GoAheadCommand), "go-ahead")]
+[JsonDerivedType(typeof(SaveLimitsCommand), "save-limits")]
+[JsonDerivedType(typeof(SaveGuardrailsCommand), "save-guardrails")]
+[JsonDerivedType(typeof(ResumeTriggersCommand), "resume-triggers")]
+[JsonDerivedType(typeof(ReviewCommand), "review")]
+[JsonDerivedType(typeof(ScanWorktreesCommand), "scan-worktrees")]
+[JsonDerivedType(typeof(CleanWorktreesCommand), "clean-worktrees")]
+[JsonDerivedType(typeof(TidyUpCommand), "tidy-up")]
+[JsonDerivedType(typeof(SaveHousekeepingCommand), "save-housekeeping")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -241,6 +271,72 @@ public sealed record ResumeCommand(string Session) : HostCommand
     public override string Summary => "Resumed";
 }
 
+/// <summary>A command for the host's autopilot: triggers, limits, guardrails and the work it follows.</summary>
+public abstract record AutomationCommand : HostCommand;
+
+/// <summary>Turns triggers on or off and saves their rules, on the host.</summary>
+public sealed record SaveTriggersCommand(Automation.TriggerSettings Triggers) : AutomationCommand
+{
+    public override string Summary => Triggers.IsOn ? "Saved the trigger rules (on)" : "Saved the trigger rules (off)";
+}
+
+/// <summary>Your go-ahead for work that was summarized first: the agent carries on with the step it suggested.</summary>
+public sealed record GoAheadCommand(string Session) : AutomationCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => "Gave the go-ahead";
+}
+
+/// <summary>Saves how many agents, and how many heavy builds and test runs, may run at once.</summary>
+public sealed record SaveLimitsCommand(Automation.LimitSettings Limits) : AutomationCommand
+{
+    public override string Summary => "Saved the limits";
+}
+
+/// <summary>Saves the actions an agent never takes without you.</summary>
+public sealed record SaveGuardrailsCommand(Automation.GuardrailSettings Guardrails) : AutomationCommand
+{
+    public override string Summary => "Saved the guardrails";
+}
+
+/// <summary>Resumes triggers after the kill switch paused them.</summary>
+public sealed record ResumeTriggersCommand : AutomationCommand
+{
+    public override string Summary => "Resumed triggers";
+}
+
+/// <summary>Your review of a finished session: approve and merge its pull request, or send it back with a comment.</summary>
+public sealed record ReviewCommand(string Session, bool Approve, string? Comment = null) : AutomationCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => Approve ? "Approved and merged" : "Sent back";
+}
+
+/// <summary>Looks at the worktrees made for sessions, the free disk space and the agents running.</summary>
+public sealed record ScanWorktreesCommand : AutomationCommand
+{
+    public override string Summary => "Looked at the worktrees";
+}
+
+/// <summary>Removes the worktrees given, those that may go: merged or archived, with nothing uncommitted.</summary>
+public sealed record CleanWorktreesCommand(ImmutableList<string> Paths) : AutomationCommand
+{
+    public override string Summary => $"Cleaned up {Paths.Count} worktree{(Paths.Count == 1 ? "" : "s")}";
+}
+
+/// <summary>Tidies up a finished card: removes its worktree, so it can be archived; nothing when it holds unfinished work.</summary>
+public sealed record TidyUpCommand(string Session) : AutomationCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => "Tidied up";
+}
+
+/// <summary>Saves the disk space warning and the clean-up rule.</summary>
+public sealed record SaveHousekeepingCommand(Automation.HousekeepingSettings Settings) : AutomationCommand
+{
+    public override string Summary => "Saved the housekeeping";
+}
+
 /// <summary>How a command went, in one line for the person who sent it.</summary>
 public sealed record CommandResult(bool Succeeded, string Message)
 {
@@ -280,6 +376,15 @@ public sealed record Approval(
     DateTimeOffset AskedAt,
     Urgency Urgency)
 {
+    /// <summary>The action it is, when it is one an agent never takes without you ("Push"); blank for a plain prompt.</summary>
+    public string Guard { get; init; } = "";
+
+    /// <summary>True when it is an action an agent never takes without you.</summary>
+    public bool IsGuarded => Guard.Length > 0;
+
+    /// <summary>"Never without you: push", for the inbox.</summary>
+    public string GuardText => IsGuarded ? $"Never without you: {Guard.ToLowerInvariant()}" : "";
+
     /// <summary>"Bash: dotnet test", for the line under the session's title.</summary>
     public string Headline => Request.Length > 0 ? $"{Tool}: {Request}" : Tool;
 

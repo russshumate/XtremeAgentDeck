@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using XtremeAgentDeck.Core.Automation;
 using XtremeAgentDeck.Core.Connections;
 using XtremeAgentDeck.Core.Settings;
 using static XtremeAgentDeck.Tests.AnswerFromCompanionTests;
@@ -48,7 +49,19 @@ public class HubProgramTests
             await secrets.DeleteAsync(AppData.SecretName("link:host-key", Data), CancellationToken.None);
         }
 
-        Directory.Delete(_root, recursive: true);
+        // Windows can hold on to a killed program's files for a moment.
+        for (var tries = 0; ; tries++)
+        {
+            try
+            {
+                Directory.Delete(_root, recursive: true);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && tries < 50)
+            {
+                await Task.Delay(100);
+            }
+        }
     }
 
     private Process Hub(params string[] args)
@@ -147,6 +160,81 @@ public class HubProgramTests
         File.Exists(Path.Combine(Data, "hooks.json")).Should().BeFalse();
         var log = File.ReadAllText(Path.Combine(Data, "hub.log"));
         log.Should().Contain("The Hub started").And.Contain("already have a host").And.EndWith("The Hub stopped." + Environment.NewLine);
+    }
+
+    /// <summary>The Hub's sessions as a Deck on this machine follows them.</summary>
+    private static LinkedSessionSource Follow(LocalHubLink link, Action<IReadOnlyList<SessionCard>> onCards, CancellationToken ct)
+    {
+        var source = new LinkedSessionSource(link);
+        _ = Task.Run(async () =>
+        {
+            await foreach (var cards in source.WatchAsync(ct))
+            {
+                onCards(cards);
+            }
+        }, ct);
+        return source;
+    }
+
+    [Test]
+    public async Task With_no_deck_an_unattended_session_still_stops_before_a_push()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = cts.Token;
+        // A trigger started this work before the Hub was started again: it is unattended from the first hook on.
+        await new JsonFileSettingsStore(Path.Combine(Data, "autopilot.json")).SaveAsync(AutopilotMemory.Section, new AutopilotMemory
+        {
+            Started = [new StartedWork("jira:1", "SHOP-1", "Rename the cart", "", NewWorkAction.Start, _root, _root, "agent/shop-1", DateTimeOffset.UtcNow)],
+        }, ct);
+        await StartHub(ct);
+
+        var push = Hook(new { hook_event_name = "PreToolUse", session_id = "s1", cwd = _root, tool_name = "Bash", tool_input = new { command = "git push origin main" } }, ct);
+
+        await using var link = new LocalHubLink(Path.Combine(Data, "hub.json"));
+        IReadOnlyList<Approval> approvals = [];
+        Follow(link, _ => { }, ct).ApprovalsChanged += (_, a) => approvals = [.. a];
+        await WaitUntil(() => approvals.Count == 1 || push.IsCompleted);
+        push.IsCompleted.Should().BeFalse("a push waits for you");
+        approvals[0].Guard.Should().Be("Push");
+        (await link.SendAsync(new DecideCommand(approvals[0].Id, false), ct)).Succeeded.Should().BeTrue();
+        (await push).Should().Contain("deny");
+    }
+
+    [Test]
+    public async Task Limits_saved_from_a_deck_are_kept_by_the_hub()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = cts.Token;
+        var first = await StartHub(ct);
+        await using (var link = new LocalHubLink(Path.Combine(Data, "hub.json")))
+        {
+            var deck = Follow(link, _ => { }, ct);
+            await WaitUntil(() => deck.Autopilot is not null);
+            var saved = await link.SendAsync(new SaveLimitsCommand(new LimitSettings { MaxAgents = 7 }), ct);
+            saved.Succeeded.Should().BeTrue(saved.Message);
+        }
+
+        await Hub("--stop").WaitForExitAsync(ct);
+        await first.WaitForExitAsync(ct);
+        await StartHub(ct);
+
+        await using var again = new LocalHubLink(Path.Combine(Data, "hub.json"));
+        var source = Follow(again, _ => { }, ct);
+        await WaitUntil(() => source.Autopilot is not null);
+        source.Autopilot!.Limits.MaxAgents.Should().Be(7);
+        source.Autopilot.Sources.Should().Contain(["Jira", "GitHub"], "triggers need the feed, Deck or no Deck");
+    }
+
+    [Test]
+    public async Task With_no_board_the_hub_still_hears_that_a_ticket_was_closed()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        Hub("--sample-sessions");
+        await using var link = new LocalHubLink(Path.Combine(Data, "sample-hub.json"));
+        IReadOnlyList<SessionCard> board = [];
+        Follow(link, cards => board = cards, cts.Token);
+
+        await WaitUntil(() => board.Any(c => c.Progress is { TicketClosed: true }));
     }
 
     [Test]

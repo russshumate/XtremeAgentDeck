@@ -22,7 +22,8 @@ public partial record BoardModel(
     ISessionOpener Opener,
     IFeedHiddenStore HiddenStore,
     IShelfStore ShelfStore,
-    IFeedSeenStore SeenStore)
+    IFeedSeenStore SeenStore,
+    ISettingsStore Settings)
 {
     // ── Searching and filtering the feed ────────────────────────────────────────
 
@@ -586,6 +587,7 @@ public partial record BoardModel(
     /// <summary>Opens a card's details.</summary>
     public async ValueTask OpenCard(string id, CancellationToken ct)
     {
+        await DigestOpen.UpdateAsync(_ => false, ct);
         await ShelfOpen.UpdateAsync(_ => false, ct);
         await ReportOpen.UpdateAsync(_ => false, ct);
         await ActOpen.UpdateAsync(_ => false, ct);
@@ -596,7 +598,8 @@ public partial record BoardModel(
 
     /// <summary>True while the side panel shows something: a card's details, a new session, the inbox or a report.</summary>
     public IFeed<bool> IsSidePanelOpen =>
-        Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6);
+        Feed.Combine(Feed.Combine(IsDetailsOpen, NewSessionOpen, InboxOpen, ReportOpen, ActOpen, ShelfOpen).Select(x => x.Item1 || x.Item2 || x.Item3 || x.Item4 || x.Item5 || x.Item6), DigestOpen)
+            .Select(x => x.Item1 || x.Item2);
 
     // ── Reporting a problem ─────────────────────────────────────────────────────
 
@@ -754,6 +757,94 @@ public partial record BoardModel(
 
     /// <summary>Not now: the agents keep running.</summary>
     public async ValueTask CancelStopAll(CancellationToken ct) => await ConfirmingStopAll.UpdateAsync(_ => false, ct);
+
+    /// <summary>Where the host's autopilot stands, as last heard.</summary>
+    private IFeed<AutopilotState> AutopilotNow => Feed.AsyncEnumerable(WatchAutopilot);
+
+    private async IAsyncEnumerable<AutopilotState> WatchAutopilot([EnumeratorCancellation] CancellationToken ct)
+    {
+        var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
+        void OnChanged(object? s, AutopilotState e) => changes.Writer.TryWrite(true);
+        Runtime.Board.AutopilotChanged += OnChanged;
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                yield return Runtime.Board.Autopilot ?? new AutopilotState();
+                await changes.Reader.ReadAsync(ct);
+            }
+        }
+        finally
+        {
+            Runtime.Board.AutopilotChanged -= OnChanged;
+        }
+    }
+
+    // ── "While you were away" ───────────────────────────────────────────────────
+
+    /// <summary>True while the digest shows in the side panel.</summary>
+    public IState<bool> DigestOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>The digest as it was built when opened.</summary>
+    public IState<AwayDigest> Digest => State<AwayDigest>.Empty(this);
+
+    /// <summary>The digest's first line: since when, and how much in each part.</summary>
+    public IFeed<string> DigestHeadline => Digest.Select(d => d.Headline(Time.GetUtcNow()));
+
+    /// <summary>The digest's four parts, in order.</summary>
+    public IListFeed<DigestSection> DigestSections => Digest.Select(d => (IImmutableList<DigestSection>)d.Sections).AsListFeed();
+
+    /// <summary>
+    /// Builds the digest of everything since you last read one on this device, and shows it: what finished, what
+    /// shipped, what is stuck and why, and what needs you first.
+    /// </summary>
+    public async ValueTask OpenDigest(CancellationToken ct)
+    {
+        var saved = await Settings.LoadAsync(DigestSettings.Section, new DigestSettings(), ct);
+        var now = Time.GetUtcNow();
+        var cards = await Source.GetSessionsAsync(ct);
+        var digest = AwayDigest.Build(saved.Since(now), now, cards, Runtime.Board.Approvals, Runtime.Board.Autopilot?.Recent ?? []);
+        await Digest.UpdateAsync(_ => digest, ct);
+        await ShelfOpen.UpdateAsync(_ => false, ct);
+        await ReportOpen.UpdateAsync(_ => false, ct);
+        await ActOpen.UpdateAsync(_ => false, ct);
+        await NewSessionOpen.UpdateAsync(_ => false, ct);
+        await InboxOpen.UpdateAsync(_ => false, ct);
+        await OpenCardId.UpdateAsync(_ => "", ct);
+        await DigestOpen.UpdateAsync(_ => true, ct);
+    }
+
+    /// <summary>Done reading: the next digest starts from now.</summary>
+    public async ValueTask MarkDigestRead(CancellationToken ct)
+    {
+        await Settings.SaveAsync(DigestSettings.Section, new DigestSettings { LastRead = Time.GetUtcNow() }, ct);
+        await DigestOpen.UpdateAsync(_ => false, ct);
+    }
+
+    /// <summary>Closes the digest without marking it read.</summary>
+    public async ValueTask CloseDigest(CancellationToken ct) => await DigestOpen.UpdateAsync(_ => false, ct);
+
+    /// <summary>Opens the card a digest line is about.</summary>
+    public async ValueTask OpenDigestCard(string id, CancellationToken ct)
+    {
+        await DigestOpen.UpdateAsync(_ => false, ct);
+        await OpenCard(id, ct);
+    }
+
+    /// <summary>True while the kill switch holds triggers: the board says so, with Resume.</summary>
+    public IFeed<bool> TriggersPaused => AutopilotNow.Select(a => a.Triggers.IsPaused);
+
+    /// <summary>What holds triggers, in a line.</summary>
+    public IFeed<string> TriggersPausedText => AutopilotNow.Select(a => a.Triggers.IsPaused
+        ? $"Triggers are paused by {a.Triggers.PausedBy}{(a.Queue.IsEmpty ? "" : $", and {a.Queue.Count} waiting stay waiting")}. Nothing new starts on its own until you resume."
+        : "");
+
+    /// <summary>Resumes triggers after the kill switch.</summary>
+    public async ValueTask ResumeTriggers(CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new ResumeTriggersCommand(), ct);
+        await StopAllMessage.UpdateAsync(_ => result.Message, ct);
+    }
 
     /// <summary>How the kill switch went.</summary>
     public IState<string> StopAllMessage => State<string>.Value(this, () => "");
@@ -1063,6 +1154,29 @@ public partial record BoardModel(
         }
     }
 
+    /// <summary>
+    /// One click on a finished card: removes its worktree on the host, then archives it here. When the worktree has
+    /// unfinished work, neither happens, and the message says why.
+    /// </summary>
+    public async ValueTask TidyUpAndArchive(string id, CancellationToken ct)
+    {
+        await ActionMessage.UpdateAsync(_ => "Tidying up…", ct);
+        var result = await Runtime.Link.SendAsync(new TidyUpCommand(id), ct);
+        if (result.Succeeded)
+        {
+            await ArchiveCard(id, ct);
+            await StopAllMessage.UpdateAsync(_ => $"{result.Message} Archived.", ct);
+        }
+
+        await ActionMessage.UpdateAsync(_ => result.Succeeded ? $"{result.Message} Archived." : result.Message, ct);
+    }
+
+    /// <summary>A warning from the host's housekeeping (low disk space, too many agents); blank when all is well.</summary>
+    public IFeed<string> HousekeepingWarning => AutopilotNow.Select(a => a.Housekeeping.WarningsText);
+
+    /// <summary>True when the host warns about disk space or agents.</summary>
+    public IFeed<bool> HasHousekeepingWarning => AutopilotNow.Select(a => a.Housekeeping.HasWarnings);
+
     /// <summary>Puts an archived card back on the board.</summary>
     public async ValueTask RestoreCard(string id, CancellationToken ct)
     {
@@ -1145,6 +1259,38 @@ public partial record BoardModel(
         }
     }
 
+    /// <summary>Approves the open session's work and merges its pull request.</summary>
+    public async ValueTask ApproveAndMerge(string id, CancellationToken ct)
+    {
+        await ActionMessage.UpdateAsync(_ => "Merging…", ct);
+        var result = await Runtime.Link.SendAsync(new ReviewCommand(id, Approve: true), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
+    /// <summary>Sends the open session's work back to its agent with what you typed in the reply box; its session resumes with it.</summary>
+    public async ValueTask SendBack(CancellationToken ct)
+    {
+        var id = await OpenCardId ?? "";
+        if (id.Length == 0)
+        {
+            return;
+        }
+
+        var result = await Runtime.Link.SendAsync(new ReviewCommand(id, Approve: false, await ReplyText ?? ""), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (result.Succeeded)
+        {
+            await ReplyText.UpdateAsync(_ => "", ct);
+        }
+    }
+
+    /// <summary>Your go-ahead for a session that summarized new work: it carries on with the step it suggested.</summary>
+    public async ValueTask GoAhead(string id, CancellationToken ct)
+    {
+        var result = await Runtime.Link.SendAsync(new GoAheadCommand(id), ct);
+        await ActionMessage.UpdateAsync(_ => result.Message, ct);
+    }
+
     /// <summary>Stops the open session's agent.</summary>
     public async ValueTask InterruptSession(CancellationToken ct)
     {
@@ -1165,8 +1311,14 @@ public partial record BoardModel(
     /// <summary>Turns Away mode on or off, on the host.</summary>
     public async ValueTask ToggleAway(CancellationToken ct)
     {
-        var result = await Runtime.Link.SendAsync(new AwayCommand(!Runtime.Board.Status.Away), ct);
+        var wasAway = Runtime.Board.Status.Away;
+        var result = await Runtime.Link.SendAsync(new AwayCommand(!wasAway), ct);
         await ActionMessage.UpdateAsync(_ => result.Message, ct);
+        if (wasAway && result.Succeeded)
+        {
+            // Back at the desk: what happened while you were away comes first.
+            await OpenDigest(ct);
+        }
     }
 
     private async IAsyncEnumerable<HostStatus> WatchHostStatus([EnumeratorCancellation] CancellationToken ct)
@@ -1224,6 +1376,10 @@ public partial record BoardModel(
     /// <summary>Opens Settings.</summary>
     public async ValueTask OpenSettings(CancellationToken ct) =>
         await Navigator.NavigateViewModelAsync<SettingsModel>(this, cancellation: ct);
+
+    /// <summary>Opens the Autopilot screen: triggers, limits and guardrails on the host.</summary>
+    public async ValueTask OpenAutopilot(CancellationToken ct) =>
+        await Navigator.NavigateViewModelAsync<AutopilotModel>(this, cancellation: ct);
 
     /// <summary>Switches between the light and dark themes.</summary>
     public async ValueTask ToggleTheme() =>

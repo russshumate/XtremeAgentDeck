@@ -237,7 +237,7 @@ XtremeAgentDeck --companion --data-dir <another folder> --pair "<the invite link
 
 ### The Hub: the host without a window
 
-`XtremeAgentDeck.Hub` runs what the app runs as the host (sessions, hooks, approvals and paired devices), with no window. Closing the app then no longer cuts your phone off:
+`XtremeAgentDeck.Hub` runs what the app runs as the host (sessions, hooks, approvals, paired devices, and the autopilot with its triggers, limits and guardrails), with no window. Closing the app then no longer cuts your phone off:
 
 ```
 XtremeAgentDeck.Hub

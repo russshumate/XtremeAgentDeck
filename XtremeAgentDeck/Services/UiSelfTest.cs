@@ -70,11 +70,42 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => VisibleCards().Count == 12, "the whole board again");
         });
 
+        await Check("Finished work is followed to the finish: pull request, checks, review, merge, deployment and ticket", async () =>
+        {
+            await WaitFor(() => Find("CardProgress").Any(e => e.DataContext is CardView { ProgressText: "PR #26 · checks passed · approved" }), "PR #26 on its card");
+            await WaitFor(() => Find("CardProgress").Any(e => e.DataContext is CardView { ProgressText: "PR #31 · checks running · review asked" }), "PR #31 on its card");
+            await WaitFor(() => Find("CardProgress").Any(e => e.DataContext is CardView { ProgressText: "PR #33 · checks passed · approved · merged · deployed to production · DECK-33 closed" }),
+                "PR #33 merged, deployed and its ticket closed");
+            await Shot("work-followed-to-the-finish");
+            Expect(Text("BoardSummary"), "2 ready to review", "3 ready to archive");
+        });
+
         await Check("A card's details open beside the board, with a reply box", async () =>
         {
             InvokeCard("Keep tokens in the system's secure store");
             await WaitFor(() => IsShown("DetailsPanel"), "the details panel");
             One<TextBox>("ReplyBox");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
+        await Check("A finished session is reviewed in the app, also at phone width: diff, approve and merge, send back", async () =>
+        {
+            InvokeCard("Turn a ticket into agent work");
+            await WaitFor(() => IsShown("ReviewSection") && Text("ReviewSummary") == "+64 \u22123 in 3 files, against origin/main", "the changes to review");
+            Expect(Text("ReviewPullRequest"), "PR #26", "checks passed", "approved");
+            Same(One<ItemsControl>("ReviewFiles").Items.Count, 3, "files in the review");
+            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));
+            await WaitFor(() => IsShown("ReviewSection") && IsShown("ApproveAndMergeButton"), "the review at phone width");
+            await Shot("review-phone", "ReviewSection");
+            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 900));
+            await WaitFor(() => One<Button>("ApproveAndMergeButton") is { Command: { } merge } b && merge.CanExecute(b.CommandParameter), "Approve and merge to be ready");
+            Invoke("ApproveAndMergeButton");
+            await WaitFor(() => Text("ActionMessage").StartsWith("Merged example/agent-deck#26", StringComparison.Ordinal), "the pull request to be merged");
+            One<TextBox>("ReplyBox").Text = "Name the branch after the ticket's key in lower case.";
+            await WaitFor(() => One<Button>("SendBackButton").Command is { } back && back.CanExecute(null), "Send back to be ready");
+            Invoke("SendBackButton");
+            await WaitFor(() => Text("ActionMessage").StartsWith("Sent", StringComparison.Ordinal), "the work to go back to its agent");
             Invoke("CloseDetailsButton");
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
@@ -164,6 +195,119 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("InboxPanel"), "the inbox to close");
         });
 
+        await Check("Autopilot lists the trigger rules, off until turned on, and a rule can be added and removed", async () =>
+        {
+            Invoke("AutopilotButton");
+            await WaitFor(() => Find("AutopilotBackButton").Any() && One<Button>("AutopilotBackButton").Command is { } back && back.CanExecute(null), "Autopilot");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off");
+            await WaitFor(() => One<ItemsControl>("RuleList").Items.Count == 2, "the two sample rules");
+            await Shot("autopilot-triggers");
+            One<TextBox>("RuleFilterBox").Text = "key:DECK billing";
+            await WaitFor(() => One<Button>("AddRuleButton").Command is { } add && add.CanExecute(null), "Add rule to be ready");
+            Invoke("AddRuleButton");
+            await WaitFor(() => One<ItemsControl>("RuleList").Items.Count == 3, "the new rule");
+            Expect(((TriggerRule)One<ItemsControl>("RuleList").Items[2]).Summary, "billing", "Read and summarize first");
+            Press(Find("RemoveRuleButton").OfType<Button>().Last());
+            await WaitFor(() => One<ItemsControl>("RuleList").Items.Count == 2, "the rule to go");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
+        await Check("A new ticket with the start label starts an agent on its own, which ends with a report", async () =>
+        {
+            Invoke("AutopilotButton");
+            await WaitFor(() => One<Button>("ToggleTriggersButton").Command is { } toggle && toggle.CanExecute(null), "Autopilot");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are on", StringComparison.Ordinal), "triggers to be on");
+            Invoke("SimulateTicketButton");
+            await WaitFor(() => One<ItemsControl>("RecentList").Items.Cast<AutopilotEvent>().Any(e => e.Kind == AutopilotEvent.Started), "the autopilot to start it");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off again");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => VisibleCards().Count == 13, "the new card on the board");
+            await WaitFor(() => Find("CardTrigger").Any(e => e.DataContext is CardView { Trigger: "Started on its own from DECK-61" }), "the card to say how it started");
+            // It stops at its push, a step it never takes without you: the inbox has it first, marked.
+            Invoke("InboxButton");
+            await WaitFor(() => IsShown("InboxPanel") && One<ItemsControl>("ApprovalList").Items.Count == 3, "the push in the inbox");
+            var push = (Approval)One<ItemsControl>("ApprovalList").Items[0];
+            Same(push.Guard, "Push", "guard on the first approval");
+            Expect(Text("InboxText"), "(3)");
+            await WaitFor(() => Find("ApprovalGuard").Any(), "the guard on the approval");
+            await Shot("inbox-never-without-you");
+            Button ApprovePush() => Find("ApproveButton").OfType<Button>().First(b => b.CommandParameter is string id && id == push.Id);
+            await WaitFor(() => ApprovePush() is { Command: { } approve } button && approve.CanExecute(button.CommandParameter), "Approve to be ready");
+            Press(ApprovePush());
+            await WaitFor(() => One<ItemsControl>("ApprovalList").Items.Count == 2, "the push to be approved");
+            Invoke("CloseInboxButton");
+            await WaitFor(() => !IsShown("InboxPanel"), "the inbox to close");
+            await WaitFor(() => Find("CardReport").Any(e => e.DataContext is CardView { ReportText: "Ready to ship" }), "its report");
+            await Shot("card-started-on-its-own");
+        });
+
+        await Check("A ticket to summarize is read first, then waits for your go-ahead", async () =>
+        {
+            Invoke("AutopilotButton");
+            await WaitFor(() => One<Button>("ToggleTriggersButton").Command is { } toggle && toggle.CanExecute(null), "Autopilot");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are on", StringComparison.Ordinal), "triggers to be on");
+            Invoke("SimulateSummaryButton");
+            await WaitFor(() => One<ItemsControl>("RecentList").Items.Cast<AutopilotEvent>().Any(e => e.Kind == AutopilotEvent.Summarizing), "the autopilot to start reading it");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off again");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Find("CardReport").Any(e => e.DataContext is CardView { ReportText: "Findings to read", Trigger: "Summarizing DECK-62 for you" }), "its summary");
+            await WaitFor(() => VisibleCards().Any(b => b.DataContext is CardView { Title: "Approvals inbox at phone width", WaitText: "Needs a decision" }), "its card to say it needs a decision");
+            await Shot("why-each-session-needs-you");
+            Same(VisibleCards().Any(b => b.DataContext is CardView { Title: "Screenshots for the README", WaitText: "Your turn" }), true, "\u201CYour turn\u201D only when nothing more is known");
+            InvokeCard("Approvals inbox at phone width");
+            await WaitFor(() => IsShown("GoAheadButton") && One<Button>("GoAheadButton") is { Command: { } go } button && go.CanExecute(button.CommandParameter), "Go ahead in its details");
+            await Shot("summary-waits-for-go-ahead");
+            Invoke("GoAheadButton");
+            await WaitFor(() => Text("ActionMessage").StartsWith("Go ahead", StringComparison.Ordinal), "the go-ahead to be sent");
+            await WaitFor(() => !IsShown("GoAheadButton"), "Go ahead to leave once given");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
+        await Check("Work beyond the agent limit waits for a free slot, and starts when there is room", async () =>
+        {
+            Invoke("AutopilotButton");
+            await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot");
+            await WaitFor(() => Text("SlotsText").Contains("of 8 agents running", StringComparison.Ordinal), "the sample limit of eight agents");
+            One<TextBox>("MaxAgentsBox").Text = "1";
+            Invoke("SaveLimitsButton");
+            await WaitFor(() => Text("SlotsText").Contains("of 1 agents running", StringComparison.Ordinal), "the limit to be one");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are on", StringComparison.Ordinal), "triggers to be on");
+            Invoke("SimulateTicketButton");
+            await WaitFor(() => Text("SlotsText").Contains("1 waiting for a free slot", StringComparison.Ordinal), "the new work to wait");
+            Invoke("ToggleTriggersButton");
+            await WaitFor(() => Text("TriggersText").StartsWith("Triggers are off", StringComparison.Ordinal), "triggers to be off again");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => VisibleCards().Any(b => b.DataContext is CardView { Detail: "Waiting for a free slot" }), "a card waiting for a free slot");
+            await Shot("waiting-for-a-free-slot");
+            Invoke("AutopilotButton");
+            await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot again");
+            One<TextBox>("MaxAgentsBox").Text = "12";
+            Invoke("SaveLimitsButton");
+            await WaitFor(() => !Text("SlotsText").Contains("waiting for a free slot", StringComparison.Ordinal), "the waiting work to start");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
+        await Check("Cards show what their session cost; Autopilot shows today's spend and what never happens without you", async () =>
+        {
+            await WaitFor(() => Find("CardAgent").Any(e => e is TextBlock { Text: "$0.62 · Claude Code" }), "the cost on a card");
+            Invoke("AutopilotButton");
+            await WaitFor(() => Text("SpendText").StartsWith("Today: $", StringComparison.Ordinal) && Text("SpendText").Contains("of $25.00", StringComparison.Ordinal), "today's spend against the limit");
+            await WaitFor(() => Text("GuardrailsText").StartsWith("Push, Deploy, Send email, Delete data always stop for your approval in unattended sessions", StringComparison.Ordinal)
+                && One<ItemsControl>("GuardList").Items.Count == 4, "the four actions that never happen without you");
+            await Shot("autopilot-limits-and-spend", "LimitsSection");
+            await Shot("autopilot-never-without-you", "GuardrailsSection");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
         await Check("Settings opens and goes back", async () =>
         {
             Invoke("SettingsButton");
@@ -210,6 +354,51 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().Any(i => i.Key == "DECK-50"), "the new ticket in the Feed");
         });
 
+        await Check("The kill switch stops every agent and pauses triggers until you resume them", async () =>
+        {
+            Invoke("StopAllButton");
+            await WaitFor(() => IsShown("ConfirmStopAllButton") && One<Button>("ConfirmStopAllButton").Command is { } c && c.CanExecute(null), "the kill switch to ask");
+            Invoke("ConfirmStopAllButton");
+            await WaitFor(() => Text("StopAllMessage").EndsWith("until you resume them.", StringComparison.Ordinal), "the agents to stop and triggers to pause");
+            await WaitFor(() => IsShown("TriggersPausedBar") && Text("TriggersPausedText").StartsWith("Triggers are paused by the kill switch", StringComparison.Ordinal), "the board to say triggers are paused");
+            await Shot("kill-switch-pauses-triggers");
+            await WaitFor(() => One<Button>("BoardResumeTriggersButton").Command is { } r && r.CanExecute(null), "Resume to be ready");
+            Invoke("BoardResumeTriggersButton");
+            await WaitFor(() => !IsShown("TriggersPausedBar"), "triggers to resume");
+        });
+
+        await Check("While you were away: what finished, what shipped, what is stuck and why, and what needs you first", async () =>
+        {
+            Invoke("DigestButton");
+            await WaitFor(() => IsShown("DigestPanel") && Text("DigestHeadline").StartsWith("Since ", StringComparison.Ordinal), "the digest");
+            await Shot("while-you-were-away");
+            var sections = One<ItemsControl>("DigestSections").Items.Cast<DigestSection>().ToList();
+            Same(string.Join(" | ", sections.Select(x => x.Title)), "What finished | What shipped | What is stuck, and why | What needs you first", "parts in order");
+            Same(sections[0].Items.Any(i => i.Detail == "Ready to ship"), true, "a session that finished ready to ship");
+            Same(sections[1].Items.Any(i => i.Text.Contains("You approved and merged PR #26", StringComparison.Ordinal)), true, "the merge you made");
+            Same(sections[3].Items.Count > 0, true, "something needing you");
+            Invoke("DigestReadButton");
+            await WaitFor(() => !IsShown("DigestPanel"), "the digest to close");
+        });
+
+        await Check("Housekeeping lists the worktrees, cleans up only what may go, and a finished card tidies up and archives in one click", async () =>
+        {
+            Invoke("AutopilotButton");
+            await WaitFor(() => Text("HousekeepingText").StartsWith("5 worktrees", StringComparison.Ordinal) && One<ItemsControl>("WorktreeList").Items.Count == 5, "the five sample worktrees");
+            Expect(Text("HousekeepingText"), "2 can be cleaned up", "42.0 GB free");
+            await Shot("housekeeping-worktrees", "HousekeepingSection");
+            await WaitFor(() => One<Button>("CleanWorktreesButton").Command is { } c && c.CanExecute(null), "Clean up to be ready");
+            Invoke("CleanWorktreesButton");
+            await WaitFor(() => Text("AutopilotMessage").StartsWith("Removed 2 worktrees.", StringComparison.Ordinal), "the two merged worktrees to go");
+            Same(One<ItemsControl>("WorktreeList").Items.Cast<WorktreeInfo>().All(w => !w.CanClean), true, "only worktrees that hold work left");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+            InvokeCard("Show the daily spend in the header");
+            await WaitFor(() => IsShown("TidyUpButton") && One<Button>("TidyUpButton") is { Command: { } t } b && t.CanExecute(b.CommandParameter), "Tidy up and archive");
+            Invoke("TidyUpButton");
+            await WaitFor(() => !VisibleCards().Any(b => b.DataContext is CardView { Title: "Show the daily spend in the header" }), "the card to be archived");
+        });
+
         await Check("A narrow window stacks the board", async () =>
         {
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(420, 860));
@@ -225,6 +414,43 @@ public sealed class UiSelfTest(Window window, string reportPath)
     }
 
     private Task Check(string name, Func<Task> check) => _report.RunAsync(name, check, Screenshot);
+
+    /// <summary>
+    /// With XTREMEAGENTDECK_UI_SHOTS set to a folder, keeps a named picture of the window at this point, for the
+    /// progress screenshots; otherwise does nothing. A picture never replaces one already there.
+    /// </summary>
+    private async Task Shot(string name, string? scrollTo = null)
+    {
+        if (Environment.GetEnvironmentVariable("XTREMEAGENTDECK_UI_SHOTS") is not { Length: > 0 } folder)
+        {
+            return;
+        }
+
+        if (scrollTo is not null && Find(scrollTo).FirstOrDefault() is { } target)
+        {
+            target.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+        }
+
+        await Task.Delay(600);
+        var path = Path.Combine(folder, name + ".png");
+        if (File.Exists(path))
+        {
+            return;
+        }
+
+        try
+        {
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync((UIElement)window.Content!);
+            var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+            Directory.CreateDirectory(folder);
+            await File.WriteAllBytesAsync(path, PngWriter.FromBgra(pixels, bitmap.PixelWidth, bitmap.PixelHeight));
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine($"No picture {name}: {e.Message}");
+        }
+    }
 
     private async Task<string?> Screenshot(string name)
     {

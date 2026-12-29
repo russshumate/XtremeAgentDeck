@@ -85,6 +85,68 @@ public sealed record SessionCard(
     /// <summary>The name of the card's column, such as "Ready to review".</summary>
     public string StatusTitle => BoardBuilder.TitleOf(Status);
 
+    /// <summary>How the session said it finished, when it ended with a report line ("Report: ready to ship").</summary>
+    public WorkReport Report { get; init; }
+
+    /// <summary>What the report adds: why it is blocked, what the findings are about.</summary>
+    public string ReportNote { get; init; } = "";
+
+    /// <summary>True when the card shows a report.</summary>
+    public bool HasReport => Report != WorkReport.None;
+
+    /// <summary>The report in words: "Ready to ship", "Findings to read", "Blocked: why".</summary>
+    public string ReportText => WorkReports.TextOf(Report, ReportNote);
+
+    /// <summary>How the work started when nobody started it by hand: "Started on its own from SHOP-41".</summary>
+    public string Trigger { get; init; } = "";
+
+    /// <summary>True when a trigger started the session.</summary>
+    public bool HasTrigger => Trigger.Length > 0;
+
+    /// <summary>What the session waits for that isn't you: a free agent slot, or a turn for its build.</summary>
+    public WaitingFor Waiting { get; init; }
+
+    /// <summary>True when the work hasn't started yet: it waits for a free agent slot.</summary>
+    public bool IsQueued => Waiting == WaitingFor.FreeSlot;
+
+    /// <summary>True when the card waits for a free slot or a build slot.</summary>
+    public bool IsWaitingForSlot => Waiting != WaitingFor.Nothing;
+
+    /// <summary>The words for it: "Waiting for a free slot", "Waiting for a build slot".</summary>
+    public string WaitingText => Waiting switch
+    {
+        WaitingFor.FreeSlot => "Waiting for a free slot",
+        WaitingFor.BuildSlot => "Waiting for a build slot",
+        _ => "",
+    };
+
+    /// <summary>True when the session read and summarized new work, and waits for your go-ahead to start on it.</summary>
+    public bool AwaitsGoAhead { get; init; }
+
+    /// <summary>How far the work came after the session: pull request, checks, review, merge, deployment, ticket.</summary>
+    public Automation.WorkProgress? Progress { get; init; }
+
+    /// <summary>True when the card shows how far its work came.</summary>
+    public bool HasProgress => Progress is { Steps.Count: > 0 };
+
+    /// <summary>The steps in one line: "PR #12 · checks passed · approved · merged".</summary>
+    public string ProgressText => Progress?.Text ?? "";
+
+    /// <summary>True when something went wrong on the way (checks failed, changes asked).</summary>
+    public bool ProgressNeedsAttention => Progress?.NeedsAttention == true;
+
+    /// <summary>What the session cost so far, in US dollars, estimated at API prices from what the agent tool records.</summary>
+    public decimal Cost { get; init; }
+
+    /// <summary>True when the card shows a cost.</summary>
+    public bool HasCost => Cost > 0;
+
+    /// <summary>The cost as the card shows it: "$1.24".</summary>
+    public string CostText => HasCost ? Money(Cost) : "";
+
+    /// <summary>US dollars, two decimals, the same everywhere.</summary>
+    public static string Money(decimal amount) => "$" + amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 
@@ -106,21 +168,59 @@ public sealed record SessionCard(
     /// <summary>True when the agent only finished its turn: it waits for you, but nothing is blocked.</summary>
     public bool IsTurnEnded => Wait == WaitKind.TurnEnded;
 
-    /// <summary>A Segoe Fluent glyph for what the card waits for.</summary>
-    public string WaitGlyph => Wait switch
+    /// <summary>
+    /// Why the card needs you: a permission or a question, or, when its turn ended, what its report line or its summary
+    /// says (ready to ship, a decision, a review, a talk, something to know, blocked). "Your turn" when nothing more is
+    /// known: the card never guesses.
+    /// </summary>
+    public NeedReason Reason => Wait switch
     {
-        WaitKind.Permission => "\uE72E", // Lock
-        WaitKind.Question => "\uE897",   // Help
-        WaitKind.TurnEnded => "\uE8FB",  // Accept
+        WaitKind.Permission => NeedReason.Permission,
+        WaitKind.Question => NeedReason.Question,
+        WaitKind.TurnEnded when AwaitsGoAhead => NeedReason.Decision,
+        WaitKind.TurnEnded => Report switch
+        {
+            WorkReport.ReadyToShip => NeedReason.ReadyToShip,
+            WorkReport.Decision => NeedReason.Decision,
+            WorkReport.Review or WorkReport.Findings => NeedReason.Review,
+            WorkReport.Discuss => NeedReason.Discuss,
+            WorkReport.Fyi => NeedReason.Fyi,
+            WorkReport.Blocked => NeedReason.Blocked,
+            _ => NeedReason.YourTurn,
+        },
+        _ => NeedReason.None,
+    };
+
+    /// <summary>A Segoe Fluent glyph for why the card needs you.</summary>
+    public string WaitGlyph => Reason switch
+    {
+        NeedReason.Permission => "\uE72E", // Lock
+        NeedReason.Question => "\uE897",   // Help
+        NeedReason.ReadyToShip => "\uE9D5", // Package
+        NeedReason.Decision => "\uE8D9",   // Branch
+        NeedReason.Review => "\uE7B3",     // View
+        NeedReason.Discuss => "\uE8F2",    // Chat bubbles
+        NeedReason.Fyi => "\uE946",        // Info
+        NeedReason.Blocked => "\uE7BA",    // Warning
+        NeedReason.YourTurn => "\uE8FB",   // Accept
         _ => "",
     };
 
-    /// <summary>A short label for what the card waits for: "Permission", "Question" or "Your turn".</summary>
-    public string WaitText => Wait switch
+    /// <summary>
+    /// A short label for why the card needs you: "Permission", "Question", "Ready to ship", "Needs a decision", "Needs a
+    /// review", "Wants to discuss", "For your information", "Blocked", or "Your turn".
+    /// </summary>
+    public string WaitText => Reason switch
     {
-        WaitKind.Permission => "Permission",
-        WaitKind.Question => "Question",
-        WaitKind.TurnEnded => "Your turn",
+        NeedReason.Permission => "Permission",
+        NeedReason.Question => "Question",
+        NeedReason.ReadyToShip => "Ready to ship",
+        NeedReason.Decision => "Needs a decision",
+        NeedReason.Review => "Needs a review",
+        NeedReason.Discuss => "Wants to discuss",
+        NeedReason.Fyi => "For your information",
+        NeedReason.Blocked => "Blocked",
+        NeedReason.YourTurn => "Your turn",
         _ => "",
     };
 }
