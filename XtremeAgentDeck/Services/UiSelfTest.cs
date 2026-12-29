@@ -501,6 +501,21 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("Dashboard") && VisibleCards().Count == 12, "the board again");
         });
 
+        await Check("Dashboard: tickets closed per day, with the average, and a day's tickets listed when it is picked", async () =>
+        {
+            await OpenDashboardAsync();
+            var chart = ChartIn("TicketsClosedSection");
+            Same(chart.Bars.Count, 7, "days in the tickets chart");
+            Same(chart.Reference is > 0, true, "an average line");
+            Expect(Text("ChartSummary"), "tickets closed in 7 days", "a day on average");
+            var control = One<Controls.BarChart>("Chart");
+            var busy = chart.Bars.FindLastIndex(b => b.Values[0] > 0);
+            control.Select(busy);
+            await WaitFor(() => Find("ChartPickedDay").OfType<TextBlock>().First().Text.Contains("DECK-", StringComparison.Ordinal), "the picked day's tickets");
+            Same(Find("ChartDay").Count(e => AutomationProperties.GetName(e).Contains("closed", StringComparison.Ordinal)) >= 7, true, "every day named for screen readers");
+            await Shot("dashboard-tickets-closed", "TicketsClosedSection");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)
@@ -893,6 +908,28 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
     private void InvokeCard(string title) =>
         Press(VisibleCards().FirstOrDefault(b => b.DataContext is CardView { Title: var t } && t == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
+
+    /// <summary>Opens the dashboard in the main window, at its usual range, and waits for its figures.</summary>
+    private async Task OpenDashboardAsync()
+    {
+        await ClearNotificationsAsync();
+        if (!IsShown("Dashboard"))
+        {
+            Invoke("DashboardButton");
+        }
+
+        await WaitFor(() => IsShown("Dashboard") && Find("KeyFigure").Count() >= 4, "the dashboard");
+        One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 7 days";
+        await WaitFor(() => Text("DashboardHeading").StartsWith("Last 7 days", StringComparison.Ordinal), "the last 7 days");
+    }
+
+    /// <summary>The chart drawn in a section of the dashboard.</summary>
+    private Core.Dashboard.Chart ChartIn(string section)
+    {
+        var root = One<FrameworkElement>(section);
+        return All(root).OfType<Controls.BarChart>().Where(IsVisible).Select(c => Controls.BarChart.Unwrap(c.Chart)).FirstOrDefault(c => c is not null)
+            ?? throw new UiCheckFailed($"No chart drawn in \u201C{section}\u201D.");
+    }
 
     /// <summary>Dismisses the notifications left on screen by earlier checks, so a picture shows what is under them.</summary>
     private async Task ClearNotificationsAsync()

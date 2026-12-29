@@ -670,6 +670,24 @@
       </Border>
     </DataTemplate>
 
+    <!-- One chart of the dashboard, in a card: its title, the chart, and the chart in words. -->
+    <DataTemplate x:Key="ChartCardTemplate">
+      <StackPanel Spacing="8">
+        <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+        <controls:BarChart Chart="{Binding}" AutomationProperties.AutomationId="Chart" />
+        <TextBlock Text="{Binding Summary}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="WrapWholeWords"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AutomationId="ChartSummary" />
+      </StackPanel>
+    </DataTemplate>
+
+    <Style x:Key="DashboardCard" TargetType="Border">
+      <Setter Property="Padding" Value="16,12" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+      <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
     <!-- The dashboard: the range and scope, the key figures, then the charts. In the main window or one of its own. -->
     <DataTemplate x:Key="DashboardTemplate">
       <Grid RowDefinitions="Auto,*" AutomationProperties.AutomationId="Dashboard">
@@ -723,6 +741,10 @@
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Visibility="{Binding Dashboard.IsEmpty, Converter={StaticResource BoolToVisibility}}"
                        AutomationProperties.AutomationId="DashboardEmpty" />
+            <Border Style="{StaticResource DashboardCard}" AutomationProperties.AutomationId="TicketsClosedSection">
+              <ContentControl Content="{Binding Dashboard.TicketsClosed}" ContentTemplate="{StaticResource ChartCardTemplate}"
+                              HorizontalContentAlignment="Stretch" IsTabStop="False" />
+            </Border>
             <!-- Charts -->
           </StackPanel>
         </ScrollViewer>

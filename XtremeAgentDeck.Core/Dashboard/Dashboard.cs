@@ -107,6 +107,9 @@ public sealed record DashboardReport(DashboardRange Range, string ScopeName)
     /// <summary>True when nothing at all happened in the range.</summary>
     public bool IsEmpty { get; init; }
 
+    /// <summary>XAD-87: tickets closed each day, with the average.</summary>
+    public Chart TicketsClosed { get; init; } = Chart.Empty;
+
     public string EmptyText => IsEmpty ? "Nothing happened in these days yet. The host records tickets, sessions and pull requests as they go." : "";
 }
 
@@ -140,6 +143,7 @@ public static partial class DashboardBuilder
         };
 
         // The sections below the key figures, each adding its part.
+        report = WithTicketsClosed(report, history, input);
         return report;
     }
 

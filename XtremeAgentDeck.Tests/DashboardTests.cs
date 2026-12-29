@@ -124,3 +124,50 @@ public partial class DashboardTests
         report.Figures.Should().OnlyContain(f => f.Value != "0" && f.Value != "$0.00");
     }
 }
+
+/// <summary>XAD-87: tickets closed per day.</summary>
+public partial class DashboardTests
+{
+    [Test]
+    public void Tickets_closed_each_day_with_the_average_and_the_days_tickets()
+    {
+        var history = new DailyHistory
+        {
+            Tickets =
+            [
+                Ticket("SHOP-1", At(9), At(1, 9)), Ticket("SHOP-2", At(9), At(1, 16)), Ticket("SHOP-3", At(9), At(3)),
+                Ticket("SHOP-4", At(9), At(9)), Ticket("SHOP-5", At(2)),
+            ],
+        };
+
+        var chart = Report(history).TicketsClosed;
+
+        chart.Bars.Select(b => b.Values[0]).Should().Equal(0, 0, 0, 1, 0, 2, 0);
+        chart.Reference.Should().Be(0.4);
+        chart.ReferenceName.Should().Be("Average");
+        chart.Bars[5].Items.Should().Equal("SHOP-1  Ticket SHOP-1", "SHOP-2  Ticket SHOP-2");
+        chart.Bars[5].Text.Should().Be("Mon Dec 28: 2 closed");
+        chart.Summary.Should().Be("3 tickets closed in 7 days, 0.4 a day on average. Most on Mon Dec 28: 2.");
+    }
+
+    [Test]
+    public void No_tickets_closed_has_no_average_line()
+    {
+        var chart = Report(new DailyHistory()).TicketsClosed;
+
+        chart.Bars.Should().HaveCount(7);
+        chart.Reference.Should().BeNull();
+        chart.Summary.Should().Be("No tickets closed in these days.");
+    }
+
+    [Test]
+    public void Numbers_read_the_way_the_chart_counts_them()
+    {
+        Chart.Show(3, ChartFormat.Count).Should().Be("3");
+        Chart.Show(12.5, ChartFormat.Money).Should().Be("$12.50");
+        Chart.Show(95, ChartFormat.Minutes).Should().Be("1 h 35 min");
+        Chart.Show(60 * 30, ChartFormat.Minutes).Should().Be("1 d 6 h");
+        Chart.Show(83.4, ChartFormat.Percent).Should().Be("83%");
+        Chart.Duration(TimeSpan.FromMinutes(12)).Should().Be("12 min");
+    }
+}
