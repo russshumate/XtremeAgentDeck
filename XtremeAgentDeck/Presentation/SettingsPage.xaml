@@ -1,6 +1,7 @@
 <Page x:Class="XtremeAgentDeck.Presentation.SettingsPage"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:controls="using:XtremeAgentDeck.Controls"
       xmlns:converters="using:XtremeAgentDeck.Converters"
       xmlns:utu="using:Uno.Toolkit.UI"
       Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
@@ -57,9 +58,20 @@
 
     <ScrollViewer Grid.Row="1">
       <StackPanel x:Name="Sections" Spacing="24" Padding="24,0,24,32" MaxWidth="760" HorizontalAlignment="Left">
+        <!-- Every section, to jump to: on a phone the page is long. -->
+        <controls:WrapRow Spacing="4" AutomationProperties.AutomationId="SettingsJumps" AutomationProperties.Name="Sections">
+          <HyperlinkButton Content="Connections" Tag="ConnectionsSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Connections" />
+          <HyperlinkButton Content="Board" Tag="BoardSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Board" />
+          <HyperlinkButton Content="Display" Tag="DisplaySection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Display" />
+          <HyperlinkButton Content="Agents" Tag="AgentsSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Agents" />
+          <HyperlinkButton Content="Autopilot" Tag="AutopilotSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Autopilot" />
+          <HyperlinkButton Content="Devices" Tag="DevicesSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Devices" />
+          <HyperlinkButton Content="Notifications" Tag="NotificationsSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Notifications" />
+          <HyperlinkButton Content="Privacy" Tag="PrivacySection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Privacy" />
+        </controls:WrapRow>
 
         <!-- Getting started: the first-run welcome, again. -->
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" AutomationProperties.AutomationId="WelcomeSection"
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" x:Name="WelcomeSection" AutomationProperties.AutomationId="WelcomeSection"
               Visibility="{Binding HasConnections, Converter={StaticResource BoolToVisibility}}">
           <StackPanel>
             <TextBlock Text="Getting started" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
@@ -72,111 +84,8 @@
                   AutomationProperties.AutomationId="ShowWelcomeButton" />
         </Grid>
 
-        <!-- Devices: the host pairs companions; a companion shows its host. -->
-        <StackPanel Spacing="8" AutomationProperties.AutomationId="DevicesSection">
-          <TextBlock Text="Devices" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
-          <Border Style="{StaticResource SectionCard}">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-              <StackPanel>
-                <TextBlock Text="Companions" Style="{StaticResource BodyTextBlockStyle}" Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock Text="Pair your laptop, phone or a browser to see this board and act on it from there."
-                           Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}"
-                           Style="{StaticResource CaptionTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           TextWrapping="WrapWholeWords" />
-                <TextBlock Text="Host" Style="{StaticResource BodyTextBlockStyle}" Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock Text="The desktop this device shows. Its sessions, feed and tokens stay there."
-                           Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}"
-                           Style="{StaticResource CaptionTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                           TextWrapping="WrapWholeWords" />
-              </StackPanel>
-              <Button Grid.Column="1" Command="{Binding OpenDevices}" Content="Devices"
-                      Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}"
-                      AutomationProperties.AutomationId="OpenDevicesButton" />
-              <Button Grid.Column="1" Command="{Binding OpenConnect}" Content="Host"
-                      Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}"
-                      AutomationProperties.AutomationId="OpenConnectButton" />
-            </Grid>
-          </Border>
-        </StackPanel>
-
-        <!-- Notifications: which kinds, and quiet hours. -->
-        <StackPanel Spacing="8" AutomationProperties.AutomationId="NotificationsSection">
-          <TextBlock Text="Notifications" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
-          <TextBlock Text="What to be told about, on this device. Notifications carry only masked text, and a burst becomes one."
-                     Style="{StaticResource CaptionTextBlockStyle}"
-                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                     TextWrapping="WrapWholeWords" />
-          <Border Style="{StaticResource SectionCard}">
-            <StackPanel Spacing="8">
-              <CheckBox Content="A session needs you" IsChecked="{Binding NotifyNeedsYou, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyNeedsYouBox" />
-              <CheckBox Content="A step waits for your yes" IsChecked="{Binding NotifyApprovals, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyApprovalsBox" />
-              <CheckBox Content="Work finished" IsChecked="{Binding NotifyFinished, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyFinishedBox" />
-              <CheckBox Content="A session failed" IsChecked="{Binding NotifyFailed, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyFailedBox" />
-              <Grid ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8">
-                <CheckBox Content="Quiet hours from" IsChecked="{Binding QuietHours, Mode=TwoWay}" AutomationProperties.AutomationId="QuietHoursBox" />
-                <TextBox Grid.Column="1" Width="80" Text="{Binding QuietFrom, Mode=TwoWay}" AutomationProperties.Name="Quiet hours start" AutomationProperties.AutomationId="QuietFromBox" />
-                <TextBlock Grid.Column="2" Text="to" VerticalAlignment="Center" />
-                <TextBox Grid.Column="3" Width="80" Text="{Binding QuietTo, Mode=TwoWay}" AutomationProperties.Name="Quiet hours end" AutomationProperties.AutomationId="QuietToBox" />
-              </Grid>
-              <Button Command="{Binding SaveNotifications}" Content="Save" AutomationProperties.AutomationId="SaveNotificationsButton" />
-              <TextBlock Text="{Binding NotificationsMessage}" AutomationProperties.LiveSetting="Polite" />
-            </StackPanel>
-          </Border>
-        </StackPanel>
-
-        <!-- Answering from companions: the deck's hooks in Claude Code. -->
-        <StackPanel Spacing="8" AutomationProperties.AutomationId="HooksSection"
-                    Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
-          <TextBlock Text="Answering from companions" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
-          <TextBlock Text="To answer, steer and approve Claude Code sessions from another device, the deck adds a hook to Claude Code's settings. Your other settings and hooks stay as they are, and a copy of the file is kept."
-                     Style="{StaticResource CaptionTextBlockStyle}"
-                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                     TextWrapping="WrapWholeWords" />
-          <Border Style="{StaticResource SectionCard}">
-            <StackPanel Spacing="10">
-              <TextBlock Text="{Binding ClaudeSettingsText}" Style="{StaticResource CaptionTextBlockStyle}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
-              <TextBlock Text="{Binding HooksText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="HooksStatus" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Command="{Binding InstallHooks}" Content="Install hooks" AutomationProperties.AutomationId="InstallHooksButton" />
-                <Button Command="{Binding RemoveHooks}" Content="Remove hooks" AutomationProperties.AutomationId="RemoveHooksButton" />
-              </StackPanel>
-            </StackPanel>
-          </Border>
-        </StackPanel>
-
-        <!-- Privacy: what is hidden from companions. -->
-        <StackPanel Spacing="8" AutomationProperties.AutomationId="PrivacySection"
-                    Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
-          <TextBlock Text="Privacy" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
-          <TextBlock Text="Before anything leaves this desktop, keys, tokens, passwords, private keys and connection strings are replaced with a marker such as [hidden: API key]. Add your own words and patterns to hide too."
-                     Style="{StaticResource CaptionTextBlockStyle}"
-                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                     TextWrapping="WrapWholeWords" />
-          <Border Style="{StaticResource SectionCard}">
-            <StackPanel Spacing="12">
-              <TextBox Header="Words to hide (one per line)"
-                       PlaceholderText="Customer names, internal host names"
-                       Text="{Binding HiddenWords, Mode=TwoWay}"
-                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72"
-                       AutomationProperties.Name="Words to hide"
-                       AutomationProperties.AutomationId="HiddenWordsBox" />
-              <TextBox Header="Patterns to hide (regular expressions, one per line)"
-                       PlaceholderText="CUST-\d{5}"
-                       Text="{Binding HiddenPatterns, Mode=TwoWay}"
-                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" FontFamily="Consolas"
-                       AutomationProperties.Name="Patterns to hide"
-                       AutomationProperties.AutomationId="HiddenPatternsBox" />
-              <Button Command="{Binding SavePrivacy}" Content="Save" AutomationProperties.AutomationId="SavePrivacyButton" />
-              <TextBlock Text="{Binding PrivacyMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                         AutomationProperties.AutomationId="PrivacyMessage" />
-            </StackPanel>
-          </Border>
-        </StackPanel>
-
         <!-- Connections: one row per service the app reads from. Only the host keeps tokens. -->
-        <StackPanel Spacing="8" AutomationProperties.AutomationId="ConnectionsSection"
+        <StackPanel Spacing="8" x:Name="ConnectionsSection" AutomationProperties.AutomationId="ConnectionsSection"
                     Visibility="{Binding HasConnections, Converter={StaticResource BoolToVisibility}}">
           <TextBlock Text="Connections" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="The services that feed your work. Tokens are kept in this computer's secure store and are never shown again."
@@ -232,7 +141,7 @@
                        AutomationProperties.Name="Jira project for reports"
                        AutomationProperties.AutomationId="JiraReportProjectBox" />
 
-              <StackPanel Orientation="Horizontal" Spacing="8">
+              <controls:WrapRow Spacing="8">
                 <Button Command="{Binding ConnectJira}"
                         Style="{StaticResource AccentButtonStyle}"
                         Visibility="{Binding Jira.IsDisconnected, Converter={StaticResource BoolToVisibility}}"
@@ -254,7 +163,7 @@
                         AutomationProperties.Name="Disconnect Jira"
                         AutomationProperties.AutomationId="DisconnectJiraButton"
                         Content="Disconnect" />
-              </StackPanel>
+              </controls:WrapRow>
 
               <TextBlock Text="{Binding JiraMessage}"
                          Style="{StaticResource BodyTextBlockStyle}"
@@ -303,7 +212,7 @@
                        Text="{Binding OutlookKeywords, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                        AutomationProperties.Name="Outlook keywords"
                        AutomationProperties.AutomationId="OutlookKeywordsBox" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
+              <controls:WrapRow Spacing="8">
                 <Button Command="{Binding SignInOutlook}"
                         Style="{StaticResource AccentButtonStyle}"
                         Visibility="{Binding OutlookRow.IsDisconnected, Converter={StaticResource BoolToVisibility}}"
@@ -319,7 +228,7 @@
                         AutomationProperties.Name="Sign out of Outlook"
                         AutomationProperties.AutomationId="DisconnectOutlookButton"
                         Content="Sign out" />
-              </StackPanel>
+              </controls:WrapRow>
               <TextBlock Text="{Binding OutlookMessage}"
                          Style="{StaticResource BodyTextBlockStyle}"
                          TextWrapping="Wrap"
@@ -349,11 +258,11 @@
                        Text="{Binding TeamMe, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                        AutomationProperties.Name="Your name for teammates' messages"
                        AutomationProperties.AutomationId="TeamMeBox" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Command="{Binding SaveTeam}" Style="{StaticResource AccentButtonStyle}" Content="Save"
+              <controls:WrapRow Spacing="8">
+                <Button Command="{Binding SaveTeam}" Content="Save"
                         AutomationProperties.Name="Save the teammates' messages folder"
                         AutomationProperties.AutomationId="SaveTeamButton" />
-              </StackPanel>
+              </controls:WrapRow>
               <TextBlock Text="{Binding TeamMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                          AutomationProperties.AutomationId="TeamMessage" />
             </StackPanel>
@@ -387,7 +296,7 @@
                        Text="{Binding GitHubRepositories, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                        AutomationProperties.Name="GitHub repositories to watch"
                        AutomationProperties.AutomationId="GitHubRepositoriesBox" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
+              <controls:WrapRow Spacing="8">
                 <Button Command="{Binding ConnectGitHub}"
                         Style="{StaticResource AccentButtonStyle}"
                         Visibility="{Binding GitHubRow.IsDisconnected, Converter={StaticResource BoolToVisibility}}"
@@ -404,7 +313,7 @@
                         AutomationProperties.Name="Disconnect GitHub"
                         AutomationProperties.AutomationId="DisconnectGitHubButton"
                         Content="Disconnect" />
-              </StackPanel>
+              </controls:WrapRow>
               <TextBlock Text="{Binding GitHubMessage}"
                          Style="{StaticResource BodyTextBlockStyle}"
                          TextWrapping="Wrap"
@@ -416,8 +325,12 @@
         </StackPanel>
 
         <!-- Board: how the board looks and what it shows. -->
-        <StackPanel Spacing="8" AutomationProperties.AutomationId="BoardSection">
+        <StackPanel Spacing="8" x:Name="BoardSection" AutomationProperties.AutomationId="BoardSection">
           <TextBlock Text="Board" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="How the board looks and what it shows."
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
           <Border Style="{StaticResource SectionCard}">
             <StackPanel Spacing="16">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12"
@@ -493,8 +406,9 @@
             </StackPanel>
           </Border>
         </StackPanel>
+
         <!-- Display: high contrast and less motion, on top of what the system asks. -->
-        <StackPanel Spacing="8" AutomationProperties.AutomationId="DisplaySection">
+        <StackPanel Spacing="8" x:Name="DisplaySection" AutomationProperties.AutomationId="DisplaySection">
           <TextBlock Text="Display" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="{Binding DisplaySystemText}"
                      Style="{StaticResource CaptionTextBlockStyle}"
@@ -516,6 +430,146 @@
               <TextBlock Text="{Binding DisplayMessage}" TextWrapping="WrapWholeWords"
                          AutomationProperties.LiveSetting="Polite"
                          AutomationProperties.AutomationId="DisplayMessage" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Agents: the agent tool found here, and the deck's hooks in it. -->
+        <StackPanel Spacing="8" x:Name="AgentsSection" AutomationProperties.AutomationId="AgentsSection"
+                    Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
+          <TextBlock Text="Agents" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="{Binding AgentToolText}" TextWrapping="WrapWholeWords" AutomationProperties.AutomationId="AgentToolText" />
+          <TextBlock Text="To answer, steer and approve Claude Code sessions from another device, the deck adds a hook to Claude Code's settings. Your other settings and hooks stay as they are, and a copy of the file is kept."
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="10">
+              <TextBlock Text="{Binding ClaudeSettingsText}" Style="{StaticResource CaptionTextBlockStyle}" IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding HooksText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="HooksStatus" />
+              <controls:WrapRow Spacing="8">
+                <Button Command="{Binding InstallHooks}" Content="Install hooks" AutomationProperties.AutomationId="InstallHooksButton" />
+                <Button Command="{Binding RemoveHooks}" Content="Remove hooks" AutomationProperties.AutomationId="RemoveHooksButton" />
+              </controls:WrapRow>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Autopilot: triggers and rules, limits and what never happens without you, summed up; set on the Autopilot screen. -->
+        <StackPanel Spacing="8" x:Name="AutopilotSection" AutomationProperties.AutomationId="AutopilotSection">
+          <TextBlock Text="Autopilot" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="What the desktop does with new work on its own, and the guardrails around it. Set them on the Autopilot screen."
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="12">
+              <ItemsControl ItemsSource="{Binding AutopilotLines}" IsTabStop="False" AutomationProperties.AutomationId="AutopilotLines">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Spacing="10" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel>
+                      <TextBlock Text="{Binding Label}" Style="{StaticResource BodyTextBlockStyle}" />
+                      <TextBlock Text="{Binding Text}" Style="{StaticResource CaptionTextBlockStyle}"
+                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Command="{Binding OpenAutopilot}" Content="Open Autopilot" AutomationProperties.AutomationId="OpenAutopilotButton" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Devices: the host pairs companions; a companion shows its host. -->
+        <StackPanel Spacing="8" x:Name="DevicesSection" AutomationProperties.AutomationId="DevicesSection">
+          <TextBlock Text="Paired devices" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="Your laptop, phone or a browser, paired with this desktop by a code you scan. Remove one to cut it off at once."
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+          <Border Style="{StaticResource SectionCard}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel>
+                <TextBlock Text="Companions" Style="{StaticResource BodyTextBlockStyle}" Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="Pair your laptop, phone or a browser to see this board and act on it from there."
+                           Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="WrapWholeWords" />
+                <TextBlock Text="Host" Style="{StaticResource BodyTextBlockStyle}" Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="The desktop this device shows. Its sessions, feed and tokens stay there."
+                           Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}"
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="WrapWholeWords" />
+              </StackPanel>
+              <Button Grid.Column="1" Command="{Binding OpenDevices}" Content="Devices"
+                      Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="OpenDevicesButton" />
+              <Button Grid.Column="1" Command="{Binding OpenConnect}" Content="Host"
+                      Visibility="{Binding IsCompanion, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="OpenConnectButton" />
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <!-- Notifications: which kinds, and quiet hours. -->
+        <StackPanel Spacing="8" x:Name="NotificationsSection" AutomationProperties.AutomationId="NotificationsSection">
+          <TextBlock Text="Notifications" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="What to be told about, on this device. Notifications carry only masked text, and a burst becomes one."
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="8">
+              <CheckBox Content="A session needs you" IsChecked="{Binding NotifyNeedsYou, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyNeedsYouBox" />
+              <CheckBox Content="A step waits for your yes" IsChecked="{Binding NotifyApprovals, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyApprovalsBox" />
+              <CheckBox Content="Work finished" IsChecked="{Binding NotifyFinished, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyFinishedBox" />
+              <CheckBox Content="A session failed" IsChecked="{Binding NotifyFailed, Mode=TwoWay}" AutomationProperties.AutomationId="NotifyFailedBox" />
+              <controls:WrapRow Spacing="8">
+                <CheckBox Content="Quiet hours from" IsChecked="{Binding QuietHours, Mode=TwoWay}" AutomationProperties.AutomationId="QuietHoursBox" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBox Width="80" Text="{Binding QuietFrom, Mode=TwoWay}" AutomationProperties.Name="Quiet hours start" AutomationProperties.AutomationId="QuietFromBox" />
+                  <TextBlock Text="to" VerticalAlignment="Center" />
+                  <TextBox Width="80" Text="{Binding QuietTo, Mode=TwoWay}" AutomationProperties.Name="Quiet hours end" AutomationProperties.AutomationId="QuietToBox" />
+                </StackPanel>
+              </controls:WrapRow>
+              <Button Command="{Binding SaveNotifications}" Content="Save" AutomationProperties.AutomationId="SaveNotificationsButton" />
+              <TextBlock Text="{Binding NotificationsMessage}" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Privacy: what is hidden from companions. -->
+        <StackPanel Spacing="8" x:Name="PrivacySection" AutomationProperties.AutomationId="PrivacySection"
+                    Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
+          <TextBlock Text="Privacy" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="Before anything leaves this desktop, keys, tokens, passwords, private keys and connection strings are replaced with a marker such as [hidden: API key]. Add your own words and patterns to hide too."
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="12">
+              <TextBox Header="Words to hide (one per line)"
+                       PlaceholderText="Customer names, internal host names"
+                       Text="{Binding HiddenWords, Mode=TwoWay}"
+                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72"
+                       AutomationProperties.Name="Words to hide"
+                       AutomationProperties.AutomationId="HiddenWordsBox" />
+              <TextBox Header="Patterns to hide (regular expressions, one per line)"
+                       PlaceholderText="CUST-\d{5}"
+                       Text="{Binding HiddenPatterns, Mode=TwoWay}"
+                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" FontFamily="Consolas"
+                       AutomationProperties.Name="Patterns to hide"
+                       AutomationProperties.AutomationId="HiddenPatternsBox" />
+              <Button Command="{Binding SavePrivacy}" Content="Save" AutomationProperties.AutomationId="SavePrivacyButton" />
+              <TextBlock Text="{Binding PrivacyMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="PrivacyMessage" />
             </StackPanel>
           </Border>
         </StackPanel>

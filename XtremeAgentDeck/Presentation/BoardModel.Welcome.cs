@@ -22,7 +22,7 @@ public partial record BoardModel
     /// <summary>What the welcome knows about this machine.</summary>
     private IFeed<WelcomeFacts> WelcomeFactsNow => Feed.Combine(AllSessions, FeedSnapshots, WelcomeRound, SampleHooksInstalled).Select(x =>
         new WelcomeFacts(
-            AgentTool: Runtime.IsSample && App.IsSampleDemo() ? "Claude Code" : StartFacts.AgentTool,
+            AgentTool: StartFacts.AgentTool,
             Sessions: x.Item1.Count,
             ShowsSamples: Runtime.IsSample && !App.IsSampleDemo(),
             HooksInstalled: Runtime.IsSample ? x.Item4 : HooksInstalledHere(),

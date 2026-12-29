@@ -389,6 +389,44 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Same(WelcomeFile.Load().Done, true, "the welcome remembered as closed");
         });
 
+        await Check("Settings has every section in order, a link to each, the Autopilot summed up, and fits a phone", async () =>
+        {
+            Invoke("SettingsButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings to be ready");
+            string[] sections = ["WelcomeSection", "ConnectionsSection", "BoardSection", "DisplaySection", "AgentsSection", "AutopilotSection", "DevicesSection", "NotificationsSection", "PrivacySection"];
+            await WaitFor(() => sections.All(IsShown), "every section");
+            var tops = sections.Select(id => One<FrameworkElement>(id).TransformToVisual(window.Content!).TransformPoint(default).Y).ToList();
+            Same(tops.SequenceEqual(tops.Order()), true, "sections in order");
+            Same(One<Panel>("SettingsJumps").Children.Count, 8, "links to the sections");
+            await WaitFor(() => One<ItemsControl>("AutopilotLines").Items.Count == 3, "the Autopilot in three lines");
+            Expect(Text("AgentToolText"), "Claude Code found on this desktop");
+            await Shot("settings-sections");
+
+            // A link moves the focus into its section.
+            var privacy = One<Panel>("SettingsJumps").Children.OfType<HyperlinkButton>().Single(b => (string)b.Tag == "PrivacySection");
+            new Microsoft.UI.Xaml.Automation.Peers.HyperlinkButtonAutomationPeer(privacy).Invoke();
+            await WaitFor(() => FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is DependencyObject f && IsInside(f, "PrivacySection"), "the focus in Privacy");
+
+            await ResizeAsync(420, 860);
+            await Task.Delay(400);
+            var width = ((FrameworkElement)window.Content!).ActualWidth;
+            var over = All(window.Content!).OfType<Control>()
+                .Where(c => IsInteractive(c) && IsVisible(c) && c.ActualWidth > 0 && !IsPartOfAnother(c))
+                .Where(c => c.TransformToVisual(window.Content!).TransformPoint(new Windows.Foundation.Point(c.ActualWidth, 0)).X > width + 1)
+                .Select(Describe).Distinct().ToList();
+            Same(string.Join(", ", over), "", "controls running off a phone-wide screen");
+            One<FrameworkElement>("ConnectionsSection").StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+            await Shot("settings-phone");
+            await ResizeAsync(1440, 900);
+
+            Invoke("OpenAutopilotButton");
+            await WaitFor(() => One<Button>("AutopilotBackButton").Command is { } c && c.CanExecute(null), "Autopilot, from Settings");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings again");
+            Invoke("SettingsBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
         await Check("Light and dark", async () =>
         {
             if (SystemDisplay.Current.HighContrast)

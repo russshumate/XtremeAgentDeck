@@ -235,7 +235,8 @@ public partial record SettingsModel(
         await Connections.SaveJiraProjectsAsync(await JiraProjects, ct);
         await Connections.SaveJiraReportProjectAsync(await JiraReportProject, ct);
         Hub.RefreshSoon();
-        await JiraMessage.UpdateAsync(_ => "Saved the projects to watch, and the one for reports.", ct);
+        var left = SettingsText.NotProjectKeys(await JiraProjects).AddRange(SettingsText.NotProjectKeys(await JiraReportProject));
+        await JiraMessage.UpdateAsync(_ => SettingsText.Saved("the projects to watch, and the one for reports", left, "project keys, such as SHOP"), ct);
         await RefreshJira(ct);
     }
 
@@ -293,7 +294,13 @@ public partial record SettingsModel(
     public async ValueTask ConnectGitHub(CancellationToken ct)
     {
         await GitHubMessage.UpdateAsync(_ => "Connecting…", ct);
-        var result = await GitHub.ConnectAsync(await GitHubToken, await GitHubRepositories, ct);
+        var typed = await GitHubRepositories;
+        var result = await GitHub.ConnectAsync(await GitHubToken, typed, ct);
+        if (result.Succeeded && SettingsText.NotRepositories(typed) is { Count: > 0 } left)
+        {
+            result = result with { Message = $"{result.Message} Left out {string.Join(", ", left)}: write repositories as owner/name." };
+        }
+
         if (result.Succeeded)
         {
             await GitHubToken.UpdateAsync(_ => "", ct);
@@ -306,8 +313,9 @@ public partial record SettingsModel(
     /// <summary>Saves the repositories to watch.</summary>
     public async ValueTask SaveGitHubRepositories(CancellationToken ct)
     {
-        await GitHub.SaveRepositoriesAsync(await GitHubRepositories, ct);
-        await GitHubMessage.UpdateAsync(_ => "Saved the repositories to watch.", ct);
+        var typed = await GitHubRepositories;
+        await GitHub.SaveRepositoriesAsync(typed, ct);
+        await GitHubMessage.UpdateAsync(_ => SettingsText.Saved("the repositories to watch", SettingsText.NotRepositories(typed), "owner/name, such as octo-org/storefront"), ct);
         await RefreshGitHub(ct);
     }
 
@@ -448,6 +456,23 @@ public partial record SettingsModel(
 
     /// <summary>The scopes file, to edit by hand.</summary>
     public string ScopesFile => Scopes.FilePath ?? "";
+
+    // ── Agents ──────────────────────────────────────────────────────────────────
+
+    /// <summary>The agent tool found on this desktop, or where the agents run.</summary>
+    public string AgentToolText => !Runtime.IsOnThisMachine
+        ? "The agents run on the desktop this device is paired with."
+        : StartFacts.AgentTool is { Length: > 0 } tool
+            ? $"{tool} found on this desktop. Its sessions are on the board."
+            : "No agent tool found on this desktop. Install Claude Code and start a session: it shows on the board on its own.";
+
+    // ── Autopilot ───────────────────────────────────────────────────────────────
+
+    /// <summary>Triggers and rules, limits and what never happens without you, in a line each.</summary>
+    public IImmutableList<SettingsLine> AutopilotLines => SettingsText.Autopilot(Runtime.Board.Autopilot ?? new AutopilotState());
+
+    /// <summary>Opens the Autopilot screen, where they are set.</summary>
+    public async ValueTask OpenAutopilot(CancellationToken ct) => await Navigator.NavigateRouteAsync(this, "Autopilot", cancellation: ct);
 
     // ── Display ─────────────────────────────────────────────────────────────────
 

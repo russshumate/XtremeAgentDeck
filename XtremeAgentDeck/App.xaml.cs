@@ -261,6 +261,11 @@ public partial class App : Application
     private static ISessionSource ChooseSessionSource(TimeProvider time, ISettingsStore settings)
     {
         var wantSample = IsSampleMode();
+        if (IsSampleDemo())
+        {
+            StartFacts.AgentTool = "Claude Code"; // The sample sessions play Claude Code's, for demos and the UI checks.
+        }
+
         var isDesktop = OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
 
         // The sample sessions chosen in the welcome (not for a demo): the welcome still says whether Claude Code is here.
