@@ -172,6 +172,8 @@ dotnet run --project XtremeAgentDeck -f net10.0-browserwasm
 dotnet test XtremeAgentDeck.Tests
 ```
 
+Release builds for every platform (Windows, macOS, Linux, Android, iOS and the web) come from the **Release builds** workflow, started by hand; [docs/releasing.md](docs/releasing.md) says what each one is and which secrets sign it.
+
 The solution:
 
 | Project | What it holds |
