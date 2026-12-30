@@ -76,8 +76,14 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     /// <summary>The slots in one line: agents running, work waiting, builds.</summary>
     public IFeed<string> SlotsText => StateNow.Select(s => s.SlotsText);
 
-    /// <summary>The most agents at once, as typed.</summary>
-    public IState<string> MaxAgents => State<string>.Value(this, () => Latest.Limits.MaxAgents.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    /// <summary>The Start pool's size, as typed: sessions you start.</summary>
+    public IState<string> MaxStart => State<string>.Value(this, () => Latest.Limits.MaxStart.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>The Long pool's size, as typed: long-lasting sessions, on the Shelf.</summary>
+    public IState<string> MaxLong => State<string>.Value(this, () => Latest.Limits.MaxLong.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>The Auto pool's size, as typed: sessions the Autopilot starts.</summary>
+    public IState<string> MaxAuto => State<string>.Value(this, () => Latest.Limits.MaxAuto.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>The most heavy builds and test runs at once, as typed.</summary>
     public IState<string> MaxHeavyJobs => State<string>.Value(this, () => Latest.Limits.MaxHeavyJobs.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -92,13 +98,15 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     /// "Not saved yet." while the limits as typed differ from the host's; empty once they match. It also says the boxes'
     /// words have reached the model, so Save sends what is on screen.
     /// </summary>
-    public IFeed<string> LimitsUnsaved => Feed.Combine(MaxAgents, MaxHeavyJobs, DailyLimit, StateNow)
+    public IFeed<string> LimitsUnsaved => Feed.Combine(Feed.Combine(MaxStart, MaxLong, MaxAuto), MaxHeavyJobs, DailyLimit, StateNow)
         .Select(x => IsSaved(x.Item1, x.Item2, x.Item3, x.Item4.Limits) ? "" : "Not saved yet.");
 
-    private static bool IsSaved(string? agents, string? heavy, string? daily, LimitSettings saved)
+    private static bool IsSaved((string? Start, string? Long, string? Auto) pools, string? heavy, string? daily, LimitSettings saved)
     {
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
-        return int.TryParse(agents, out var a) && a == saved.MaxAgents
+        return int.TryParse(pools.Start, out var s) && s == saved.MaxStart
+            && int.TryParse(pools.Long, out var l) && l == saved.MaxLong
+            && int.TryParse(pools.Auto, out var a) && a == saved.MaxAuto
             && int.TryParse(heavy, out var h) && h == saved.MaxHeavyJobs
             && decimal.TryParse((daily ?? "").Trim().TrimStart('$'), System.Globalization.NumberStyles.Number, invariant, out var d) && d == saved.DailySpendLimit;
     }
@@ -107,7 +115,8 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     public async ValueTask SaveLimits(CancellationToken ct)
     {
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
-        if (!int.TryParse(await MaxAgents, out var agents) || agents < 1 || !int.TryParse(await MaxHeavyJobs, out var heavy) || heavy < 1)
+        if (!int.TryParse(await MaxStart, out var start) || start < 1 || !int.TryParse(await MaxLong, out var @long) || @long < 1
+            || !int.TryParse(await MaxAuto, out var auto) || auto < 1 || !int.TryParse(await MaxHeavyJobs, out var heavy) || heavy < 1)
         {
             await Message.UpdateAsync(_ => "Write the limits as whole numbers, 1 or more.", ct);
             return;
@@ -119,7 +128,7 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
             return;
         }
 
-        await Send(new SaveLimitsCommand(Latest.Limits with { MaxAgents = agents, MaxHeavyJobs = heavy, DailySpendLimit = spend }), ct);
+        await Send(new SaveLimitsCommand(Latest.Limits with { MaxStart = start, MaxLong = @long, MaxAuto = auto, MaxHeavyJobs = heavy, DailySpendLimit = spend }), ct);
     }
 
     // ── Never without you ───────────────────────────────────────────────────────

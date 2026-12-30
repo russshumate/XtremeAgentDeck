@@ -4,15 +4,28 @@ using System.Text.RegularExpressions;
 namespace XtremeAgentDeck.Core.Automation;
 
 /// <summary>
-/// The Limits section of the host's settings: how many agents run at once, how many heavy builds and test runs run at
-/// once across all agents, and how much the day may cost.
+/// The Limits section of the host's settings: how many agents run at once in each pool of slots, how many heavy builds
+/// and test runs run at once across all agents, and how much the day may cost.
 /// </summary>
 public sealed record LimitSettings
 {
     public const string Section = "limits";
 
-    /// <summary>The most agents running at once; more work waits for a free slot.</summary>
-    public int MaxAgents { get; init; } = 3;
+    /// <summary>The Start pool's size: the most sessions you started running at once; more waits for a free slot.</summary>
+    public int MaxStart { get; init; } = 3;
+
+    /// <summary>The Long pool's size: the most long-lasting sessions (those on the Shelf) at work at once.</summary>
+    public int MaxLong { get; init; } = 5;
+
+    /// <summary>The Auto pool's size: the most sessions the Autopilot started running at once; more waits for a free slot.</summary>
+    public int MaxAuto { get; init; } = 3;
+
+    /// <summary>
+    /// The single agent limit of settings saved before there were pools; read only. <see cref="Checked"/> carries it
+    /// over as the Start pool's size.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonPropertyName("maxAgents")]
+    public int? OldMaxAgents { get; init; }
 
     /// <summary>The most heavy builds and test runs at once, across every agent; the others wait their turn.</summary>
     public int MaxHeavyJobs { get; init; } = 2;
@@ -23,10 +36,21 @@ public sealed record LimitSettings
     /// </summary>
     public decimal DailySpendLimit { get; init; } = 25m;
 
-    /// <summary>The limits, each kept to a sensible range.</summary>
+    /// <summary>The size of one pool.</summary>
+    public int SizeOf(Board.SlotPool pool) => pool switch
+    {
+        Board.SlotPool.Long => MaxLong,
+        Board.SlotPool.Auto => MaxAuto,
+        _ => MaxStart,
+    };
+
+    /// <summary>The limits, each kept to a sensible range, with an older single limit carried over as Start's size.</summary>
     public LimitSettings Checked() => this with
     {
-        MaxAgents = Math.Clamp(MaxAgents, 1, 50),
+        MaxStart = Math.Clamp(OldMaxAgents ?? MaxStart, 1, 50),
+        MaxLong = Math.Clamp(MaxLong, 1, 50),
+        MaxAuto = Math.Clamp(MaxAuto, 1, 50),
+        OldMaxAgents = null,
         MaxHeavyJobs = Math.Clamp(MaxHeavyJobs, 1, 20),
         DailySpendLimit = Math.Max(0m, Math.Round(DailySpendLimit, 2)),
     };

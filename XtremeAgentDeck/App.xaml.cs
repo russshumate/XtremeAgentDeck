@@ -118,7 +118,11 @@ public partial class App : Application
                             sp.GetRequiredService<FeedHub>(),
                             agents is SampleSessionSource ? new SamplePullRequests(time) : new GitHubPullRequests(sp.GetRequiredService<GitHubConnection>(), sp.GetRequiredService<GitHubClient>()),
                             sp.GetRequiredService<IScopeStore>(),
-                            sp.GetRequiredService<IArchiveStore>());
+                            sp.GetRequiredService<IArchiveStore>())
+                        {
+                            // Shelved sessions hold Long slots, so the host's limits read the same Shelf.
+                            Shelf = sp.GetRequiredService<IShelfStore>(),
+                        };
                         var hub = new HubHost(agents, sources, settings, sp.GetRequiredService<ISecretStore>(), time, Log);
 
                         // Another copy with the sample sessions may be the host for a separate Deck already.
@@ -137,7 +141,7 @@ public partial class App : Application
                     services.AddSingleton<ISessionStarter>(sp => sp.GetRequiredService<HostRuntime>().Starter);
                     // The Shelf is kept by whoever shows the board.
                     services.AddSingleton<IShelfStore>(_ => IsSampleMode()
-                        ? JsonFileShelfStore.ForCurrentUser("sample-shelf.json")
+                        ? JsonFileShelfStore.ForSamples()
                         : JsonFileShelfStore.ForCurrentUser());
                     // Which feed items you have seen, for Unread only.
                     services.AddSingleton<IFeedSeenStore>(sp => IsSampleMode()

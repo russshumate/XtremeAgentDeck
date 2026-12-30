@@ -35,9 +35,11 @@ public class AgentSlotsTests
             (1, "old", SlotState.Running), (2, "new", SlotState.Running), (3, "", SlotState.Free));
         strip.Text.Should().Be("2 of 3");
         strip.FreeCount.Should().Be(1);
-        strip.Name.Should().Be("Agent slots: 2 of 3 in use, 1 free");
-        strip.Dots[1].Name.Should().Be("Slot 2 of 3: running, Task new");
-        strip.Dots[2].Name.Should().Be("Slot 3 of 3: free");
+        strip.Name.Should().Be("Start slots: 2 of 3 in use, 1 free");
+        strip.FreeText.Should().Be("1 free");
+        strip.OverflowText.Should().BeEmpty();
+        strip.Dots[1].Name.Should().Be("Start slot 2 of 3: running, Task new");
+        strip.Dots[2].Name.Should().Be("Start slot 3 of 3: free");
     }
 
     [Test]
@@ -46,7 +48,7 @@ public class AgentSlotsTests
         var strip = AgentSlots.Assign([At("ask", 3, SessionStatus.NeedsYou, WaitKind.Question)], max: 2);
 
         strip.Dots[0].State.Should().Be(SlotState.NeedsYou);
-        strip.Dots[0].Name.Should().Be("Slot 1 of 2: needs you, Task ask");
+        strip.Dots[0].Name.Should().Be("Start slot 1 of 2: needs you, Task ask");
     }
 
     [Test]
@@ -90,8 +92,9 @@ public class AgentSlotsTests
         strip.Over.Should().HaveCount(16);
         strip.Running.Should().Be(19);
         strip.Text.Should().Be("3 of 3 + 16 over");
-        strip.Name.Should().Be("Agent slots: all 3 in use, and 16 more running over the limit");
-        strip.OverText.Should().StartWith("16 running over the limit of 3: Task s4, Task s5,").And.EndWith(", …");
+        strip.Name.Should().Be("Start slots: all 3 in use, and 16 more running over the limit");
+        strip.OverflowText.Should().Be("+ 16 over");
+        strip.OverText.Should().StartWith("16 running over the Start limit of 3: Task s4, Task s5,").And.EndWith(", …");
     }
 
     [Test]
@@ -126,7 +129,8 @@ public class AgentSlotsTests
 
         var marked = strip.Mark(cards);
 
-        marked[0].SlotText.Should().Be("Slot 1 of 1");
+        marked[0].SlotText.Should().Be("Start 1 of 1");
+        marked[0].SlotSpoken.Should().Be("Start slot 1 of 1");
         marked[1].SlotText.Should().Be("Over the limit");
         marked[1].IsOverLimit.Should().BeTrue();
         marked[2].ShowsSlot.Should().BeFalse();
@@ -146,12 +150,12 @@ public class AgentSlotsTests
         // Claude Desktop keeps a process open for every session it has open, at work or not. Nineteen of them, none at
         // work: the board says 0 working, so the limit must say so too, and no warning may claim 19 agents run.
         var (engine, autopilot, _) = await AutoStartTests.Host(AutoStartTests.StartRule);
-        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 3 }), CancellationToken.None);
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxStart = 3 }), CancellationToken.None);
         engine.Publish([.. Enumerable.Range(1, 19).Select(i => Card($"s{i}", SessionStatus.NeedsYou) with { Wait = WaitKind.TurnEnded, ProcessId = 100 + i })]);
 
         autopilot.RunningCount().Should().Be(0);
-        autopilot.State().SlotsText.Should().StartWith("0 of 3 agents running");
-        Housekeeping.Warnings(-1, new HousekeepingSettings(), autopilot.RunningCount(), 3).Should().BeEmpty();
+        autopilot.State().SlotsText.Should().StartWith("Start 0 of 3 · Long 0 of 5 · Auto 0 of 3");
+        Housekeeping.Warnings(-1, new HousekeepingSettings(), [new(SlotPool.Start, autopilot.RunningCount(SlotPool.Start), 3)]).Should().BeEmpty();
         engine.Running().Should().HaveCount(19, "the kill switch still stops every live process");
 
         // Two of them get to work: the limit, the warning and the strip count the same two.
@@ -178,5 +182,224 @@ public class AgentSlotsTests
         await autopilot.ReadArchivedAsync(CancellationToken.None);
 
         autopilot.RunningCount().Should().Be(0);
+    }
+
+    // ── Pools: Start, Long and Auto ──────────────────────────────────────────────────
+
+    private static SessionCard Auto(string id, int minutesAgo, SessionStatus status = SessionStatus.Working, WaitKind wait = WaitKind.None) =>
+        At(id, minutesAgo, status, wait) with { Trigger = $"Started on its own from SHOP-{id}" };
+
+    private static readonly LimitSettings Sizes = new() { MaxStart = 2, MaxLong = 2, MaxAuto = 3 };
+
+    [Test]
+    public void Each_session_counts_against_its_own_pool()
+    {
+        AgentSlots.PoolOf(At("mine", 1)).Should().Be(SlotPool.Start, "you started it");
+        AgentSlots.PoolOf(At("ticket", 1) with { FirstPrompt = "Work on SHOP-4: https://tickets.example.com/browse/SHOP-4" })
+            .Should().Be(SlotPool.Start, "you started it from a ticket");
+        AgentSlots.PoolOf(At("outside", 1) with { Origin = "cli" }).Should().Be(SlotPool.Start, "started outside the app: someone at the desk started it");
+        AgentSlots.PoolOf(Auto("auto", 1)).Should().Be(SlotPool.Auto, "a trigger rule started it");
+        AgentSlots.PoolOf(Auto("summary", 1) with { Trigger = "Working on SHOP-9 after your go-ahead" }).Should().Be(SlotPool.Auto);
+        AgentSlots.PoolOf(At("watch", 1) with { IsShelved = true }).Should().Be(SlotPool.Long, "it is on the Shelf");
+        AgentSlots.PoolOf(Auto("auto-watch", 1) with { IsShelved = true }).Should().Be(SlotPool.Long, "the Shelf wins, whoever started it");
+        At("x", 1).Pool.Should().Be(SlotPool.Start);
+    }
+
+    [Test]
+    public void Each_pool_has_its_own_size_and_its_own_dots()
+    {
+        IReadOnlyList<SessionCard> cards = [At("a", 30), Auto("b", 20), At("c", 10) with { IsShelved = true }, Auto("d", 5, SessionStatus.NeedsYou, WaitKind.Permission)];
+
+        var pools = AgentSlots.AssignPools(cards, Sizes);
+
+        pools.All.Select(p => (p.Pool, p.Text, p.FreeText)).Should().Equal(
+            (SlotPool.Start, "1 of 2", "1 free"), (SlotPool.Long, "1 of 2", "1 free"), (SlotPool.Auto, "2 of 3", "1 free"));
+        pools.Auto.Dots.Select(d => d.Name).Should().Equal(
+            "Auto slot 1 of 3: running, Task b", "Auto slot 2 of 3: needs you, Task d", "Auto slot 3 of 3: free");
+        pools.Long.Dots[0].Name.Should().Be("Long slot 1 of 2: running, Task c");
+        pools.Running.Should().Be(4);
+        pools.Name.Should().Be("Agent slots: Start 1 of 2, Long 1 of 2, Auto 2 of 3");
+        pools.Auto.Title.Should().Be("Auto");
+
+        var marked = pools.Mark(cards);
+        marked.Select(c => c.SlotText).Should().Equal("Start 1 of 2", "Auto 1 of 3", "Long 1 of 2", "Auto 2 of 3");
+        marked[3].SlotSpoken.Should().Be("Auto slot 2 of 3");
+        marked.Select(c => c.SlotKind).Should().Equal(["Start", "Auto", "Long", "Auto"], "the card's edge is coloured by its pool");
+        At("done", 1, SessionStatus.ReadyToReview).SlotKind.Should().Be(SessionCard.NoSlot, "a card that holds no slot has a quiet edge");
+        pools.Auto.Dots[0].SlotKind.Should().Be("Auto", "a dot matches its card's edge");
+        CardView.SpokenNameOf(marked[3]).Should().Contain("Auto slot 2 of 3");
+        pools.Mark(marked).Should().Equal(marked, "marking again changes nothing");
+    }
+
+    [Test]
+    public void A_full_pool_never_takes_room_from_another()
+    {
+        // Autopilot work fills Auto and runs over it; your Start slots stay free for you.
+        IReadOnlyList<SessionCard> cards = [Auto("a", 40), Auto("b", 30), Auto("c", 20), Auto("d", 10), Auto("e", 5)];
+
+        var pools = AgentSlots.AssignPools(cards, Sizes);
+
+        pools.Auto.Text.Should().Be("3 of 3 + 2 over");
+        pools.Auto.OverflowText.Should().Be("+ 2 over");
+        pools.Auto.Name.Should().Be("Auto slots: all 3 in use, and 2 more running over the limit");
+        pools.Auto.OverText.Should().Be("2 running over the Auto limit of 3: Task d, Task e");
+        pools.Start.FreeCount.Should().Be(2);
+        pools.Start.HasOverflow.Should().BeFalse();
+        pools.Long.HasOverflow.Should().BeFalse();
+        pools.Mark(cards).Select(c => c.SlotText).Should().Equal("Auto 1 of 3", "Auto 2 of 3", "Auto 3 of 3", "Over the limit", "Over the limit");
+    }
+
+    [Test]
+    public void A_pill_that_shows_the_same_is_equal_so_the_screen_keeps_it()
+    {
+        IReadOnlyList<SessionCard> cards = [At("a", 30), Auto("b", 20)];
+        var first = AgentSlots.AssignPools(cards, Sizes);
+
+        // The same sessions, a minute on, with new details: the pills show the same.
+        var again = AgentSlots.AssignPools([At("a", 29) with { Detail = "Still at it" }, Auto("b", 19)], Sizes, first);
+
+        again.Start.Should().Be(first.Start);
+        again.Auto.Should().Be(first.Auto);
+        AgentSlots.AssignPools([At("a", 30, SessionStatus.NeedsYou, WaitKind.Question), Auto("b", 20)], Sizes, first).Start
+            .Should().NotBe(first.Start, "the dot now needs you");
+    }
+
+    [Test]
+    public void A_full_pool_says_what_waits()
+    {
+        AgentSlots.AssignPools([At("a", 2), At("b", 1)], Sizes).Start.Name.Should().Be("Start slots: all 2 in use, new work you start waits for a free slot");
+        AgentSlots.AssignPools([Auto("a", 3), Auto("b", 2), Auto("c", 1)], Sizes).Auto.Name.Should().Be("Auto slots: all 3 in use, new Autopilot work waits for a free slot");
+        AgentSlots.AssignPools([At("a", 2) with { IsShelved = true }, At("b", 1) with { IsShelved = true }], Sizes).Long.Name.Should().Be("Long slots: all 2 in use");
+    }
+
+    [Test]
+    public void Shelving_a_session_moves_its_slot_from_Start_to_Long_and_putting_it_back_moves_it_back()
+    {
+        IReadOnlyList<SessionCard> cards = [At("a", 30), At("watch", 20), At("c", 10)];
+        var before = AgentSlots.AssignPools(cards, Sizes);
+        before.Start.Text.Should().Be("2 of 2 + 1 over");
+        before.Start.Slots.Should().ContainKey("watch");
+
+        // Shelved: it frees its Start slot, which the one over the limit takes, and holds a Long slot.
+        var shelved = AgentSlots.AssignPools(SessionShelf.Mark(cards, SessionShelf.Shelve(SessionShelf.Empty, "watch", Now)), Sizes, before);
+        shelved.Start.Text.Should().Be("2 of 2");
+        shelved.Start.Slots.Should().Equal(new Dictionary<string, int> { ["a"] = 1, ["c"] = 2 });
+        shelved.Long.Slots.Should().Equal(new Dictionary<string, int> { ["watch"] = 1 });
+        shelved.Mark(SessionShelf.Mark(cards, SessionShelf.Shelve(SessionShelf.Empty, "watch", Now)))[1].SlotText.Should().Be("Long 1 of 2");
+
+        // Put back on the board: it leaves Long and counts against Start again, over the limit now that Start is full.
+        var back = AgentSlots.AssignPools(SessionShelf.Mark(cards, SessionShelf.Empty), Sizes, shelved);
+        back.Long.Used.Should().Be(0);
+        back.Start.Slots.Should().Equal(new Dictionary<string, int> { ["a"] = 1, ["c"] = 2 }, "the others keep their slots");
+        back.Start.Over.Select(c => c.Id).Should().Equal("watch");
+    }
+
+    [Test]
+    public void Settings_saved_with_one_agent_limit_carry_it_over_as_the_Start_size()
+    {
+        var old = System.Text.Json.JsonSerializer.Deserialize<LimitSettings>(
+            """{ "maxAgents": 7, "maxHeavyJobs": 3, "dailySpendLimit": 10 }""",
+            new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase })!.Checked();
+
+        old.Should().Be(new LimitSettings { MaxStart = 7, MaxLong = 5, MaxAuto = 3, MaxHeavyJobs = 3, DailySpendLimit = 10 });
+        new LimitSettings().Should().Match<LimitSettings>(l => l.MaxStart == 3 && l.MaxLong == 5 && l.MaxAuto == 3);
+    }
+
+    [Test]
+    public async Task Old_settings_load_on_the_host_with_their_limit_as_Start()
+    {
+        var folder = Directory.CreateTempSubdirectory("slots-").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "settings.json");
+            await File.WriteAllTextAsync(path, """{ "limits": { "maxAgents": 6, "maxHeavyJobs": 2, "dailySpendLimit": 25 } }""");
+            var store = new JsonFileSettingsStore(path);
+            var autopilot = new Autopilot(new HostEngine(new ListSource(), new FakeStarter()), store);
+
+            await autopilot.LoadAsync(CancellationToken.None);
+
+            autopilot.Limits.Should().Be(new LimitSettings { MaxStart = 6, MaxLong = 5, MaxAuto = 3 });
+            await autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(autopilot.Limits), CancellationToken.None);
+            (await File.ReadAllTextAsync(path)).Should().Contain("\"maxStart\": 6").And.NotContain("maxAgents");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task The_host_counts_each_pool_and_moves_a_session_to_Long_when_it_is_shelved()
+    {
+        var shelved = new HashSet<string>();
+        var engine = new HostEngine(new ListSource(), new FakeStarter(), time: new FixedTime(Now));
+        var autopilot = new Autopilot(engine, new InMemorySettingsStore())
+        {
+            ShelvedSessions = _ => ValueTask.FromResult<IReadOnlySet<string>>(shelved),
+        };
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxStart = 1, MaxLong = 2, MaxAuto = 2 }), CancellationToken.None);
+        engine.Publish([Card("mine"), Card("watch"), Card("auto") with { Trigger = "Started on its own from SHOP-1" }]);
+
+        autopilot.RunningCount(SlotPool.Start).Should().Be(2);
+        autopilot.RunningCount(SlotPool.Auto).Should().Be(1);
+        autopilot.State().Housekeeping.Warnings.Should().ContainSingle().Which.Should().StartWith("2 sessions you started are running, more than the 1 Start slots");
+
+        shelved.Add("watch");
+        await autopilot.ReadArchivedAsync(CancellationToken.None);
+
+        autopilot.RunningCount(SlotPool.Start).Should().Be(1);
+        autopilot.RunningCount(SlotPool.Long).Should().Be(1);
+        autopilot.RunningCount().Should().Be(3);
+        var state = autopilot.State();
+        state.SlotsText.Should().StartWith("Start 1 of 1 · Long 1 of 2 · Auto 1 of 2");
+        state.Housekeeping.Warnings.Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task Autopilot_work_waits_for_an_Auto_slot_while_work_you_start_still_starts()
+    {
+        var (engine, autopilot, starter) = await AutoStartTests.Host(AutoStartTests.StartRule);
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxStart = 2, MaxAuto = 1 }), CancellationToken.None);
+        engine.Publish([Card("auto") with { Trigger = "Started on its own from SHOP-1" }]);
+
+        // The one Auto slot is taken: the new ticket waits.
+        await autopilot.OnFeedAsync(AutoStartTests.Feed(AutoStartTests.New("SHOP-41", "agent-ok")), CancellationToken.None);
+        starter.Requests.Should().BeEmpty();
+        autopilot.Memory.Queue.Should().ContainSingle().Which.Key.Should().Be("SHOP-41");
+        autopilot.Memory.Journal.Last().Text.Should().Be("Queued: waiting for a free Auto slot (1 of 1 Auto slots taken).");
+
+        // Work you start takes a Start slot all the same.
+        var mine = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new StartCommand("/code/shop", "Add a cart page"), CancellationToken.None);
+        mine.Message.Should().NotStartWith("Queued");
+        starter.Requests.Should().ContainSingle().Which.Task.Should().Be("Add a cart page");
+        autopilot.Memory.Queue.Should().ContainSingle("the Autopilot's work still waits for its own pool");
+    }
+
+    [Test]
+    public async Task Work_you_start_waits_for_a_Start_slot_and_is_not_held_up_by_a_full_Auto_pool()
+    {
+        var (engine, autopilot, starter) = await AutoStartTests.Host(AutoStartTests.StartRule);
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxStart = 1, MaxAuto = 1 }), CancellationToken.None);
+        engine.Publish([Card("auto") with { Trigger = "Started on its own from SHOP-1" }, Card("mine")]);
+        await autopilot.OnFeedAsync(AutoStartTests.Feed(AutoStartTests.New("SHOP-41", "agent-ok")), CancellationToken.None);
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new StartCommand("/code/shop", "Add a cart page"), CancellationToken.None);
+        autopilot.Memory.Queue.Should().HaveCount(2, "both pools are full");
+
+        // Your session ends its turn: your waiting work starts, and the Autopilot's keeps waiting.
+        engine.Publish([Card("auto") with { Trigger = "Started on its own from SHOP-1" }, Card("mine", SessionStatus.ReadyToReview)]);
+        await Eventually(() => starter.Requests.Count == 1);
+        starter.Requests[0].Task.Should().Be("Add a cart page");
+        autopilot.Memory.Queue.Should().ContainSingle().Which.Key.Should().Be("SHOP-41");
+    }
+
+    private static async Task Eventually(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (!condition() && DateTime.UtcNow < until)
+        {
+            await Task.Delay(10);
+        }
+
+        condition().Should().BeTrue();
     }
 }

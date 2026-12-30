@@ -69,7 +69,7 @@ public class KillSwitchTests
         await WaitUntil(() => engine.Cards.All(c => c.Status != SessionStatus.Working));
 
         result.Succeeded.Should().BeTrue();
-        engine.Cards.Count(c => c.Detail == "Stopped by you").Should().Be(6, "three at work, two at permission prompts and one asking a question");
+        engine.Cards.Count(c => c.Detail == "Stopped by you").Should().Be(8, "five at work (two of them long-lasting, on the Shelf), two at permission prompts and one asking a question");
         await cts.CancelAsync();
     }
 }
