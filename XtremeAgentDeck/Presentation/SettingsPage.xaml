@@ -17,9 +17,30 @@
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="Padding" Value="20,16" />
     </Style>
+    <!-- A section's heading. Not a Tab stop of its own, but it takes the focus when the menu moves to its section. -->
+    <Style x:Key="SectionHeading" TargetType="ContentControl">
+      <Setter Property="IsTabStop" Value="False" />
+      <Setter Property="UseSystemFocusVisuals" Value="True" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+    </Style>
+
+    <!-- A link in the section menu, and the mark under the one for the section you are in. -->
+    <Style x:Key="SectionLink" TargetType="HyperlinkButton">
+      <Setter Property="Padding" Value="8,8,8,0" />
+    </Style>
+    <Style x:Key="SectionMark" TargetType="Rectangle">
+      <Setter Property="Height" Value="3" />
+      <Setter Property="RadiusX" Value="1.5" />
+      <Setter Property="RadiusY" Value="1.5" />
+      <Setter Property="Fill" Value="{ThemeResource SectionMarkBrush}" />
+      <Setter Property="Opacity" Value="0" />
+    </Style>
   </Page.Resources>
 
-  <Grid utu:SafeArea.Insets="VisibleBounds" RowDefinitions="Auto,*">
+  <Grid utu:SafeArea.Insets="VisibleBounds" RowDefinitions="Auto,Auto,*">
     <VisualStateManager.VisualStateGroups>
       <VisualStateGroup>
         <VisualState x:Name="Wide">
@@ -33,13 +54,14 @@
           </VisualState.StateTriggers>
           <VisualState.Setters>
             <Setter Target="Header.Padding" Value="12,12" />
-            <Setter Target="Sections.Padding" Value="12,0,12,24" />
+            <Setter Target="MenuScroller.Padding" Value="6,0" />
+            <Setter Target="Sections.Padding" Value="12,16,12,24" />
           </VisualState.Setters>
         </VisualState>
       </VisualStateGroup>
     </VisualStateManager.VisualStateGroups>
 
-    <Grid x:Name="Header" ColumnDefinitions="Auto,*" ColumnSpacing="12" Padding="24,16,24,12">
+    <Grid x:Name="Header" ColumnDefinitions="Auto,*" ColumnSpacing="12" Padding="24,16,24,8">
       <Button Command="{Binding GoBack}"
               ToolTipService.ToolTip="Back to the board"
               AutomationProperties.Name="Back to the board"
@@ -56,21 +78,53 @@
                  AutomationProperties.HeadingLevel="Level1" />
     </Grid>
 
-    <ScrollViewer Grid.Row="1">
-      <StackPanel x:Name="Sections" Spacing="24" Padding="24,0,24,32" MaxWidth="760" HorizontalAlignment="Left">
-        <!-- Every section, to jump to: on a phone the page is long. -->
-        <controls:WrapRow Spacing="4" AutomationProperties.AutomationId="SettingsJumps" AutomationProperties.Name="Sections">
-          <HyperlinkButton Content="Connections" Tag="ConnectionsSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Connections" />
-          <HyperlinkButton Content="Board" Tag="BoardSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Board" />
-          <HyperlinkButton Content="Display" Tag="DisplaySection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Display" />
-          <HyperlinkButton Content="Agents" Tag="AgentsSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Agents" />
-          <HyperlinkButton Content="Autopilot" Tag="AutopilotSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Autopilot" />
-          <HyperlinkButton Content="Devices" Tag="DevicesSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Devices" />
-          <HyperlinkButton Content="Notifications" Tag="NotificationsSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Notifications" />
-          <HyperlinkButton Content="Privacy" Tag="PrivacySection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to Privacy" />
-          <HyperlinkButton Content="About" Tag="AboutSection" Click="OnJump" Padding="6,2" AutomationProperties.Name="Go to About" />
-        </controls:WrapRow>
+    <!-- Every section, to jump to. It stays put while the sections scroll under it, marks the one you are in,
+         and on a narrow window scrolls sideways rather than wrapping. -->
+    <Border Grid.Row="1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+      <ScrollViewer x:Name="MenuScroller"
+                    Padding="18,0"
+                    HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Auto"
+                    VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled"
+                    IsTabStop="False"
+                    AutomationProperties.AutomationId="SettingsMenuScroller">
+        <StackPanel x:Name="Menu" Orientation="Horizontal" Spacing="2" Padding="0,0,0,4"
+                    AutomationProperties.AutomationId="SettingsJumps" AutomationProperties.Name="Sections">
+          <HyperlinkButton Tag="ConnectionsSection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to Connections"
+                           Visibility="{Binding HasConnections, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Spacing="4"><TextBlock Text="Connections" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
+          </HyperlinkButton>
+          <HyperlinkButton Tag="BoardSection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to Board">
+            <StackPanel Spacing="4"><TextBlock Text="Board" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
+          </HyperlinkButton>
+          <HyperlinkButton Tag="DisplaySection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to Display">
+            <StackPanel Spacing="4"><TextBlock Text="Display" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
+          </HyperlinkButton>
+          <HyperlinkButton Tag="AgentsSection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to Agents"
+                           Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Spacing="4"><TextBlock Text="Agents" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
+          </HyperlinkButton>
+          <HyperlinkButton Tag="AutopilotSection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to Autopilot">
+            <StackPanel Spacing="4"><TextBlock Text="Autopilot" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
+          </HyperlinkButton>
+          <HyperlinkButton Tag="DevicesSection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to Devices">
+            <StackPanel Spacing="4"><TextBlock Text="Devices" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
+          </HyperlinkButton>
+          <HyperlinkButton Tag="NotificationsSection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to Notifications">
+            <StackPanel Spacing="4"><TextBlock Text="Notifications" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
+          </HyperlinkButton>
+          <HyperlinkButton Tag="PrivacySection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to Privacy"
+                           Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Spacing="4"><TextBlock Text="Privacy" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
+          </HyperlinkButton>
+          <HyperlinkButton Tag="AboutSection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to About">
+            <StackPanel Spacing="4"><TextBlock Text="About" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
+          </HyperlinkButton>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
 
+    <ScrollViewer x:Name="PageScroller" Grid.Row="2" ViewChanged="OnPageScrolled" AutomationProperties.AutomationId="SettingsScroller">
+      <StackPanel x:Name="Sections" Spacing="24" Padding="24,16,24,32" MaxWidth="760" HorizontalAlignment="Left">
         <!-- Getting started: the first-run welcome, again. -->
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" x:Name="WelcomeSection" AutomationProperties.AutomationId="WelcomeSection"
               Visibility="{Binding HasConnections, Converter={StaticResource BoolToVisibility}}">
@@ -88,7 +142,7 @@
         <!-- Connections: one row per service the app reads from. Only the host keeps tokens. -->
         <StackPanel Spacing="8" x:Name="ConnectionsSection" AutomationProperties.AutomationId="ConnectionsSection"
                     Visibility="{Binding HasConnections, Converter={StaticResource BoolToVisibility}}">
-          <TextBlock Text="Connections" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <ContentControl Content="Connections" Style="{StaticResource SectionHeading}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="The services that feed your work. Tokens are kept in this computer's secure store and are never shown again."
                      Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -327,7 +381,7 @@
 
         <!-- Board: how the board looks and what it shows. -->
         <StackPanel Spacing="8" x:Name="BoardSection" AutomationProperties.AutomationId="BoardSection">
-          <TextBlock Text="Board" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <ContentControl Content="Board" Style="{StaticResource SectionHeading}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="How the board looks and what it shows."
                      Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -410,7 +464,7 @@
 
         <!-- Display: high contrast and less motion, on top of what the system asks. -->
         <StackPanel Spacing="8" x:Name="DisplaySection" AutomationProperties.AutomationId="DisplaySection">
-          <TextBlock Text="Display" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <ContentControl Content="Display" Style="{StaticResource SectionHeading}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="{Binding DisplaySystemText}"
                      Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -438,7 +492,7 @@
         <!-- Agents: the agent tool found here, and the deck's hooks in it. -->
         <StackPanel Spacing="8" x:Name="AgentsSection" AutomationProperties.AutomationId="AgentsSection"
                     Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
-          <TextBlock Text="Agents" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <ContentControl Content="Agents" Style="{StaticResource SectionHeading}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="{Binding AgentToolText}" TextWrapping="WrapWholeWords" AutomationProperties.AutomationId="AgentToolText" />
           <TextBlock Text="To answer, steer and approve Claude Code sessions from another device, the deck adds a hook to Claude Code's settings. Your other settings and hooks stay as they are, and a copy of the file is kept."
                      Style="{StaticResource CaptionTextBlockStyle}"
@@ -458,7 +512,7 @@
 
         <!-- Autopilot: triggers and rules, limits and what never happens without you, summed up; set on the Autopilot screen. -->
         <StackPanel Spacing="8" x:Name="AutopilotSection" AutomationProperties.AutomationId="AutopilotSection">
-          <TextBlock Text="Autopilot" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <ContentControl Content="Autopilot" Style="{StaticResource SectionHeading}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="What the desktop does with new work on its own, and the guardrails around it. Set them on the Autopilot screen."
                      Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -488,7 +542,7 @@
 
         <!-- Devices: the host pairs companions; a companion shows its host. -->
         <StackPanel Spacing="8" x:Name="DevicesSection" AutomationProperties.AutomationId="DevicesSection">
-          <TextBlock Text="Paired devices" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <ContentControl Content="Paired devices" Style="{StaticResource SectionHeading}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="Your laptop, phone or a browser, paired with this desktop by a code you scan. Remove one to cut it off at once."
                      Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -521,7 +575,7 @@
 
         <!-- Notifications: which kinds, and quiet hours. -->
         <StackPanel Spacing="8" x:Name="NotificationsSection" AutomationProperties.AutomationId="NotificationsSection">
-          <TextBlock Text="Notifications" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <ContentControl Content="Notifications" Style="{StaticResource SectionHeading}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="What to be told about, on this device. Notifications carry only masked text, and a burst becomes one."
                      Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -549,7 +603,7 @@
         <!-- Privacy: what is hidden from companions. -->
         <StackPanel Spacing="8" x:Name="PrivacySection" AutomationProperties.AutomationId="PrivacySection"
                     Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
-          <TextBlock Text="Privacy" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <ContentControl Content="Privacy" Style="{StaticResource SectionHeading}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Text="Before anything leaves this desktop, keys, tokens, passwords, private keys and connection strings are replaced with a marker such as [hidden: API key]. Add your own words and patterns to hide too."
                      Style="{StaticResource CaptionTextBlockStyle}"
                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -577,7 +631,7 @@
 
         <!-- About: the version, and updates. -->
         <StackPanel Spacing="8" x:Name="AboutSection" AutomationProperties.AutomationId="AboutSection">
-          <TextBlock Text="About" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <ContentControl Content="About" Style="{StaticResource SectionHeading}" AutomationProperties.HeadingLevel="Level2" />
           <Border Style="{StaticResource SectionCard}">
             <StackPanel Spacing="8">
               <StackPanel>
