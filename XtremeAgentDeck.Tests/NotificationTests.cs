@@ -117,6 +117,47 @@ public class NotificationTests
     }
 
     [Test]
+    public void New_notifications_count_as_unseen_until_you_look_and_clear_all_empties_the_dock()
+    {
+        var time = new ManualTime();
+        var stack = new NotificationStack(time);
+        stack.Add([new DeckNotification("finished:a", NotificationKind.Finished, "A done", "", time.GetUtcNow(), "a")]);
+        time.Advance(TimeSpan.FromMinutes(5));
+        stack.Add([new DeckNotification("failed:b", NotificationKind.Failed, "B failed", "", time.GetUtcNow(), "b")]);
+
+        stack.Unseen.Should().Be(2);
+        stack.MarkSeen();
+        stack.Unseen.Should().Be(0);
+
+        time.Advance(TimeSpan.FromMinutes(5));
+        stack.Add([new DeckNotification("needs:c", NotificationKind.NeedsYou, "C waits", "", time.GetUtcNow(), "c")]);
+        stack.Unseen.Should().Be(1);
+        stack.Arrived.Should().Be(3);
+
+        stack.Dismiss("needs:c");
+        stack.Unseen.Should().Be(0, "a dismissed notification is no longer new");
+
+        stack.Clear();
+        stack.Shown.Should().BeEmpty();
+    }
+
+    [Test]
+    public async Task The_notification_dock_keeps_its_edge_and_whether_it_is_open()
+    {
+        var store = new XtremeAgentDeck.Core.Settings.InMemorySettingsStore();
+        var dock = (await store.LoadAsync(NotificationDockSettings.Section, new NotificationDockSettings(), CancellationToken.None));
+        dock.Edge.Should().Be(NotificationDockSettings.Right);
+        dock.Expanded.Should().BeTrue();
+
+        await store.SaveAsync(NotificationDockSettings.Section, dock.Flipped() with { Expanded = false }, CancellationToken.None);
+        var again = await store.LoadAsync(NotificationDockSettings.Section, new NotificationDockSettings(), CancellationToken.None);
+
+        again.IsBottom.Should().BeTrue();
+        again.Expanded.Should().BeFalse();
+        again.Flipped().Edge.Should().Be(NotificationDockSettings.Right);
+    }
+
+    [Test]
     public void A_decided_approval_leaves_the_screen()
     {
         var time = new ManualTime();

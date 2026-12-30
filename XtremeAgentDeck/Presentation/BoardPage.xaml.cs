@@ -25,6 +25,8 @@ public sealed partial class BoardPage : Page
             {
                 PopOutWindows.StartFor(this);
             }
+
+            WatchArrivals((e.NewValue as BoardViewModel)?.Model.Notices.Stack);
         };
 
         foreach (var panel in new FrameworkElement[] { DetailsPanel, WelcomePanel, DigestPanel, InboxPanel, ShelfPanel, ActPanel, ReportPanel, NewSessionPanel })
@@ -301,5 +303,57 @@ public sealed partial class BoardPage : Page
         }
 
         return null;
+    }
+
+    // ── A new notification draws the eye for a moment, without covering anything ──
+
+    private NotificationStack? _watched;
+    private long _arrived;
+
+    private void WatchArrivals(NotificationStack? stack)
+    {
+        if (ReferenceEquals(stack, _watched))
+        {
+            return;
+        }
+
+        if (_watched is not null)
+        {
+            _watched.Changed -= OnNotificationsChanged;
+        }
+
+        _watched = stack;
+        _arrived = stack?.Arrived ?? 0;
+        if (stack is not null)
+        {
+            stack.Changed += OnNotificationsChanged;
+        }
+    }
+
+    private void OnNotificationsChanged(object? sender, EventArgs e)
+    {
+        if (sender is not NotificationStack stack || stack.Arrived == _arrived)
+        {
+            return;
+        }
+
+        _arrived = stack.Arrived;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            foreach (var flash in new UIElement[] { RightDockFlash, RightStripFlash, BottomDockFlash, BottomStripFlash, PhoneStripFlash })
+            {
+                var fade = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+                {
+                    From = 0.3,
+                    To = 0,
+                    Duration = new Duration(TimeSpan.FromMilliseconds(1400)),
+                };
+                Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(fade, flash);
+                Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(fade, "Opacity");
+                var story = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+                story.Children.Add(fade);
+                story.Begin();
+            }
+        });
     }
 }

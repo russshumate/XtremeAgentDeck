@@ -163,3 +163,15 @@ Fixes to the details panel and the notifications, in a folder of their own besid
 - `after-details-header-phone.png`: after: the same on a phone, as a page of its own.
 - `after-notifications-beside-details.png`: after: the notifications sit left of the details panel, clear of its reply box.
 - `after-notifications-phone-details.png`: after: on a phone the details page is on top, and the notifications show again when it closes.
+
+## 2026-12-30-notification-dock
+
+Notifications get a dock of their own at the right or the bottom edge of the window. It takes its own room in the layout, so the board, the feed and the details make way for it instead of sitting under it. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `notification-dock-right.png`: docked at the right beside an open card's details, with Go ahead, Stop here, Open the card, dismiss and Clear all. The dock is still lit by the brief highlight a new notification gets, and the count is in the accent colour because both are new.
+- `notification-dock-bottom.png`: docked at the bottom, under the board and the details, notifications side by side.
+- `notification-dock-folded-bottom.png`: folded to a strip at the bottom; a third notification came while folded, so the count stands out.
+- `notification-dock-folded-right.png`: folded to a narrow strip at the right, with the count.
+- `notification-dock-dark.png`: the dock at the right in the dark theme.
+- `notification-dock-phone-details.png`: on a phone, a card's details page with the notifications folded to a strip under it, never over it.
+- `notification-dock-phone-sheet.png`: the same strip opened as a sheet; the details page makes room above it.

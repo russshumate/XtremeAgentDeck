@@ -204,13 +204,23 @@ public sealed class NotificationStack(TimeProvider time)
     /// <summary>The notifications on screen, newest first.</summary>
     public ImmutableList<DeckNotification> Shown => _shown;
 
+    private ImmutableHashSet<string> _unseen = [];
+
+    /// <summary>How many of those on screen came (or came again) since you last looked at them: a folded dock shows it.</summary>
+    public int Unseen => _shown.Count(n => _unseen.Contains(n.Key));
+
+    /// <summary>How many notifications ever came, so a view can tell a new one from a dismissed one.</summary>
+    public long Arrived { get; private set; }
+
     /// <summary>Raised when what is on screen changes.</summary>
     public event EventHandler? Changed;
 
     public void Add(IEnumerable<DeckNotification> notifications)
     {
+        var before = _shown;
         foreach (var n in notifications)
         {
+            Arrived++;
             var now = time.GetUtcNow();
             var same = _shown.FirstOrDefault(s => s.Key == n.Key);
             var recent = _shown.FirstOrDefault(s => s.Kind == n.Kind && s.Key != n.Key && now - s.At < GroupWithin);
@@ -229,7 +239,29 @@ public sealed class NotificationStack(TimeProvider time)
         }
 
         _shown = [.. _shown.Take(MaxShown)];
+        _unseen = _unseen.Intersect(_shown.Select(n => n.Key)).Union(_shown.Where(n => !before.Contains(n)).Select(n => n.Key));
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>You looked at the notifications: none is new any more.</summary>
+    public void MarkSeen()
+    {
+        if (!_unseen.IsEmpty)
+        {
+            _unseen = [];
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Clear all: takes every notification off the screen.</summary>
+    public void Clear()
+    {
+        if (!_shown.IsEmpty)
+        {
+            _shown = [];
+            _unseen = [];
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public void Dismiss(string key)
@@ -248,4 +280,27 @@ public sealed class NotificationStack(TimeProvider time)
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
+}
+
+/// <summary>
+/// Where the notifications are docked and whether the dock is open, kept for the next start. On a phone they are always a
+/// sheet at the bottom, opened by hand, whatever this says.
+/// </summary>
+public sealed record NotificationDockSettings
+{
+    public const string Section = "notificationDock";
+
+    public const string Right = "right", Bottom = "bottom";
+
+    /// <summary>"right" or "bottom".</summary>
+    public string Edge { get; init; } = Right;
+
+    /// <summary>False when the dock is folded to a narrow strip with a count.</summary>
+    public bool Expanded { get; init; } = true;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsBottom => Edge == Bottom;
+
+    /// <summary>The same settings, docked at the other edge.</summary>
+    public NotificationDockSettings Flipped() => this with { Edge = IsBottom ? Right : Bottom };
 }

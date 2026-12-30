@@ -124,27 +124,82 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
-        await Check("Notifications never cover the open details, beside the board or on a phone, and come back when they close", async () =>
+        await Check("Notifications have a dock of their own: docked right or bottom, folded, or on a phone, they never cover the board, the feed or the details", async () =>
         {
             await ResizeAsync(1440, 900);
+            await ClearNotificationsAsync();
             InvokeCard("Keep tokens in the system's secure store");
             await WaitFor(() => IsShown("DetailsPanel") && IsShown("ReplyBox") && IsShown("SendReplyButton"), "the details with a reply box");
             var board = ((BoardViewModel)One<FrameworkElement>("DetailsPanel").DataContext).Model;
+            var waiting = ((CardView)VisibleCards().First(b => b.DataContext is CardView { Title: "Arrow keys move between cards" }).DataContext).Id;
             board.Notices.Stack.Add([
                 new DeckNotification("ui-check-1", NotificationKind.Finished, "A check: first", "Laid out so it never covers the details.", DateTimeOffset.Now),
-                new DeckNotification("ui-check-2", NotificationKind.Failed, "A check: second", "Two of them, to make the stack tall.", DateTimeOffset.Now),
+                new DeckNotification("ui-check-2", NotificationKind.NeedsYou, "A check: waits for you", "With what you can do from it.", DateTimeOffset.Now, waiting),
             ]);
-            await WaitFor(() => Find("NotificationDismissButton").Count() >= 2, "the notifications");
-            await WaitFor(() => !NotificationsCoverDetails(), "the notifications to sit beside the details panel");
-            await Shot("notifications-beside-details");
+
+            // Docked at the right, beside the open details: the board and the details make room for it.
+            await WaitFor(() => IsShown("NotificationDockRight") && Find("NotificationCard").Count() == 2, "two notifications docked at the right");
+            await WaitFor(() => IsShown("NotificationGoAheadButton") && IsShown("NotificationStopHereButton") && IsShown("NotificationOpenButton")
+                && Find("NotificationDismissButton").Count() == 2 && IsShown("NotificationsClearAllButton"), "each notification's actions, and Clear all");
+            await ExpectNothingCovered("docked at the right, beside the details");
+            await Shot("notification-dock-right");
+
+            // Docked at the bottom: under the board, the feed and the details, side by side.
+            Invoke("NotificationDockFlipButton");
+            await WaitFor(() => IsShown("NotificationDockBottom") && !IsShown("NotificationDockRight") && Find("NotificationCard").Count() == 2, "the dock at the bottom");
+            await ExpectNothingCovered("docked at the bottom");
+            await Shot("notification-dock-bottom");
+
+            // Folded to a strip with a count; a new one makes the count stand out, and the choice is kept.
+            Invoke("NotificationDockCollapseButton");
+            await WaitFor(() => IsShown("NotificationDockExpandButton") && !Find("NotificationCard").Any() && !IsShown("NotificationNewBadge"), "the dock folded to a strip");
+            board.Notices.Stack.Add([new DeckNotification("ui-check-3", NotificationKind.Failed, "A check: third", "Comes while the dock is folded.", DateTimeOffset.Now)]);
+            await WaitFor(() => Text("NotificationCount") == "3" && IsShown("NotificationNewBadge"), "the count, marked new");
+            await ExpectNothingCovered("folded at the bottom");
+            await Shot("notification-dock-folded-bottom");
+            var saved = await board.Settings.LoadAsync(NotificationDockSettings.Section, new NotificationDockSettings(), CancellationToken.None);
+            Same((saved.Edge, saved.Expanded), (NotificationDockSettings.Bottom, false), "dock edge and state kept in the settings");
+
+            Invoke("NotificationDockExpandButton");
+            await WaitFor(() => Find("NotificationCard").Count() == 3 && !IsShown("NotificationNewBadge"), "the dock open again, nothing new");
+            Invoke("NotificationDockFlipButton");
+            Invoke("NotificationDockCollapseButton");
+            await WaitFor(() => IsShown("NotificationDockRight") && IsShown("NotificationDockExpandButton") && !Find("NotificationCard").Any(), "the strip at the right");
+            await ExpectNothingCovered("folded at the right");
+            await Shot("notification-dock-folded-right");
+            Invoke("NotificationDockExpandButton");
+            await WaitFor(() => Find("NotificationCard").Count() == 3, "the dock at the right, open");
+
+            if (!SystemDisplay.Current.HighContrast)
+            {
+                var root = (FrameworkElement)window.Content!;
+                var before = root.ActualTheme;
+                Invoke("ThemeToggleButton");
+                await WaitFor(() => root.ActualTheme != before, "the theme to switch");
+                await ExpectNothingCovered("in the other theme");
+                await Shot("notification-dock-dark");
+                Invoke("ThemeToggleButton");
+                await WaitFor(() => root.ActualTheme == before, "the theme to switch back");
+            }
+
+            // On a phone: the details are a page, and the notifications a strip under it that opens a sheet.
             await ResizeAsync(420, 860);
-            await WaitFor(() => IsShown("ReplyBox") && !NotificationsCoverDetails(), "the details page over the notifications at phone width");
-            await Shot("notifications-phone-details");
+            await WaitFor(() => IsShown("ReplyBox") && IsShown("PhoneNotificationsButton") && !Find("NotificationCard").Any(),
+                "the details page, with the notifications folded to a strip under it");
+            await ExpectNothingCovered("on a phone, under the details page");
+            await Shot("notification-dock-phone-details");
+            Invoke("PhoneNotificationsButton");
+            await WaitFor(() => Find("NotificationCard").Count() == 3 && IsShown("ReplyBox"), "the sheet open under the details page");
+            await ExpectNothingCovered("on a phone, the sheet open under the details page");
+            await Shot("notification-dock-phone-sheet");
             Invoke("CloseDetailsButton");
-            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
-            await WaitFor(() => Find("NotificationDismissButton").Count() >= 2, "the notifications to show again");
+            await WaitFor(() => !IsShown("DetailsPanel") && Find("NotificationCard").Count() == 3, "the board, with the sheet still open");
+            await ExpectNothingCovered("on a phone, under the board");
+
+            Invoke("NotificationsClearAllButton");
+            await WaitFor(() => !IsShown("NotificationDockPhone") && !Find("NotificationCard").Any(), "Clear all to empty the dock");
             await ResizeAsync(1440, 900);
-            await ClearNotificationsAsync();
+            await WaitFor(() => !IsShown("NotificationDockRight") && !IsShown("NotificationDockBottom"), "no dock without a notification");
         });
 
         await Check("The Feed column lists open tickets with no session, mail that needs you and teammates' messages, with filters", async () =>
@@ -1408,19 +1463,60 @@ public sealed class UiSelfTest(Window window, string reportPath)
     }
 
     /// <summary>
-    /// True when a notification overlaps the open details panel and is drawn over it, which would hide its reply box
-    /// and Reply button.
+    /// Waits until no notification is drawn over the board, the feed or the details, and none sits outside its dock;
+    /// fails with what covers what when that doesn't come.
     /// </summary>
-    private bool NotificationsCoverDetails()
+    private async Task ExpectNothingCovered(string when)
     {
-        var panel = One<FrameworkElement>("DetailsPanel");
-        var details = Bounds(panel);
-        return Find("NotificationDismissButton").Select(d => VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(d))).OfType<FrameworkElement>().Any(notification =>
+        string? report = "not checked";
+        try
         {
-            var box = Bounds(notification);
-            return box.Left < details.Right && box.Right > details.Left && box.Top < details.Bottom && box.Bottom > details.Top
-                && DrawnOver(notification, panel);
-        });
+            await WaitFor(() => (report = CoverReport()) is null, when);
+        }
+        catch (UiCheckFailed)
+        {
+            throw new UiCheckFailed($"Notifications {when}: {report}");
+        }
+    }
+
+    /// <summary>What a notification covers, or null when it covers nothing.</summary>
+    private string? CoverReport()
+    {
+        string[] regions = ["WideBoard", "NarrowBoard", "ColumnHeaders", "FeedPanel", "PhoneFeedPanel", "DetailsPanel", "DashboardHost", "NarrowTabs"];
+        var docks = new[] { "NotificationDockRight", "NotificationDockBottom", "NotificationDockPhone" }
+            .SelectMany(Find).Where(d => d.ActualWidth > 0 && d.ActualHeight > 0).ToList();
+        if (docks.Count == 0)
+        {
+            return "no dock on screen";
+        }
+
+        static bool Overlap(Windows.Foundation.Rect a, Windows.Foundation.Rect b) =>
+            Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left) > 1 && Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top) > 1;
+
+        foreach (var dock in docks)
+        {
+            var box = Bounds(dock);
+            foreach (var region in regions.SelectMany(Find).Where(r => r.ActualWidth > 0 && r.ActualHeight > 0))
+            {
+                if (Overlap(box, Bounds(region)) && !DrawnOver(region, dock))
+                {
+                    return $"{AutomationProperties.GetAutomationId(dock)} at {box} is drawn over {AutomationProperties.GetAutomationId(region)} at {Bounds(region)}";
+                }
+            }
+        }
+
+        var boxes = docks.Select(Bounds).ToList();
+        foreach (var card in Find("NotificationCard").Where(c => c.ActualWidth > 0))
+        {
+            var box = Bounds(card);
+            if (!boxes.Any(d => box.Left >= d.Left - 1 && box.Right <= d.Right + 1 && box.Top >= d.Top - 1 && box.Bottom <= d.Bottom + 1)
+                && !boxes.Any(d => Overlap(box, d)))
+            {
+                return $"a notification at {box} is outside its dock";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -1461,14 +1557,19 @@ public sealed class UiSelfTest(Window window, string reportPath)
     private Windows.Foundation.Rect Bounds(FrameworkElement element) =>
         element.TransformToVisual((UIElement)window.Content!).TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight));
 
-    /// <summary>Dismisses the notifications left on screen by earlier checks, so a picture shows what is under them.</summary>
+    /// <summary>Clears the notifications left on screen by earlier checks, so a picture shows what is under them.</summary>
     private async Task ClearNotificationsAsync()
     {
-        for (var i = 0; i < 20 && Find("NotificationDismissButton").OfType<Button>().FirstOrDefault() is { } dismiss; i++)
+        if (Find("NotificationsClearAllButton").OfType<Button>().FirstOrDefault() is { } clear)
         {
-            Press(dismiss);
-            await Task.Delay(100);
+            Press(clear);
         }
+        else
+        {
+            All(window.Content!).OfType<FrameworkElement>().Select(e => e.DataContext).OfType<BoardViewModel>().FirstOrDefault()?.Model.Notices.Stack.Clear();
+        }
+
+        await Task.Delay(200);
     }
 
     /// <summary>Ticks or clears a box the way a click does: the box changes, then its command runs.</summary>
