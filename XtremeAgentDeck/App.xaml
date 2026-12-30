@@ -32,6 +32,9 @@
           <SolidColorBrush x:Key="ChartPickedBrush" Color="#1A005FB8" />
           <!-- The mark under the current section in Settings' menu. -->
           <SolidColorBrush x:Key="SectionMarkBrush" Color="#005FB8" />
+          <!-- Your prompts in a session's conversation: a soft tint, apart from the agent's plain text. -->
+          <SolidColorBrush x:Key="ChatBubbleBrush" Color="#E6F0FA" />
+          <SolidColorBrush x:Key="ChatBubbleStrokeBrush" Color="#C5DBF2" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="StatusNeedsYouBrush" Color="#F7A35C" />
@@ -50,6 +53,8 @@
           <SolidColorBrush x:Key="ChartTextBrush" Color="#C5C5C5" />
           <SolidColorBrush x:Key="ChartPickedBrush" Color="#2660CDFF" />
           <SolidColorBrush x:Key="SectionMarkBrush" Color="#60CDFF" />
+          <SolidColorBrush x:Key="ChatBubbleBrush" Color="#22354A" />
+          <SolidColorBrush x:Key="ChatBubbleStrokeBrush" Color="#33506E" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
           <SolidColorBrush x:Key="StatusNeedsYouBrush" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -68,8 +73,40 @@
           <SolidColorBrush x:Key="ChartTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
           <SolidColorBrush x:Key="ChartPickedBrush" Color="Transparent" />
           <SolidColorBrush x:Key="SectionMarkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="ChatBubbleBrush" Color="{ThemeResource SystemColorWindowColor}" />
+          <SolidColorBrush x:Key="ChatBubbleStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
+
+      <!-- The pieces of a message in a session's conversation, set from code; their colours follow the theme. -->
+      <Style x:Key="ChatCodeBlockStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="10,8" />
+      </Style>
+      <Style x:Key="ChatQuoteStyle" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="3,0,0,0" />
+        <Setter Property="Padding" Value="10,2,0,2" />
+      </Style>
+      <Style x:Key="ChatRuleStyle" TargetType="Border">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Margin" Value="0,4" />
+        <Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+      </Style>
+      <Style x:Key="ChatTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="IsTextSelectionEnabled" Value="True" />
+      </Style>
+      <Style x:Key="ChatMutedTextStyle" TargetType="TextBlock" BasedOn="{StaticResource ChatTextStyle}">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+      </Style>
+      <Style x:Key="ChatCodeTextStyle" TargetType="TextBlock" BasedOn="{StaticResource ChatTextStyle}">
+        <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Menlo, monospace" />
+        <Setter Property="FontSize" Value="13" />
+      </Style>
 
     </ResourceDictionary>
   </Application.Resources>

@@ -10,8 +10,8 @@
     <converters:BoolToVisibilityConverter x:Key="BoolToVisibility" />
   </UserControl.Resources>
 
-  <ScrollViewer AutomationProperties.AutomationId="DetailsScroller">
-    <StackPanel Spacing="20" Padding="20,4,20,24">
+  <ScrollViewer x:Name="Scroller" AutomationProperties.AutomationId="DetailsScroller">
+    <StackPanel x:Name="Body" Spacing="20" Padding="20,4,20,24">
 
       <!-- What the session is, and where it stands. -->
       <StackPanel Spacing="8">
@@ -76,6 +76,16 @@
         </Grid>
       </Border>
 
+      <!-- The conversation, oldest turn first: it opens at its end, and stays there as the session goes on. -->
+      <StackPanel Spacing="12" Visibility="{Binding HasConversation, Converter={StaticResource BoolToVisibility}}">
+        <TextBlock Text="Conversation" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3" />
+        <TextBlock Text="{Binding PartialText}" Style="{StaticResource CaptionTextBlockStyle}"
+                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="WrapWholeWords"
+                   Visibility="{Binding IsPartial, Converter={StaticResource BoolToVisibility}}" />
+        <controls:ConversationView x:Name="Conversation" Turns="{Binding Conversation}" SessionId="{Binding Card.Id}"
+                                   AutomationProperties.AutomationId="DetailsConversation" />
+      </StackPanel>
+
       <!-- Review: what the work changed, its pull request, and approve and merge or send back. Readable on a phone. -->
       <StackPanel Spacing="10" Visibility="{Binding HasReview, Converter={StaticResource BoolToVisibility}}"
                   AutomationProperties.AutomationId="ReviewSection">
@@ -137,62 +147,6 @@
                    Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
       </StackPanel>
 
-      <!-- The latest messages, in full. -->
-      <StackPanel Spacing="8" Visibility="{Binding HasMessages, Converter={StaticResource BoolToVisibility}}">
-        <TextBlock Text="Latest messages" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3" />
-        <ItemsControl ItemsSource="{Binding Messages}" IsTabStop="False" AutomationProperties.AutomationId="DetailsMessages">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <StackPanel Spacing="8" />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate>
-              <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                      BorderThickness="1"
-                      CornerRadius="8"
-                      Padding="12,10">
-                <StackPanel Spacing="4">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="{Binding RoleText}" Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                    <TextBlock Grid.Column="1" Text="{Binding TimeText}" Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                  </Grid>
-                  <TextBlock Text="{Binding Text}"
-                             Style="{StaticResource BodyTextBlockStyle}"
-                             TextWrapping="Wrap"
-                             IsTextSelectionEnabled="True"
-                             MaxLines="24"
-                             TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-              </Border>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </StackPanel>
-
-      <!-- The timeline, newest first. -->
-      <StackPanel Spacing="8" Visibility="{Binding HasTimeline, Converter={StaticResource BoolToVisibility}}">
-        <TextBlock Text="Timeline" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level3" />
-        <ItemsControl ItemsSource="{Binding Timeline}" IsTabStop="False" AutomationProperties.AutomationId="DetailsTimeline">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate>
-              <Grid ColumnDefinitions="44,24,*" Padding="0,5" AutomationProperties.Name="{Binding Text}">
-                <TextBlock Text="{Binding TimeText}" Style="{StaticResource CaptionTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Top" Margin="0,2,0,0" />
-                <FontIcon Grid.Column="1" Glyph="{Binding Glyph}" FontSize="14" VerticalAlignment="Top" Margin="0,2,0,0"
-                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock Grid.Column="2" Text="{Binding Text}" Style="{StaticResource BodyTextBlockStyle}"
-                           TextWrapping="WrapWholeWords" MaxLines="3" TextTrimming="CharacterEllipsis" />
-              </Grid>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <TextBlock Text="{Binding PartialText}" Style="{StaticResource CaptionTextBlockStyle}"
-                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="WrapWholeWords" />
-      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

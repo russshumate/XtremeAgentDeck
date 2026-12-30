@@ -118,38 +118,104 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
         return sessions;
     }
 
-    /// <summary>A made-up timeline that fits the card: a prompt, some work, and where it stands now.</summary>
+    /// <summary>
+    /// A made-up conversation that fits the card: a prompt, a plan, runs of tool calls (one of them failing),
+    /// and where it stands now. One finished session has a long history, to show the earlier turns folded away.
+    /// </summary>
     public ValueTask<SessionDetails> GetDetailsAsync(SessionCard card, CancellationToken ct)
     {
         var end = card.LastActivity;
         DateTimeOffset Before(int minutes) => end.AddMinutes(-minutes);
+        var timeline = new List<TimelineEntry>();
+        var messages = new List<SessionMessage>();
+
+        void Prompt(DateTimeOffset at, string text)
+        {
+            timeline.Add(new(at, TimelineKind.Prompt, Sessions.ClaudeCode.SessionRules.OneLine(text, 160) ?? text));
+            messages.Add(new(at, MessageRole.You, text));
+        }
+
+        void Reply(DateTimeOffset at, string text)
+        {
+            timeline.Add(new(at, TimelineKind.Reply, Sessions.ClaudeCode.SessionRules.OneLine(text, 160) ?? text));
+            messages.Add(new(at, MessageRole.Agent, text));
+        }
+
+        void Tool(DateTimeOffset at, string text, bool failed = false) =>
+            timeline.Add(new(at, TimelineKind.ToolRun, text) { Failed = failed });
+
+        var started = Before(48);
+        if (card.Id == "s9")
+        {
+            // A long session: a day of small asks before the last one.
+            started = Before(60 * 9);
+            string[] asks = ["Read the board's update code", "Which cards are rebuilt on each update?", "Add a test for a card that doesn't change",
+                "Keep the focus on the open card", "Check the screen reader still names the cards", "Run the UI checks", "Tidy the names",
+                "Measure an update of 50 cards", "Write down what you found", "Look at the lanes too", "Commit what you have",
+                "Try it with the feed open", "Try it at phone width", "Does folding a lane still work?", "Run everything once more",
+                "Rebase on main", "Fix the conflict in BoardModel.cs", "Check the build on Linux", "Push the branch", "Open the pull request"];
+            for (var i = 0; i < asks.Length; i++)
+            {
+                var at = started.AddMinutes(i * 24);
+                Prompt(at, asks[i]);
+                Tool(at.AddMinutes(1), $"Read: BoardModel.cs");
+                Tool(at.AddMinutes(2), "Bash: run the tests");
+                Reply(at.AddMinutes(3), $"Done: {asks[i].ToLowerInvariant()}. The tests pass.");
+            }
+        }
 
         var prompt = card.FirstPrompt.Length > 0 ? card.FirstPrompt : $"{card.Title}. Work in {card.Branch} and keep the tests green.";
-        var plan = $"I'll start by reading how {card.Project} is laid out, then make the change in small steps.";
-        var timeline = new List<TimelineEntry>
+        if (card.Id != "s9")
         {
-            new(Before(48), TimelineKind.Prompt, prompt),
-            new(Before(47), TimelineKind.Reply, plan),
-            new(Before(46), TimelineKind.ToolRun, "Grep: find the code that handles it"),
-            new(Before(41), TimelineKind.ToolRun, "Read: the files it touches"),
-            new(Before(30), TimelineKind.ToolRun, "Edit: make the change"),
-            new(Before(22), TimelineKind.ToolRun, "Bash: run the tests"),
-        };
-        var messages = new List<SessionMessage>
-        {
-            new(Before(48), MessageRole.You, prompt),
-            new(Before(47), MessageRole.Agent, plan),
-        };
-
-        if (card.IsUrgent)
-        {
-            timeline.Add(new(end, TimelineKind.Wait, card.Detail));
-            messages.Add(new(end, MessageRole.Agent, $"The change is ready, but I need you before I go on.\n\n{card.Detail}"));
+            Prompt(started, prompt);
         }
         else
         {
-            timeline.Add(new(end, TimelineKind.Reply, card.Detail));
-            messages.Add(new(end, MessageRole.Agent, card.Detail));
+            Prompt(Before(48), "Merge it once the checks pass.");
+        }
+
+        Reply(Before(47), $"""
+            I'll start by reading how **{card.Project}** is laid out, then make the change in small steps:
+
+            1. Find the code that handles it
+            2. Make the change, with a test
+            3. Run the tests
+            """);
+        Tool(Before(46), "Grep: find the code that handles it");
+        Tool(Before(45), "Glob: **/*.cs");
+        Tool(Before(44), "Read: BoardModel.cs");
+        Tool(Before(43), "Read: SessionCard.cs");
+        Tool(Before(42), "Read: BoardTests.cs");
+        Reply(Before(40), "Found it: the board builds its cards in `BoardModel.Apply`. I'll change it there and add a test beside the others.");
+        Tool(Before(36), "Edit: BoardModel.cs");
+        Tool(Before(33), "Edit: BoardTests.cs");
+        Tool(Before(30), "Bash: run the tests", failed: true);
+        Tool(Before(28), "Read: BoardTests.cs");
+        Tool(Before(27), "Edit: BoardModel.cs");
+        Tool(Before(22), "Bash: run the tests");
+        Reply(Before(21), $"""
+            The tests pass now. One had failed because the card kept its old title; it's fixed.
+
+            ```
+            dotnet test
+            Passed!  - Failed: 0, Passed: 195
+            ```
+            """);
+
+        if (card.IsUrgent)
+        {
+            Reply(end, $"The change is ready, but I need you before I go on.\n\n**{card.Detail}**");
+            timeline.Add(new(end, TimelineKind.Wait, "Waiting for you"));
+        }
+        else
+        {
+            Reply(end, $"""
+                {card.Detail.TrimEnd('.')}.
+
+                - The change is in `BoardModel.cs`, with a test in `BoardTests.cs`
+                - All 195 tests pass
+                - Notes for the review are in the [pull request](https://example.com/agent-deck/pulls)
+                """);
         }
 
         foreach (var said in _said.TryGetValue(card.Id, out var list) ? list : [])
@@ -160,6 +226,6 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
 
         timeline.Reverse();
         messages.Reverse();
-        return ValueTask.FromResult(new SessionDetails(card, [.. timeline], [.. messages]) { StartedAt = Before(48) });
+        return ValueTask.FromResult(new SessionDetails(card, [.. timeline], [.. messages]) { StartedAt = started });
     }
 }

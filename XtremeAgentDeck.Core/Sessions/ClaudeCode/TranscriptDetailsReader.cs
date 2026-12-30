@@ -17,8 +17,8 @@ public static class TranscriptDetailsReader
     /// <summary>The most timeline steps to keep.</summary>
     public const int MaxTimeline = 200;
 
-    /// <summary>The most messages to keep.</summary>
-    public const int MaxMessages = 8;
+    /// <summary>The most messages to keep in full: enough for the conversation's recent turns, small enough to send to a phone.</summary>
+    public const int MaxMessages = 24;
 
     /// <summary>A pause before a prompt at least this long shows as a wait.</summary>
     public static readonly TimeSpan WaitThreshold = TimeSpan.FromMinutes(2);
@@ -45,6 +45,7 @@ public static class TranscriptDetailsReader
         var timeline = new List<TimelineEntry>();
         var messages = new List<SessionMessage>();
         var toolNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        var toolSteps = new Dictionary<string, int>(StringComparer.Ordinal);
         DateTimeOffset? started = null;
         DateTimeOffset? lastAgentAt = null;
 
@@ -134,6 +135,10 @@ public static class TranscriptDetailsReader
                         var tool = Str(part, "tool_use_id") is { } id && toolNames.TryGetValue(id, out var name) ? name : "a tool";
                         timeline.Add(new(at, TimelineKind.Note, $"You turned down {tool}"));
                         break;
+                    case "tool_result" when IsTrue(part, "is_error") && Str(part, "tool_use_id") is { } failed
+                                            && toolSteps.TryGetValue(failed, out var step):
+                        timeline[step] = timeline[step] with { Failed = true };
+                        break;
                 }
             }
         }
@@ -193,6 +198,7 @@ public static class TranscriptDetailsReader
                         if (Str(part, "id") is { } id)
                         {
                             toolNames[id] = tool;
+                            toolSteps[id] = timeline.Count;
                         }
 
                         var what = part.TryGetProperty("input", out var input) ? DescribeInput(input) : null;
