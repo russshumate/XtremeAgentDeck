@@ -710,7 +710,78 @@ public partial record BoardModel(
     // ── Notifications ───────────────────────────────────────────────────────────
 
     /// <summary>The notifications on screen, newest first.</summary>
-    public IListFeed<DeckNotification> Notifications => Feed.AsyncEnumerable(WatchNotifications).AsListFeed();
+    public IListFeed<DeckNotification> Notifications => NotificationsNow.Select(n => (IImmutableList<DeckNotification>)n.Shown).AsListFeed();
+
+    /// <summary>What is on screen, and how much of it is new since you last looked.</summary>
+    private IFeed<(ImmutableList<DeckNotification> Shown, int Unseen)> NotificationsNow => Feed.AsyncEnumerable(WatchNotifications);
+
+    /// <summary>Where the notifications are docked, and whether the dock is open: kept in the settings.</summary>
+    public IState<NotificationDockSettings> NotificationDock =>
+        State.Async(this, async ct => await Settings.LoadAsync(NotificationDockSettings.Section, new NotificationDockSettings(), ct));
+
+    /// <summary>True while there is a notification: the dock takes no room without one.</summary>
+    public IFeed<bool> HasNotifications => NotificationsNow.Select(n => !n.Shown.IsEmpty);
+
+    /// <summary>The dock beside the window's right edge (on a wide window).</summary>
+    public IFeed<bool> NotificationsDockedRight =>
+        Feed.Combine(HasNotifications, NotificationDock).Select(x => x.Item1 && !x.Item2.IsBottom);
+
+    /// <summary>The dock along the window's bottom edge (on a wide window).</summary>
+    public IFeed<bool> NotificationsDockedBottom =>
+        Feed.Combine(HasNotifications, NotificationDock).Select(x => x.Item1 && x.Item2.IsBottom);
+
+    /// <summary>The dock is open, showing each notification.</summary>
+    public IFeed<bool> NotificationsExpanded => NotificationDock.Select(d => d.Expanded);
+
+    /// <summary>The dock is folded to a narrow strip with a count.</summary>
+    public IFeed<bool> NotificationsCollapsed => NotificationDock.Select(d => !d.Expanded);
+
+    /// <summary>How many notifications there are: "3".</summary>
+    public IFeed<string> NotificationCountText => NotificationsNow.Select(n => n.Shown.Count.ToString(System.Globalization.CultureInfo.CurrentCulture));
+
+    /// <summary>True when a notification came since you last looked: the count stands out.</summary>
+    public IFeed<bool> HasUnseenNotifications => NotificationsNow.Select(n => n.Unseen > 0);
+
+    /// <summary>What the dock's strip says to a screen reader: "Notifications, 3, 1 new. Open them."</summary>
+    public IFeed<string> NotificationStripName => NotificationsNow.Select(n =>
+        $"Notifications, {n.Shown.Count}" + (n.Unseen > 0 ? $", {n.Unseen} new" : "") + ". Open them.");
+
+    /// <summary>The phone's notification sheet: opened by hand, closed on every start.</summary>
+    public IState<bool> PhoneNotificationsOpen => State<bool>.Value(this, () => false);
+
+    /// <summary>The phone's sheet shows its notifications.</summary>
+    public IFeed<bool> PhoneNotificationsShown => Feed.Combine(PhoneNotificationsOpen, HasNotifications).Select(x => x.Item1 && x.Item2);
+
+    /// <summary>The glyph on the phone's strip: up to open the sheet, down to close it.</summary>
+    public IFeed<string> PhoneNotificationsGlyph => PhoneNotificationsOpen.Select(open => open ? "\uE70D" : "\uE70E");
+
+    /// <summary>Opens or folds the dock.</summary>
+    public async ValueTask ToggleNotifications(CancellationToken ct) => await ChangeDock(d => d with { Expanded = !d.Expanded }, ct);
+
+    /// <summary>Docks the notifications at the other edge: right or bottom.</summary>
+    public async ValueTask FlipNotificationDock(CancellationToken ct) => await ChangeDock(d => d.Flipped(), ct);
+
+    /// <summary>Opens or closes the phone's notification sheet.</summary>
+    public async ValueTask TogglePhoneNotifications(CancellationToken ct)
+    {
+        await PhoneNotificationsOpen.UpdateAsync(open => !open, ct);
+        Notices.Stack.MarkSeen();
+    }
+
+    /// <summary>Clear all: takes every notification off the screen.</summary>
+    public async ValueTask ClearNotifications(CancellationToken ct)
+    {
+        Notices.Stack.Clear();
+        await PhoneNotificationsOpen.UpdateAsync(_ => false, ct);
+    }
+
+    private async ValueTask ChangeDock(Func<NotificationDockSettings, NotificationDockSettings> change, CancellationToken ct)
+    {
+        await NotificationDock.UpdateAsync(d => change(d ?? new NotificationDockSettings()), ct);
+        var dock = await NotificationDock ?? new NotificationDockSettings();
+        Notices.Stack.MarkSeen();
+        await Settings.SaveAsync(NotificationDockSettings.Section, dock, ct);
+    }
 
     /// <summary>Approves the step a notification is about.</summary>
     public async ValueTask NotificationApprove(string approvalId, CancellationToken ct) => await DecideFromNotification(approvalId, true, ct);
@@ -757,7 +828,7 @@ public partial record BoardModel(
         Notices.Stack.Keep(n => n.ApprovalId != approvalId);
     }
 
-    private async IAsyncEnumerable<IImmutableList<DeckNotification>> WatchNotifications([EnumeratorCancellation] CancellationToken ct)
+    private async IAsyncEnumerable<(ImmutableList<DeckNotification> Shown, int Unseen)> WatchNotifications([EnumeratorCancellation] CancellationToken ct)
     {
         var changes = System.Threading.Channels.Channel.CreateBounded<bool>(1);
         void OnChanged(object? s, EventArgs e) => changes.Writer.TryWrite(true);
@@ -766,7 +837,7 @@ public partial record BoardModel(
         {
             while (!ct.IsCancellationRequested)
             {
-                yield return Notices.Stack.Shown;
+                yield return (Notices.Stack.Shown, Notices.Stack.Unseen);
                 await changes.Reader.ReadAsync(ct);
             }
         }

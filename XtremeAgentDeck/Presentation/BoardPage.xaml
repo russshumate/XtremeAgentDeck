@@ -899,9 +899,83 @@
       <ContentControl Content="{Binding}" ContentTemplate="{StaticResource FeedPanelTemplate}" Margin="16"
                       HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False" />
     </DataTemplate>
+
+    <!-- One notification, with what you can do from it. Laid out in the dock, never over the board. -->
+    <DataTemplate x:Key="NotificationTemplate">
+      <Border Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
+              AutomationProperties.AutomationId="NotificationCard"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14,12"
+              AutomationProperties.Name="{Binding Title}"
+              AutomationProperties.LiveSetting="Polite">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <FontIcon Glyph="{Binding Glyph}" FontSize="16" VerticalAlignment="Top" Margin="0,2,0,0" />
+            <StackPanel Grid.Column="1" Spacing="2">
+              <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Body}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" MaxLines="4"
+                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <Button Grid.Column="2" Padding="6" VerticalAlignment="Top"
+                    Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationDismiss}"
+                    CommandParameter="{Binding Key}"
+                    AutomationProperties.Name="Dismiss"
+                    AutomationProperties.AutomationId="NotificationDismissButton">
+              <FontIcon Glyph="&#xE711;" FontSize="10" />
+            </Button>
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{Binding CanApprove, Converter={StaticResource BoolToVisibility}}">
+            <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationApprove}"
+                    CommandParameter="{Binding ApprovalId}" Style="{StaticResource AccentButtonStyle}" Content="Approve"
+                    AutomationProperties.AutomationId="NotificationApproveButton" />
+            <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationDeny}"
+                    CommandParameter="{Binding ApprovalId}" Content="Deny"
+                    AutomationProperties.AutomationId="NotificationDenyButton" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{Binding CanReply, Converter={StaticResource BoolToVisibility}}">
+            <Button Content="Go ahead"
+                    Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationGoAhead}"
+                    CommandParameter="{Binding SessionId}"
+                    ToolTipService.ToolTip="Reply: yes, carry on"
+                    AutomationProperties.AutomationId="NotificationGoAheadButton" />
+            <Button Content="Stop here"
+                    Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationStopHere}"
+                    CommandParameter="{Binding SessionId}"
+                    ToolTipService.ToolTip="Reply: stop here and sum up where it stands"
+                    AutomationProperties.AutomationId="NotificationStopHereButton" />
+          </StackPanel>
+          <HyperlinkButton Content="Open the card" Padding="0"
+                           Visibility="{Binding CanOpen, Converter={StaticResource BoolToVisibility}}"
+                           Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationOpen}"
+                           CommandParameter="{Binding SessionId}"
+                           AutomationProperties.AutomationId="NotificationOpenButton" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <!-- Side by side along the bottom edge: each a card's width. -->
+    <DataTemplate x:Key="NotificationWideTemplate">
+      <ContentControl Width="320" Content="{Binding}" ContentTemplate="{StaticResource NotificationTemplate}"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" IsTabStop="False" />
+    </DataTemplate>
+
+    <!-- The count on the dock: quiet, or the accent while a notification is new since you last looked. -->
+    <DataTemplate x:Key="NotificationCountTemplate">
+      <Grid MinWidth="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Border Padding="8,1" CornerRadius="10" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+          <TextBlock Text="{Binding NotificationCountText}" HorizontalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
+                     AutomationProperties.AutomationId="NotificationCount" />
+        </Border>
+        <Border Padding="8,1" CornerRadius="10" Background="{ThemeResource AccentFillColorDefaultBrush}"
+                Visibility="{Binding HasUnseenNotifications, Converter={StaticResource BoolToVisibility}}"
+                AutomationProperties.AutomationId="NotificationNewBadge">
+          <TextBlock Text="{Binding NotificationCountText}" HorizontalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
+                     FontWeight="SemiBold" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+        </Border>
+      </Grid>
+    </DataTemplate>
   </Page.Resources>
 
-  <Grid utu:SafeArea.Insets="VisibleBounds" RowDefinitions="Auto,Auto,*" ColumnDefinitions="Auto,*,Auto">
+  <Grid utu:SafeArea.Insets="VisibleBounds" RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="Auto,*,Auto,Auto">
     <VisualStateManager.VisualStateGroups>
       <VisualStateGroup x:Name="LayoutStates">
         <VisualState x:Name="Wide">
@@ -939,6 +1013,10 @@
             <Setter Target="FeedButton.Visibility" Value="Collapsed" />
             <!-- No room on a phone: the theme is in Settings. -->
             <Setter Target="ThemeButton.Visibility" Value="Collapsed" />
+            <!-- Notifications: a strip at the bottom that opens a sheet, whichever edge the wide dock is at. -->
+            <Setter Target="RightDockHost.Visibility" Value="Collapsed" />
+            <Setter Target="BottomDockHost.Visibility" Value="Collapsed" />
+            <Setter Target="PhoneDockHost.Visibility" Value="Visible" />
           </VisualState.Setters>
         </VisualState>
       </VisualStateGroup>
@@ -961,7 +1039,7 @@
             <Setter Target="SidePanel.(Grid.RowSpan)" Value="3" />
             <Setter Target="SidePanel.Width" Value="NaN" />
             <Setter Target="SidePanel.BorderThickness" Value="0" />
-            <!-- A page of its own: over the notifications, so they don't cover its reply box; they show again when it closes. -->
+            <!-- A page of its own, over the board and its banners. The notification dock keeps its own edge beside it. -->
             <Setter Target="SidePanel.(Canvas.ZIndex)" Value="12" />
             <Setter Target="DetailsBackIcon.Glyph" Value="&#xE72B;" />
             <Setter Target="NewSessionBackIcon.Glyph" Value="&#xE72B;" />
@@ -2184,69 +2262,202 @@
     </Grid>
     </Grid>
 
-    <!-- Notifications: newest on top, with what you can do from each. They stay left of the side panel when it is
-         beside the board (the last column is the panel's), and wait behind it while it fills the window. -->
-    <ItemsControl x:Name="NotificationsList" Grid.Row="2" Grid.ColumnSpan="2"
-                  HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16,16,16,28" MaxWidth="360"
-                  Canvas.ZIndex="10" IsTabStop="False"
-                  ItemsSource="{Binding Notifications}"
-                  AutomationProperties.AutomationId="Notifications">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate>
-          <StackPanel Spacing="8" />
-        </ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
-      <ItemsControl.ItemTemplate>
-        <DataTemplate>
-          <Border Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14,12"
-                  AutomationProperties.Name="{Binding Title}"
-                  AutomationProperties.LiveSetting="Polite">
-            <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                <FontIcon Glyph="{Binding Glyph}" FontSize="16" VerticalAlignment="Top" Margin="0,2,0,0" />
-                <StackPanel Grid.Column="1" Spacing="2">
-                  <TextBlock Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                  <TextBlock Text="{Binding Body}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" MaxLines="4"
-                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-                <Button Grid.Column="2" Padding="6" VerticalAlignment="Top"
-                        Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationDismiss}"
-                        CommandParameter="{Binding Key}"
-                        AutomationProperties.Name="Dismiss"
-                        AutomationProperties.AutomationId="NotificationDismissButton">
-                  <FontIcon Glyph="&#xE711;" FontSize="10" />
-                </Button>
-              </Grid>
-              <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{Binding CanApprove, Converter={StaticResource BoolToVisibility}}">
-                <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationApprove}"
-                        CommandParameter="{Binding ApprovalId}" Style="{StaticResource AccentButtonStyle}" Content="Approve"
-                        AutomationProperties.AutomationId="NotificationApproveButton" />
-                <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationDeny}"
-                        CommandParameter="{Binding ApprovalId}" Content="Deny"
-                        AutomationProperties.AutomationId="NotificationDenyButton" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{Binding CanReply, Converter={StaticResource BoolToVisibility}}">
-                <Button Content="Go ahead"
-                        Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationGoAhead}"
-                        CommandParameter="{Binding SessionId}"
-                        ToolTipService.ToolTip="Reply: yes, carry on"
-                        AutomationProperties.AutomationId="NotificationGoAheadButton" />
-                <Button Content="Stop here"
-                        Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationStopHere}"
-                        CommandParameter="{Binding SessionId}"
-                        ToolTipService.ToolTip="Reply: stop here and sum up where it stands"
-                        AutomationProperties.AutomationId="NotificationStopHereButton" />
-              </StackPanel>
-              <HyperlinkButton Content="Open the card" Padding="0"
-                               Visibility="{Binding CanOpen, Converter={StaticResource BoolToVisibility}}"
-                               Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.NotificationOpen}"
-                               CommandParameter="{Binding SessionId}"
-                               AutomationProperties.AutomationId="NotificationOpenButton" />
+    <!-- Notifications have a dock of their own, at the right or the bottom edge: it takes its own room in the layout, so
+         the board, the feed and the details make way for it instead of sitting under it. It takes no room without a
+         notification, and folds to a strip with a count. On a phone it is a strip at the bottom that opens a sheet. -->
+    <Border x:Name="RightDockHost" Grid.RowSpan="4" Grid.Column="3">
+      <Grid Visibility="{Binding NotificationsDockedRight, Converter={StaticResource BoolToVisibility}}"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,0,0,0"
+            AutomationProperties.Name="Notifications"
+            AutomationProperties.AutomationId="NotificationDockRight">
+        <Grid Width="340" RowDefinitions="Auto,*"
+              Visibility="{Binding NotificationsExpanded, Converter={StaticResource BoolToVisibility}}">
+          <!-- A new notification lights the dock up for a moment: it draws the eye without covering anything. -->
+          <Border x:Name="RightDockFlash" Grid.RowSpan="2" IsHitTestVisible="False" Opacity="0"
+                  Background="{ThemeResource AccentFillColorDefaultBrush}" />
+          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="6" Padding="14,10,8,6">
+            <FontIcon Glyph="&#xEA8F;" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            <TextBlock Grid.Column="1" Text="Notifications" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
+                       AutomationProperties.HeadingLevel="Level2" />
+            <ContentControl Grid.Column="2" HorizontalAlignment="Left" Content="{Binding}"
+                            ContentTemplate="{StaticResource NotificationCountTemplate}" IsTabStop="False" />
+            <Button Grid.Column="3" Padding="8,4" MinHeight="0" Content="Clear all"
+                    Command="{Binding ClearNotifications}"
+                    ToolTipService.ToolTip="Take every notification away"
+                    AutomationProperties.Name="Clear all notifications"
+                    AutomationProperties.AutomationId="NotificationsClearAllButton" />
+            <Button Grid.Column="4" Padding="6" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
+                    Command="{Binding FlipNotificationDock}"
+                    ToolTipService.ToolTip="Dock the notifications at the bottom"
+                    AutomationProperties.Name="Dock the notifications at the bottom"
+                    AutomationProperties.AutomationId="NotificationDockFlipButton">
+              <FontIcon Glyph="&#xE90E;" FontSize="14" />
+            </Button>
+            <Button Grid.Column="5" Padding="6" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
+                    Command="{Binding ToggleNotifications}"
+                    ToolTipService.ToolTip="Fold the notifications to a strip (Ctrl+Shift+N)"
+                    AutomationProperties.Name="Fold the notifications"
+                    AutomationProperties.AutomationId="NotificationDockCollapseButton">
+              <Button.KeyboardAccelerators>
+                <KeyboardAccelerator Key="N" Modifiers="Control,Shift" />
+              </Button.KeyboardAccelerators>
+              <FontIcon Glyph="&#xE76C;" FontSize="12" />
+            </Button>
+          </Grid>
+          <ScrollViewer Grid.Row="1" Padding="12,4,12,12">
+            <ItemsControl x:Name="NotificationsList" IsTabStop="False"
+                          ItemsSource="{Binding Notifications}"
+                          ItemTemplate="{StaticResource NotificationTemplate}"
+                          AutomationProperties.AutomationId="Notifications">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="8" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+        <Grid Visibility="{Binding NotificationsCollapsed, Converter={StaticResource BoolToVisibility}}">
+          <Border x:Name="RightStripFlash" IsHitTestVisible="False" Opacity="0" Background="{ThemeResource AccentFillColorDefaultBrush}" />
+          <Button Width="48" VerticalAlignment="Stretch" VerticalContentAlignment="Top" Padding="0,16"
+                  Background="Transparent" BorderThickness="0" CornerRadius="0"
+                  Command="{Binding ToggleNotifications}"
+                  ToolTipService.ToolTip="Open the notifications (Ctrl+Shift+N)"
+                  AutomationProperties.Name="{Binding NotificationStripName}"
+                  AutomationProperties.AutomationId="NotificationDockExpandButton">
+            <Button.KeyboardAccelerators>
+              <KeyboardAccelerator Key="N" Modifiers="Control,Shift" />
+            </Button.KeyboardAccelerators>
+            <StackPanel Spacing="10" HorizontalAlignment="Center">
+              <FontIcon Glyph="&#xEA8F;" FontSize="16" />
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource NotificationCountTemplate}" IsTabStop="False" />
+              <FontIcon Glyph="&#xE76B;" FontSize="12" />
             </StackPanel>
-          </Border>
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
+          </Button>
+        </Grid>
+      </Grid>
+    </Border>
+
+    <Border x:Name="BottomDockHost" Grid.Row="3" Grid.ColumnSpan="3">
+      <Grid Visibility="{Binding NotificationsDockedBottom, Converter={StaticResource BoolToVisibility}}"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
+            AutomationProperties.Name="Notifications"
+            AutomationProperties.AutomationId="NotificationDockBottom">
+        <Grid RowDefinitions="Auto,*"
+              Visibility="{Binding NotificationsExpanded, Converter={StaticResource BoolToVisibility}}">
+          <!-- A new notification lights the dock up for a moment: it draws the eye without covering anything. -->
+          <Border x:Name="BottomDockFlash" Grid.RowSpan="2" IsHitTestVisible="False" Opacity="0"
+                  Background="{ThemeResource AccentFillColorDefaultBrush}" />
+          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="6" Padding="14,10,8,6">
+            <FontIcon Glyph="&#xEA8F;" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+            <TextBlock Grid.Column="1" Text="Notifications" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
+                       AutomationProperties.HeadingLevel="Level2" />
+            <ContentControl Grid.Column="2" HorizontalAlignment="Left" Content="{Binding}"
+                            ContentTemplate="{StaticResource NotificationCountTemplate}" IsTabStop="False" />
+            <Button Grid.Column="3" Padding="8,4" MinHeight="0" Content="Clear all"
+                    Command="{Binding ClearNotifications}"
+                    ToolTipService.ToolTip="Take every notification away"
+                    AutomationProperties.Name="Clear all notifications"
+                    AutomationProperties.AutomationId="NotificationsClearAllButton" />
+            <Button Grid.Column="4" Padding="6" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
+                    Command="{Binding FlipNotificationDock}"
+                    ToolTipService.ToolTip="Dock the notifications at the right"
+                    AutomationProperties.Name="Dock the notifications at the right"
+                    AutomationProperties.AutomationId="NotificationDockFlipButton">
+              <FontIcon Glyph="&#xE90D;" FontSize="14" />
+            </Button>
+            <Button Grid.Column="5" Padding="6" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0"
+                    Command="{Binding ToggleNotifications}"
+                    ToolTipService.ToolTip="Fold the notifications to a strip (Ctrl+Shift+N)"
+                    AutomationProperties.Name="Fold the notifications"
+                    AutomationProperties.AutomationId="NotificationDockCollapseButton">
+              <Button.KeyboardAccelerators>
+                <KeyboardAccelerator Key="N" Modifiers="Control,Shift" />
+              </Button.KeyboardAccelerators>
+              <FontIcon Glyph="&#xE70D;" FontSize="12" />
+            </Button>
+          </Grid>
+          <ScrollViewer Grid.Row="1" MaxHeight="240" Padding="12,4,12,12"
+                        HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
+            <ItemsControl IsTabStop="False"
+                          ItemsSource="{Binding Notifications}"
+                          ItemTemplate="{StaticResource NotificationWideTemplate}"
+                          AutomationProperties.AutomationId="Notifications">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="8" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+        <Grid Visibility="{Binding NotificationsCollapsed, Converter={StaticResource BoolToVisibility}}">
+          <Border x:Name="BottomStripFlash" IsHitTestVisible="False" Opacity="0" Background="{ThemeResource AccentFillColorDefaultBrush}" />
+          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16,8"
+                  Background="Transparent" BorderThickness="0" CornerRadius="0"
+                  Command="{Binding ToggleNotifications}"
+                  ToolTipService.ToolTip="Open the notifications (Ctrl+Shift+N)"
+                  AutomationProperties.Name="{Binding NotificationStripName}"
+                  AutomationProperties.AutomationId="NotificationDockExpandButton">
+            <Button.KeyboardAccelerators>
+              <KeyboardAccelerator Key="N" Modifiers="Control,Shift" />
+            </Button.KeyboardAccelerators>
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <FontIcon Glyph="&#xEA8F;" FontSize="14" VerticalAlignment="Center" />
+              <TextBlock Text="Notifications" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource NotificationCountTemplate}" IsTabStop="False" />
+              <FontIcon Glyph="&#xE70E;" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Grid>
+    </Border>
+
+    <!-- On a phone: a strip under the board (and under an open card's page) that opens the notifications as a sheet. -->
+    <Border x:Name="PhoneDockHost" Grid.Row="3" Grid.ColumnSpan="3" Visibility="Collapsed">
+      <Grid RowDefinitions="Auto,Auto"
+            Visibility="{Binding HasNotifications, Converter={StaticResource BoolToVisibility}}"
+            Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
+            AutomationProperties.Name="Notifications"
+            AutomationProperties.AutomationId="NotificationDockPhone">
+        <Border x:Name="PhoneStripFlash" IsHitTestVisible="False" Opacity="0" Background="{ThemeResource AccentFillColorDefaultBrush}" />
+        <Grid ColumnDefinitions="*,Auto">
+          <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16,8"
+                  Background="Transparent" BorderThickness="0" CornerRadius="0"
+                  Command="{Binding TogglePhoneNotifications}"
+                  AutomationProperties.Name="{Binding NotificationStripName}"
+                  AutomationProperties.AutomationId="PhoneNotificationsButton">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <FontIcon Glyph="&#xEA8F;" FontSize="14" VerticalAlignment="Center" />
+              <TextBlock Text="Notifications" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource NotificationCountTemplate}" IsTabStop="False" />
+              <FontIcon Glyph="{Binding PhoneNotificationsGlyph}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="1" Margin="0,0,12,0" Padding="8,4" MinHeight="0" Content="Clear all"
+                  Visibility="{Binding PhoneNotificationsShown, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding ClearNotifications}"
+                  AutomationProperties.Name="Clear all notifications"
+                  AutomationProperties.AutomationId="NotificationsClearAllButton" />
+        </Grid>
+        <ScrollViewer Grid.Row="1" MaxHeight="360" Padding="12,0,12,12"
+                      Visibility="{Binding PhoneNotificationsShown, Converter={StaticResource BoolToVisibility}}">
+          <ItemsControl IsTabStop="False"
+                        ItemsSource="{Binding Notifications}"
+                        ItemTemplate="{StaticResource NotificationTemplate}"
+                        AutomationProperties.AutomationId="Notifications">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Spacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+    </Border>
   </Grid>
 </Page>
