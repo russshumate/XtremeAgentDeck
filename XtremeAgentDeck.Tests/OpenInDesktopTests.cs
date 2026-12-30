@@ -79,6 +79,26 @@ public class OpenInDesktopTests
     }
 
     [Test]
+    public async Task Claude_desktops_id_for_a_session_reaches_the_board_from_the_host()
+    {
+        // The board gets its cards from the host as they travel, even on the host desktop: without Claude Desktop's
+        // id on the way, the opener fell back to the command, which refuses a session that is open somewhere.
+        var card = Card(Path.GetTempPath(), pid: 4242) with { DesktopSessionId = "local_0b1c2d3e-0000-4000-8000-000000000002" };
+        var sent = new BoardSnapshot(1, [CardData.From(card)]);
+
+        var received = ((BoardSnapshot)ProtocolCodec.DecodeHost(ProtocolCodec.Encode(sent))).Cards.Single().ToCard();
+
+        received.DesktopSessionId.Should().Be("local_0b1c2d3e-0000-4000-8000-000000000002");
+        var runner = new FakeRunner((1, "Session is open in another terminal."));
+        var opened = new List<string>();
+        var result = await new ClaudeDesktopOpener(runner, new ClaudeCodeLauncher(), openLink: link => { opened.Add(link); return true; })
+            .OpenAsync(received, CancellationToken.None);
+        result.Succeeded.Should().BeTrue();
+        opened.Should().ContainSingle();
+        runner.Ran.Should().BeEmpty();
+    }
+
+    [Test]
     public async Task A_session_started_in_a_terminal_and_now_open_in_claude_desktop_is_shown_there()
     {
         var card = Card(Path.GetTempPath(), origin: "cli", pid: 4242) with { DesktopSessionId = "local_6f1c0d2e-0000-4000-8000-000000000001" };
