@@ -113,6 +113,12 @@ public interface IWorktreeKeeper
     string? Remove(WorktreeInfo worktree);
 }
 
+/// <summary>How full one pool of agent slots is.</summary>
+/// <param name="Pool">The pool.</param>
+/// <param name="Running">The sessions holding a slot in it, those over its size included.</param>
+/// <param name="Max">Its size.</param>
+public sealed record PoolUse(Board.SlotPool Pool, int Running, int Max);
+
 /// <summary>Housekeeping for worktrees, disk space and running agents.</summary>
 public static class Housekeeping
 {
@@ -124,8 +130,8 @@ public static class Housekeeping
         _ => (bytes / (1024.0 * 1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture) + " GB",
     };
 
-    /// <summary>The warnings for what was found: low disk space, too many agents.</summary>
-    public static ImmutableList<string> Warnings(long freeBytes, HousekeepingSettings settings, int running, int maxAgents)
+    /// <summary>The warnings for what was found: low disk space, more agents in a pool than its size allows.</summary>
+    public static ImmutableList<string> Warnings(long freeBytes, HousekeepingSettings settings, IEnumerable<PoolUse> pools)
     {
         var warnings = ImmutableList.CreateBuilder<string>();
         if (freeBytes >= 0 && freeBytes < settings.MinFreeGb * 1024L * 1024 * 1024)
@@ -133,9 +139,14 @@ public static class Housekeeping
             warnings.Add($"Low disk space: {Size(freeBytes)} free, under the {settings.MinFreeGb} GB you set. Clean up worktrees, or free some room.");
         }
 
-        if (running > maxAgents)
+        foreach (var use in pools.Where(p => p.Running > p.Max))
         {
-            warnings.Add($"{running} agents are running, more than the {maxAgents} you allow. New work waits for a free slot until fewer run.");
+            warnings.Add(use.Pool switch
+            {
+                Board.SlotPool.Auto => $"{use.Running} Autopilot sessions are running, more than the {use.Max} Auto slots you allow. New Autopilot work waits for a free slot until fewer run.",
+                Board.SlotPool.Long => $"{use.Running} long-lasting sessions are at work, more than the {use.Max} Long slots you allow.",
+                _ => $"{use.Running} sessions you started are running, more than the {use.Max} Start slots you allow. New work you start waits for a free slot until fewer run.",
+            });
         }
 
         return warnings.ToImmutable();

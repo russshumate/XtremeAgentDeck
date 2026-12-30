@@ -24,7 +24,7 @@ public static class SettingsText
         return
         [
             new("Triggers and rules", state.Triggers.StateText),
-            new("Limits", $"Up to {limits.MaxAgents} agent{(limits.MaxAgents == 1 ? "" : "s")} at once, {limits.MaxHeavyJobs} build{(limits.MaxHeavyJobs == 1 ? "" : "s")} or test run{(limits.MaxHeavyJobs == 1 ? "" : "s")}{spend}."),
+            new("Limits", $"Agent slots: {limits.MaxStart} to start, {limits.MaxLong} long-lasting, {limits.MaxAuto} for the Autopilot; {limits.MaxHeavyJobs} build{(limits.MaxHeavyJobs == 1 ? "" : "s")} or test run{(limits.MaxHeavyJobs == 1 ? "" : "s")}{spend}."),
             new("Never without you", guards),
         ];
     }

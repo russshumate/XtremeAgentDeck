@@ -11,7 +11,7 @@ public class LimitsTests
     private static async Task<(HostEngine Engine, Autopilot Autopilot, FolderStarter Starter)> Host(int maxAgents)
     {
         var (engine, autopilot, starter) = await AutoStartTests.Host(StartRule);
-        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = maxAgents }), CancellationToken.None);
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxStart = maxAgents, MaxLong = maxAgents, MaxAuto = maxAgents }), CancellationToken.None);
         return (engine, autopilot, starter);
     }
 
@@ -40,8 +40,8 @@ public class LimitsTests
         queued.Detail.Should().Be("Waiting for a free slot");
         queued.Title.Should().Be("Show delivery dates");
         queued.Trigger.Should().Be("Started on its own from SHOP-42");
-        autopilot.Memory.Journal.Last().Line.Should().Be("SHOP-42: Queued: waiting for a free slot (1 of 1 agents running).");
-        autopilot.State().SlotsText.Should().Be("1 of 1 agents running · 1 waiting for a free slot · 0 of 2 builds and test runs");
+        autopilot.Memory.Journal.Last().Line.Should().Be("SHOP-42: Queued: waiting for a free Auto slot (1 of 1 Auto slots taken).");
+        autopilot.State().SlotsText.Should().Be("Start 0 of 1 · Long 0 of 1 · Auto 1 of 1 · 1 waiting for a free slot · 0 of 2 builds and test runs");
 
         // The first agent shows on the board, at work: still no room.
         var first = starter.Folders[0];
@@ -64,7 +64,7 @@ public class LimitsTests
         var result = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new StartCommand("/code/shop", "Add a cart page"), CancellationToken.None);
 
         result.Succeeded.Should().BeTrue();
-        result.Message.Should().Be("Queued: waiting for a free slot (1 of 1 agents running). It starts on its own when there is room.");
+        result.Message.Should().Be("Queued: waiting for a free Start slot (1 of 1 Start slots taken). It starts on its own when there is room.");
         starter.Requests.Should().BeEmpty();
         var card = engine.Cards.Single(c => c.IsQueued);
         card.Title.Should().Be("Add a cart page");
@@ -91,11 +91,11 @@ public class LimitsTests
     public async Task Raising_the_limit_lets_waiting_work_start()
     {
         var (engine, autopilot, starter) = await Host(maxAgents: 1);
-        engine.Publish([Card("busy") with { ProcessId = 7 }]);
+        engine.Publish([Card("busy") with { ProcessId = 7, Trigger = "Started on its own from SHOP-1" }]);
         await autopilot.OnFeedAsync(Feed(New("SHOP-41", "agent-ok")), CancellationToken.None);
         starter.Requests.Should().BeEmpty();
 
-        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 2 }), CancellationToken.None);
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAuto = 2 }), CancellationToken.None);
 
         starter.Requests.Should().ContainSingle();
     }
@@ -110,17 +110,17 @@ public class LimitsTests
         var starter = new FolderStarter();
         var engine = new HostEngine(new ListSource(), starter, time: new FixedTime(Now));
         var autopilot = new Autopilot(engine, store) { RepositoryExists = _ => true, TickEvery = TimeSpan.FromHours(1) };
-        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 1 }), CancellationToken.None);
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxStart = 1 }), CancellationToken.None);
         engine.Publish([Card("busy") with { ProcessId = 7 }]);
 
         store.HoldNext(AutopilotMemory.Section);
         var start = engine.ExecuteAsync(DeviceRef.ThisDesktop, new StartCommand("/code/shop", "Add a cart page"), CancellationToken.None).AsTask();
         await store.Held.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 2 }), CancellationToken.None);
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxStart = 2 }), CancellationToken.None);
         starter.Requests.Should().BeEmpty("the queued work is still being saved");
         store.Release();
-        (await start).Message.Should().StartWith("Queued: waiting for a free slot");
+        (await start).Message.Should().StartWith("Queued: waiting for a free Start slot");
 
         await Eventually(() => starter.Requests.Count == 1);
         starter.Requests[0].Branch.Should().Be("agent/add-a-cart-page");
@@ -158,7 +158,7 @@ public class LimitsTests
     public async Task Waiting_cards_are_never_stopped_by_the_kill_switch()
     {
         var (engine, autopilot, _) = await Host(maxAgents: 1);
-        engine.Publish([Card("busy") with { ProcessId = 7 }]);
+        engine.Publish([Card("busy") with { ProcessId = 7, Trigger = "Started on its own from SHOP-1" }]);
         await autopilot.OnFeedAsync(Feed(New("SHOP-41", "agent-ok")), CancellationToken.None);
 
         engine.Cards.Should().Contain(c => c.IsQueued);
@@ -172,10 +172,10 @@ public class LimitsTests
         var engine = new HostEngine(new ListSource(), new FakeStarter());
         _ = new Autopilot(engine, store);
 
-        var result = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 0, MaxHeavyJobs = 99 }), CancellationToken.None);
+        var result = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxStart = 0, MaxLong = 99, MaxAuto = -2, MaxHeavyJobs = 99 }), CancellationToken.None);
 
-        result.Message.Should().Be("Saved: up to 1 agents and 20 builds or test runs at once, and $25.00 a day.");
-        (await store.LoadAsync(LimitSettings.Section, new LimitSettings(), CancellationToken.None)).Should().Be(new LimitSettings { MaxAgents = 1, MaxHeavyJobs = 20 });
+        result.Message.Should().Be("Saved: 1 Start, 50 Long and 1 Auto agent slots, 20 builds or test runs at once, and $25.00 a day.");
+        (await store.LoadAsync(LimitSettings.Section, new LimitSettings(), CancellationToken.None)).Should().Be(new LimitSettings { MaxStart = 1, MaxLong = 50, MaxAuto = 1, MaxHeavyJobs = 20 });
     }
 
     [TestCase("dotnet test XtremeAgentDeck.Tests", true)]

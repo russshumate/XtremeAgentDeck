@@ -13,6 +13,15 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
     /// <summary>The made-up ticket site the sample tickets link to.</summary>
     public const string TicketSite = "https://tickets.example.com/browse/";
 
+    /// <summary>The long-lasting sample sessions, on the Shelf from the start: they hold slots in the Long pool.</summary>
+    public static readonly IReadOnlyList<string> Shelved = ["s13", "s14"];
+
+    /// <summary>
+    /// The samples' pool sizes: four of six Start slots taken (three needing you), two of four Long and two of three
+    /// Auto, so every pool shows in use with room left.
+    /// </summary>
+    public static Automation.LimitSettings Limits => new() { MaxStart = 6, MaxLong = 4, MaxAuto = 3 };
+
     private readonly ConcurrentDictionary<string, Func<SessionCard, SessionCard>> _changes = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ImmutableList<SessionMessage>> _said = new(StringComparer.Ordinal);
     private ImmutableList<SessionCard> _added = [];
@@ -90,9 +99,15 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
             new("s4", "Arrow keys move between cards", Deck, "agent/deck-17-keyboard", "Claude Code",
                 SessionStatus.Working, "Running the tests (142 of 195)", Ago(1)),
             new("s5", "Settings page with Connections", Deck, "agent/deck-21-settings", "Claude Code",
-                SessionStatus.Working, "Trying the connection: JIRA_TOKEN=" + "ATA" + "TT" + "demo-not-a-real-token-0000", Ago(3)),
+                SessionStatus.Working, "Trying the connection: JIRA_TOKEN=" + "ATA" + "TT" + "demo-not-a-real-token-0000", Ago(3))
+            {
+                Trigger = "Started on its own from DECK-21",
+            },
             new("s6", "Pair a phone with the host", Relay, "agent/deck-23-pairing", "Claude Code",
-                SessionStatus.Working, "Queued: waiting for a free slot", Ago(9)),
+                SessionStatus.Working, "Trying the pairing code on a second device", Ago(9))
+            {
+                Trigger = "Started on its own from DECK-23",
+            },
 
             new("s7", "Turn a ticket into agent work", Deck, "agent/deck-26-ticket-to-work", "Claude Code",
                 SessionStatus.ReadyToReview, "Pull request #26 opened, checks passed", Ago(55))
@@ -115,7 +130,16 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
         // Made-up folders, one per project, so the details panel has one to show, and made-up costs.
         decimal[] costs = [1.84m, 0.62m, 2.10m, 0.35m, 3.05m, 1.12m, 0m, 4.40m, 2.75m, 1.30m, 0.48m, 0.96m];
         sessions = [.. sessions.Select((s, i) => s with { Folder = Path.Combine("~", "code", s.Project), Cost = costs[i % costs.Length] })];
-        return sessions;
+
+        // Long-lasting sessions, kept on the Shelf (see Shelved): they watch something for weeks.
+        IReadOnlyList<SessionCard> lasting =
+        [
+            new("s13", "Watch the nightly build and file what breaks", Deck, "agent/nightly-watch", "Claude Code",
+                SessionStatus.Working, "Reading last night's build log", Ago(2)),
+            new("s14", "Keep the docs in step with main", Site, "docs/follow-main", "Claude Code",
+                SessionStatus.Working, "Checking the pages against today's merges", Ago(11)),
+        ];
+        return [.. sessions, .. lasting.Select(s => s with { Folder = Path.Combine("~", "code", s.Project) })];
     }
 
     /// <summary>

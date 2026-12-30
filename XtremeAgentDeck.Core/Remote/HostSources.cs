@@ -22,6 +22,12 @@ public sealed record HostSources(FeedHub Feed, IPullRequests PullRequests, IScop
     /// </summary>
     public bool HasNoBoard { get; init; }
 
+    /// <summary>
+    /// The sessions on the Shelf, kept by whoever shows the board: they hold slots in the Long pool. None when the host
+    /// can't read it.
+    /// </summary>
+    public IShelfStore? Shelf { get; init; }
+
     /// <summary>For a host with no screen: this user's own connections, as the app saved them.</summary>
     public static HostSources ForThisMachine(ISettingsStore settings, ISecretStore secrets, TimeProvider time)
     {
@@ -44,6 +50,7 @@ public sealed record HostSources(FeedHub Feed, IPullRequests PullRequests, IScop
             JsonFileArchiveStore.ForCurrentUser())
         {
             HasNoBoard = true,
+            Shelf = JsonFileShelfStore.ForCurrentUser(),
         };
     }
 
@@ -55,5 +62,6 @@ public sealed record HostSources(FeedHub Feed, IPullRequests PullRequests, IScop
         JsonFileArchiveStore.ForCurrentUser("sample-archive.json"))
     {
         HasNoBoard = true,
+        Shelf = JsonFileShelfStore.ForSamples(),
     };
 }

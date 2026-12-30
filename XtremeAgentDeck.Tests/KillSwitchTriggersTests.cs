@@ -38,8 +38,8 @@ public class KillSwitchTriggersTests
     public async Task Work_waiting_for_a_slot_stays_waiting()
     {
         var (engine, autopilot, starter, _, _) = await Host();
-        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 1 }), CancellationToken.None);
-        engine.Publish([Card("busy") with { ProcessId = 7 }]);
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAuto = 1 }), CancellationToken.None);
+        engine.Publish([Card("busy") with { ProcessId = 7, Trigger = "Started on its own from SHOP-1" }]);
         await autopilot.OnFeedAsync(Feed(New("SHOP-41", "agent-ok")), CancellationToken.None);
         autopilot.Memory.Queue.Should().ContainSingle();
 

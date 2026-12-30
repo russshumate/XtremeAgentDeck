@@ -227,7 +227,7 @@ public sealed class CardView(SessionCard card) : ObservableObject
 
         if (card.ShowsSlot)
         {
-            state += ", " + char.ToLowerInvariant(card.SlotText[0]) + card.SlotText[1..];
+            state += ", " + card.SlotSpoken;
         }
 
         var where = card.AgeText.Length > 0 ? $"{card.Project}, {card.AgeText} ago" : card.Project;

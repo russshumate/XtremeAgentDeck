@@ -126,20 +126,32 @@ public sealed record SessionCard(
         _ => "",
     };
 
-    /// <summary>The agent slot the session holds, from 1; 0 when it holds none (see <see cref="AgentSlots"/>).</summary>
+    /// <summary>
+    /// True when the session is on the Shelf: one of the long-lasting kind, kept off the board. It takes a slot in the
+    /// Long pool, not the pool it started in.
+    /// </summary>
+    public bool IsShelved { get; init; }
+
+    /// <summary>The pool of agent slots the session counts against: Start, Long or Auto (see <see cref="AgentSlots.PoolOf"/>).</summary>
+    public SlotPool Pool => AgentSlots.PoolOf(this);
+
+    /// <summary>The agent slot the session holds in its pool, from 1; 0 when it holds none (see <see cref="AgentSlots"/>).</summary>
     public int Slot { get; init; }
 
-    /// <summary>How many slots there are, when the card shows its slot or that it runs over the limit; 0 otherwise.</summary>
+    /// <summary>How many slots its pool has, when the card shows its slot or that it runs over the limit; 0 otherwise.</summary>
     public int SlotMax { get; init; }
 
-    /// <summary>True when the session holds a slot beyond the agent limit: more run than you allow.</summary>
+    /// <summary>True when the session holds a slot beyond its pool's size: more run than you allow.</summary>
     public bool IsOverLimit { get; init; }
 
     /// <summary>True when the card shows its slot, or that it runs over the limit.</summary>
     public bool ShowsSlot => Slot > 0 || IsOverLimit;
 
-    /// <summary>The slot as the card shows it: "Slot 2 of 3", or "Over the limit".</summary>
-    public string SlotText => Slot > 0 ? $"Slot {Slot} of {SlotMax}" : IsOverLimit ? "Over the limit" : "";
+    /// <summary>The slot as the card shows it: "Auto 2 of 10", or "Over the Auto limit".</summary>
+    public string SlotText => Slot > 0 ? $"{Pool} {Slot} of {SlotMax}" : IsOverLimit ? $"Over the {Pool} limit" : "";
+
+    /// <summary>The slot as a screen reader says it: "Auto slot 2 of 10", or "over the Auto limit".</summary>
+    public string SlotSpoken => Slot > 0 ? $"{Pool} slot {Slot} of {SlotMax}" : IsOverLimit ? $"over the {Pool} limit" : "";
 
     /// <summary>True when the session read and summarized new work, and waits for your go-ahead to start on it.</summary>
     public bool AwaitsGoAhead { get; init; }
