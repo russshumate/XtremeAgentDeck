@@ -600,7 +600,10 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("KeyFigure").Count() >= 4, "the key figures");
             Expect(Text("DashboardHeading"), "Last 7 days", "All sessions");
             var figures = Find("KeyFigure").Select(AutomationProperties.GetName).ToList();
-            Same(figures.Any(f => f.StartsWith("Tickets closed: ", StringComparison.Ordinal) && !f.StartsWith("Tickets closed: 0", StringComparison.Ordinal)), true, "tickets closed in the last 7 days");
+            if (!figures.Any(f => f.StartsWith("Tickets closed: ", StringComparison.Ordinal) && !f.StartsWith("Tickets closed: 0", StringComparison.Ordinal)))
+            {
+                throw new UiCheckFailed($"No tickets closed in the last 7 days. {HistoryReport()} Figures: {string.Join("; ", figures)}.");
+            }
             Same(figures.Any(f => f.StartsWith("Sessions run: ", StringComparison.Ordinal)), true, "sessions run");
             var week = Find("KeyFigureValue").OfType<TextBlock>().First().Text;
             One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 30 days";
@@ -1281,6 +1284,25 @@ public sealed class UiSelfTest(Window window, string reportPath)
         var root = One<FrameworkElement>(section);
         return All(root).OfType<Controls.BarChart>().Where(IsVisible).Select(c => Controls.BarChart.Unwrap(c.Chart)).FirstOrDefault(c => c is not null)
             ?? throw new UiCheckFailed($"No chart drawn in \u201C{section}\u201D.");
+    }
+
+    /// <summary>What the host's history holds and what it hands the dashboard, for a dashboard check that finds it empty.</summary>
+    private string HistoryReport()
+    {
+        var model = All((FrameworkElement)window.Content!).OfType<FrameworkElement>().Select(e => e.DataContext).OfType<BoardViewModel>().FirstOrDefault()?.Model;
+        if (model?.Runtime.Hub is not { } hub)
+        {
+            return $"No host in this app (sample: {model?.Runtime.IsSample}).";
+        }
+
+        static string Span(IEnumerable<DateTimeOffset> moments) =>
+            moments.Any() ? $"{moments.Min():u} to {moments.Max():u}" : "none";
+
+        var history = hub.History.History;
+        var closed = history.Tickets.Where(t => t.ClosedAt is not null).Select(t => t.ClosedAt!.Value).ToList();
+        return $"Host: sample {hub.IsSample}, now {DateTimeOffset.UtcNow:u}, zone {TimeZoneInfo.Local.Id}; history has {history.Tickets.Count} tickets "
+            + $"({closed.Count} closed, {Span(closed)}), {history.Sessions.Count} sessions ({Span(history.Sessions.Select(s => s.StartedAt))}), "
+            + $"{history.PullRequests.Count} pull requests.";
     }
 
     /// <summary>
