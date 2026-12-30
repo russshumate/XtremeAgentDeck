@@ -27,6 +27,9 @@ public enum TimelineKind
 /// <param name="Text">One line about it.</param>
 public sealed record TimelineEntry(DateTimeOffset At, TimelineKind Kind, string Text)
 {
+    /// <summary>True when a tool run reported an error. Older hosts never set it.</summary>
+    public bool Failed { get; init; }
+
     /// <summary>A Segoe Fluent glyph for the kind of step.</summary>
     public string Glyph => Kind switch
     {
@@ -153,11 +156,17 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
 
     public bool HasMessages => !Messages.IsEmpty;
 
+    /// <summary>The conversation, oldest turn first: prompts, replies, and the tool calls folded into the turn they belong to.</summary>
+    public ImmutableList<ChatTurn> Conversation => Board.Conversation.Build(Timeline, Messages, Card.Agent);
+
+    /// <summary>True when there is a conversation to show.</summary>
+    public bool HasConversation => !Timeline.IsEmpty || !Messages.IsEmpty;
+
     /// <summary>True while the agent is at work: it can be steered or stopped.</summary>
     public bool IsRunning => Card.Status == SessionStatus.Working;
 
     /// <summary>A note under the timeline when it doesn't go back to the start.</summary>
-    public string PartialText => IsPartial ? "Older steps are not shown: this is a long session." : "";
+    public string PartialText => IsPartial ? "Earlier turns are not shown: this is a long session." : "";
 
     /// <summary>Details with no transcript behind them: only what the card already says.</summary>
     public static SessionDetails FromCard(SessionCard card) => new(card, [], []);
