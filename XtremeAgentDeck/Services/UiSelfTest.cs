@@ -371,8 +371,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => IsShown("StartViewerPairingButton") && One<Button>("StartViewerPairingButton").Command is { } c && c.CanExecute(null), "Devices, ready");
             await WaitFor(() => Text("SharedScopeText").StartsWith("Shares every session", StringComparison.Ordinal), "what is shared");
             await WaitFor(() => One<Button>("DevicesBackButton").Command is { } back && back.CanExecute(null), "Devices to be ready to go back");
-            Invoke("DevicesBackButton");
-            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings again");
+            await GoBackAsync("DevicesBackButton", SettingsAgain, "Settings again");
             Invoke("SettingsBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
@@ -936,8 +935,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
                     Invoke("OpenDevicesButton");
                     await WaitFor(() => One<Button>("DevicesBackButton").Command is { } d && d.CanExecute(null), "Devices to be ready");
                     NoNameless("Devices");
-                    Invoke("DevicesBackButton");
-                    await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings again");
+                    await GoBackAsync("DevicesBackButton", SettingsAgain, "Settings again");
                 }
 
                 Invoke(back);
@@ -1281,7 +1279,10 @@ public sealed class UiSelfTest(Window window, string reportPath)
     private void InvokeCard(string title) =>
         Press(VisibleCards().FirstOrDefault(b => b.DataContext is CardView { Title: var t } && t == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
 
-    /// <summary>Opens the dashboard in the main window, at its usual range, and waits for its figures.</summary>
+    /// <summary>True when Settings shows again after Devices, ready to go back in turn.</summary>
+    private bool SettingsAgain() =>
+        !Find("DevicesBackButton").Any(IsVisible) && Find("SettingsBackButton").OfType<Button>().Any(b => IsVisible(b) && b.Command?.CanExecute(null) == true);
+
     /// <summary>Waits until a scroller's offset has stayed put for a moment.</summary>
     private static async Task ScrollSettledAsync(ScrollViewer scroller, string what)
     {
@@ -1295,6 +1296,32 @@ public sealed class UiSelfTest(Window window, string reportPath)
         }, what);
     }
 
+    /// <summary>
+    /// Presses a back button until the page before it shows: on a slow machine a press made while the page is still
+    /// settling can be lost, though its command says it is ready.
+    /// </summary>
+    private async Task GoBackAsync(string backButton, Func<bool> arrived, string what)
+    {
+        var pressedAt = DateTime.MinValue;
+        await WaitFor(() =>
+        {
+            if (arrived())
+            {
+                return true;
+            }
+
+            if (DateTime.UtcNow - pressedAt > TimeSpan.FromSeconds(3)
+                && Find(backButton).OfType<Button>().FirstOrDefault(b => IsVisible(b) && b.Command?.CanExecute(b.CommandParameter) == true) is { } back)
+            {
+                pressedAt = DateTime.UtcNow;
+                Press(back);
+            }
+
+            return false;
+        }, what);
+    }
+
+    /// <summary>Opens the dashboard in the main window, at its usual range, and waits for its figures.</summary>
     private async Task OpenDashboardAsync()
     {
         await ClearNotificationsAsync();
