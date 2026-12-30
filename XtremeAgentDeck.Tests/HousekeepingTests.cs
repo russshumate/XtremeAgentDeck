@@ -173,14 +173,19 @@ public class HousekeepingTests
     }
 
     [Test]
-    public void Low_disk_space_and_too_many_agents_raise_a_warning()
+    public void Low_disk_space_and_too_many_agents_in_a_pool_raise_a_warning_that_names_the_pool()
     {
-        var warnings = Housekeeping.Warnings(3L * 1024 * 1024 * 1024, new HousekeepingSettings { MinFreeGb = 10 }, running: 5, maxAgents: 3);
+        var warnings = Housekeeping.Warnings(3L * 1024 * 1024 * 1024, new HousekeepingSettings { MinFreeGb = 10 },
+            [new(SlotPool.Start, 2, 3), new(SlotPool.Long, 1, 5), new(SlotPool.Auto, 5, 3)]);
 
         warnings.Should().Equal(
             "Low disk space: 3.0 GB free, under the 10 GB you set. Clean up worktrees, or free some room.",
-            "5 agents are running, more than the 3 you allow. New work waits for a free slot until fewer run.");
-        Housekeeping.Warnings(50L * 1024 * 1024 * 1024, new HousekeepingSettings(), running: 2, maxAgents: 3).Should().BeEmpty();
+            "5 Autopilot sessions are running, more than the 3 Auto slots you allow. New Autopilot work waits for a free slot until fewer run.");
+        Housekeeping.Warnings(-1, new HousekeepingSettings(), [new(SlotPool.Start, 4, 3)]).Should().Equal(
+            "4 sessions you started are running, more than the 3 Start slots you allow. New work you start waits for a free slot until fewer run.");
+        Housekeeping.Warnings(-1, new HousekeepingSettings(), [new(SlotPool.Long, 6, 5)]).Should().Equal(
+            "6 long-lasting sessions are at work, more than the 5 Long slots you allow.");
+        Housekeeping.Warnings(50L * 1024 * 1024 * 1024, new HousekeepingSettings(), [new(SlotPool.Start, 3, 3), new(SlotPool.Auto, 2, 3)]).Should().BeEmpty();
     }
 
     [Test]

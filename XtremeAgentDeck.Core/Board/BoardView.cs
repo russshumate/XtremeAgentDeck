@@ -201,6 +201,9 @@ public sealed class CardView(SessionCard card) : ObservableObject
     public bool IsOverLimit => Card.IsOverLimit;
     public bool InSlot => Card.Slot > 0;
 
+    /// <summary>The colour of the card's edge, by its pool: "Start", "Long", "Auto", or "None" when it holds no slot.</summary>
+    public string SlotKind => Card.SlotKind;
+
     /// <summary>
     /// What a screen reader says for the card: its title, its column and what it waits for, then the project and how
     /// long ago it last did something. "Fix the login. Needs you: Permission. shop, 5m ago."
@@ -227,7 +230,7 @@ public sealed class CardView(SessionCard card) : ObservableObject
 
         if (card.ShowsSlot)
         {
-            state += ", " + char.ToLowerInvariant(card.SlotText[0]) + card.SlotText[1..];
+            state += ", " + card.SlotSpoken;
         }
 
         var where = card.AgeText.Length > 0 ? $"{card.Project}, {card.AgeText} ago" : card.Project;

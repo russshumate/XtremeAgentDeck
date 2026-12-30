@@ -12,15 +12,15 @@ public class SettingsTextTests
         var lines = SettingsText.Autopilot(new AutopilotState());
         lines.Select(l => l.Label).Should().Equal("Triggers and rules", "Limits", "Never without you");
         lines[0].Text.Should().Be("Triggers are off: new work waits for you.");
-        lines[1].Text.Should().Be("Up to 3 agents at once, 2 builds or test runs, and up to $25.00 a day.");
+        lines[1].Text.Should().Be("Agent slots: 3 to start, 5 long-lasting, 3 for the Autopilot; 2 builds or test runs, and up to $25.00 a day.");
         lines[2].Text.Should().Be("Push, Deploy, Send email, Delete data always stop for your approval in unattended sessions.");
     }
 
     [Test]
     public void One_agent_and_no_spend_limit_read_naturally()
     {
-        var state = new AutopilotState { Limits = new LimitSettings { MaxAgents = 1, MaxHeavyJobs = 1, DailySpendLimit = 0 } };
-        SettingsText.Autopilot(state)[1].Text.Should().Be("Up to 1 agent at once, 1 build or test run, with no daily spend limit.");
+        var state = new AutopilotState { Limits = new LimitSettings { MaxStart = 1, MaxLong = 1, MaxAuto = 1, MaxHeavyJobs = 1, DailySpendLimit = 0 } };
+        SettingsText.Autopilot(state)[1].Text.Should().Be("Agent slots: 1 to start, 1 long-lasting, 1 for the Autopilot; 1 build or test run, with no daily spend limit.");
     }
 
     [Test]

@@ -22,6 +22,10 @@ public static class SessionShelf
     public static IImmutableDictionary<string, DateTimeOffset> PutBack(IImmutableDictionary<string, DateTimeOffset> shelf, string id) =>
         shelf.Remove(id);
 
+    /// <summary>The cards with those on the Shelf marked, so each counts against the Long pool of agent slots.</summary>
+    public static ImmutableList<SessionCard> Mark(IEnumerable<SessionCard> cards, IImmutableDictionary<string, DateTimeOffset> shelf) =>
+        [.. cards.Select(c => c.IsShelved == shelf.ContainsKey(c.Id) ? c : c with { IsShelved = shelf.ContainsKey(c.Id) })];
+
     /// <summary>The cards that stay on the board: every one not on the Shelf.</summary>
     public static ImmutableList<SessionCard> OffShelf(IEnumerable<SessionCard> cards, IImmutableDictionary<string, DateTimeOffset> shelf) =>
         [.. cards.Where(c => !shelf.ContainsKey(c.Id))];
@@ -60,13 +64,22 @@ public sealed class JsonFileShelfStore(string path) : IShelfStore
 {
     public static JsonFileShelfStore ForCurrentUser(string fileName = "shelf.json") => new(Settings.AppData.PathOf(fileName));
 
+    /// <summary>The Shelf for the made-up samples: its own file, starting with the long-lasting sample sessions on it.</summary>
+    public static JsonFileShelfStore ForSamples() => new(Settings.AppData.PathOf("sample-shelf.json"))
+    {
+        Seed = SessionShelf.Empty.AddRange(SampleSessionSource.Shelved.Select(id => KeyValuePair.Create(id, DateTimeOffset.UnixEpoch))),
+    };
+
+    /// <summary>What the Shelf holds before anything was ever saved; empty unless given.</summary>
+    public IImmutableDictionary<string, DateTimeOffset> Seed { get; init; } = SessionShelf.Empty;
+
     public async ValueTask<IImmutableDictionary<string, DateTimeOffset>> LoadAsync(CancellationToken ct)
     {
         try
         {
             if (!File.Exists(path))
             {
-                return SessionShelf.Empty;
+                return Seed;
             }
 
             await using var stream = File.OpenRead(path);

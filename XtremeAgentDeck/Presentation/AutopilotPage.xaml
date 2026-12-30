@@ -133,21 +133,30 @@
           </Border>
         </StackPanel>
 
-        <!-- Limits: agents at once, builds and test runs at once. -->
+        <!-- Limits: agents at once in each pool of slots, builds and test runs at once. -->
         <StackPanel Spacing="8" AutomationProperties.AutomationId="LimitsSection">
           <TextBlock Text="Limits" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
           <TextBlock Style="{StaticResource Explain}"
-                     Text="Work beyond the agent limit waits in Working as &quot;waiting for a free slot&quot; and starts on its own when one frees up. Heavy builds and test runs take turns across every agent, so they don't all slow each other down." />
+                     Text="Agent slots come in three pools, each with its own size: Start for sessions you start, Long for long-lasting sessions on the Shelf, and Auto for sessions the Autopilot starts. Work beyond its pool's size waits in Working as &quot;waiting for a free slot&quot; and starts on its own when one frees up, so Autopilot work never uses up the slots for work you start. Heavy builds and test runs take turns across every agent, so they don't all slow each other down." />
           <Border Style="{StaticResource SectionCard}">
             <StackPanel Spacing="12">
               <TextBlock Text="{Binding SlotsText}" TextWrapping="Wrap" AutomationProperties.AutomationId="SlotsText" />
               <TextBlock Text="{Binding SpendText}" TextWrapping="Wrap" AutomationProperties.AutomationId="SpendText" />
               <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
-                <TextBox Header="Agents at once" Text="{Binding MaxAgents, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                         InputScope="Number" AutomationProperties.AutomationId="MaxAgentsBox" />
-                <TextBox Grid.Column="1" Header="Builds and test runs at once" Text="{Binding MaxHeavyJobs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                <TextBox Header="Start slots" Text="{Binding MaxStart, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         InputScope="Number" AutomationProperties.Name="Start slots: sessions you start"
+                         AutomationProperties.AutomationId="MaxStartBox" />
+                <TextBox Grid.Column="1" Header="Long slots" Text="{Binding MaxLong, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         InputScope="Number" AutomationProperties.Name="Long slots: long-lasting sessions on the Shelf"
+                         AutomationProperties.AutomationId="MaxLongBox" />
+                <TextBox Grid.Column="2" Header="Auto slots" Text="{Binding MaxAuto, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         InputScope="Number" AutomationProperties.Name="Auto slots: sessions the Autopilot starts"
+                         AutomationProperties.AutomationId="MaxAutoBox" />
+              </Grid>
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                <TextBox Header="Builds and test runs at once" Text="{Binding MaxHeavyJobs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          InputScope="Number" AutomationProperties.AutomationId="MaxHeavyJobsBox" />
-                <TextBox Grid.Column="2" Header="Daily spend limit ($, 0 for none)" Text="{Binding DailyLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                <TextBox Grid.Column="1" Header="Daily spend limit ($, 0 for none)" Text="{Binding DailyLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          InputScope="Number" AutomationProperties.AutomationId="DailyLimitBox" />
               </Grid>
               <TextBlock Style="{StaticResource Explain}"

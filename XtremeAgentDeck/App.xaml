@@ -19,6 +19,12 @@
           <SolidColorBrush x:Key="StatusPausedBrush" Color="#69797E" />
           <SolidColorBrush x:Key="StatusReadyToReviewBrush" Color="#8764B8" />
           <SolidColorBrush x:Key="StatusReadyToArchiveBrush" Color="#0F7B0F" />
+          <!-- The pools of agent slots, on a card's edge and in the header's pills: magenta, teal and gold, apart from the
+               status colours (orange, blue, grey, purple, green); faint for a session that holds no slot. -->
+          <SolidColorBrush x:Key="SlotStartBrush" Color="#B4009E" />
+          <SolidColorBrush x:Key="SlotLongBrush" Color="#00827F" />
+          <SolidColorBrush x:Key="SlotAutoBrush" Color="#8A6A00" />
+          <SolidColorBrush x:Key="SlotNoneBrush" Color="#24000000" />
           <SolidColorBrush x:Key="AgentClaudeBrush" Color="#D97757" />
           <SolidColorBrush x:Key="UnreadDotBrush" Color="#005FB8" />
           <!-- The dashboard's charts: three series, the reference line, the line over the bars, the scale. -->
@@ -42,6 +48,10 @@
           <SolidColorBrush x:Key="StatusPausedBrush" Color="#A6B4BA" />
           <SolidColorBrush x:Key="StatusReadyToReviewBrush" Color="#C3A6FF" />
           <SolidColorBrush x:Key="StatusReadyToArchiveBrush" Color="#6CCB5F" />
+          <SolidColorBrush x:Key="SlotStartBrush" Color="#F28BE6" />
+          <SolidColorBrush x:Key="SlotLongBrush" Color="#3DD6C6" />
+          <SolidColorBrush x:Key="SlotAutoBrush" Color="#FFD54A" />
+          <SolidColorBrush x:Key="SlotNoneBrush" Color="#30FFFFFF" />
           <SolidColorBrush x:Key="AgentClaudeBrush" Color="#D97757" />
           <SolidColorBrush x:Key="UnreadDotBrush" Color="#60CDFF" />
           <SolidColorBrush x:Key="ChartSeries1Brush" Color="#60CDFF" />
@@ -62,6 +72,11 @@
           <SolidColorBrush x:Key="StatusPausedBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
           <SolidColorBrush x:Key="StatusReadyToReviewBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
           <SolidColorBrush x:Key="StatusReadyToArchiveBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
+          <!-- High contrast: the system's colours; the pool's name on the card and the pill tells them apart. -->
+          <SolidColorBrush x:Key="SlotStartBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+          <SolidColorBrush x:Key="SlotLongBrush" Color="{ThemeResource SystemColorHotlightColor}" />
+          <SolidColorBrush x:Key="SlotAutoBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="SlotNoneBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
           <SolidColorBrush x:Key="AgentClaudeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
           <SolidColorBrush x:Key="UnreadDotBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
           <SolidColorBrush x:Key="ChartSeries1Brush" Color="{ThemeResource SystemColorHighlightColor}" />

@@ -31,7 +31,8 @@
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
             CornerRadius="6">
-        <controls:StatusAccent Status="{Binding Status}" CornerRadius="5,0,0,5" />
+        <!-- The edge says the card's pool of agent slots (its column already says its status); faint when it holds none. -->
+        <controls:PoolAccent Pool="{Binding SlotKind}" CornerRadius="5,0,0,5" AutomationProperties.AutomationId="CardEdge" />
         <StackPanel Grid.Column="1" Padding="12,10,12,12" Spacing="4">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Text="{Binding Project}"
@@ -49,11 +50,11 @@
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
             </StackPanel>
           </Grid>
-          <!-- The agent slot the session holds, matching its dot in the header's capacity strip, or that it runs over the limit. -->
+          <!-- The pool and slot the session holds ("Auto 2 of 3"), matching its dot in the header's pills, or that it runs over its pool's limit. -->
           <StackPanel Orientation="Horizontal" Spacing="5"
                       Visibility="{Binding InSlot, Converter={StaticResource BoolToVisibility}}"
                       AutomationProperties.AutomationId="CardSlot">
-            <Ellipse Width="7" Height="7" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+            <controls:PoolAccent Pool="{Binding SlotKind}" Width="7" Height="7" CornerRadius="3.5" VerticalAlignment="Center" />
             <TextBlock Text="{Binding SlotText}" Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
           </StackPanel>
@@ -1007,6 +1008,7 @@
             <Setter Target="ColumnHeaders.Visibility" Value="Collapsed" />
             <Setter Target="NarrowBoard.Visibility" Value="Visible" />
             <Setter Target="Header.Padding" Value="16,12" />
+            <Setter Target="SlotPillsRow.Margin" Value="16,0,16,10" />
             <Setter Target="SearchBox.(Grid.Row)" Value="1" />
             <Setter Target="SearchBox.(Grid.Column)" Value="0" />
             <Setter Target="SearchBox.(Grid.ColumnSpan)" Value="3" />
@@ -1052,7 +1054,7 @@
             <Setter Target="SidePanel.(Grid.ColumnSpan)" Value="3" />
             <Setter Target="SidePanel.(Grid.Row)" Value="0" />
             <Setter Target="SidePanel.(Grid.RowSpan)" Value="3" />
-            <Setter Target="SidePanel.Width" Value="NaN" />
+            <!-- Its width (and its resize handle) follow the layout state in code: see BoardPage.Panels.cs. -->
             <Setter Target="SidePanel.BorderThickness" Value="0" />
             <!-- A page of its own, over the board and its banners. The notification dock keeps its own edge beside it. -->
             <Setter Target="SidePanel.(Canvas.ZIndex)" Value="12" />
@@ -1064,7 +1066,9 @@
     </VisualStateManager.VisualStateGroups>
 
     <!-- Header: title and counts, search, and the board's buttons. -->
-    <Grid x:Name="Header" Grid.ColumnSpan="3" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" Padding="24,16,24,12">
+    <!-- The header, and the agent slots' pills under it. -->
+    <StackPanel Grid.ColumnSpan="3">
+    <Grid x:Name="Header" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" Padding="24,16,24,12">
       <!-- The title keeps room for itself; the buttons take the rest and scroll sideways when they don't fit. -->
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" MinWidth="220" />
@@ -1082,60 +1086,6 @@
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    TextTrimming="CharacterEllipsis"
                    AutomationProperties.AutomationId="BoardSummary" />
-        <!-- The capacity strip: one dot per agent slot (free, running or needs you), and those running over the limit.
-             The count comes first, so the dots can wrap at a high limit and still fit at phone width. -->
-        <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6" Margin="0,2,0,0"
-              AutomationProperties.Name="{Binding CapacityName}"
-              AutomationProperties.AutomationId="CapacityStrip"
-              ToolTipService.ToolTip="{Binding CapacityName}">
-          <TextBlock Text="Slots" VerticalAlignment="Center"
-                     Style="{StaticResource CaptionTextBlockStyle}"
-                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                     AutomationProperties.AccessibilityView="Raw" />
-          <ItemsControl Grid.Column="2" ItemsSource="{Binding SlotDots}" IsTabStop="False" VerticalAlignment="Center"
-                        AutomationProperties.AutomationId="CapacityDots">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <controls:WrapRow Spacing="0" />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate>
-                <Button Padding="2" MinWidth="0" MinHeight="0"
-                        Background="Transparent" BorderThickness="0"
-                        IsEnabled="{Binding IsTaken}"
-                        Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenSlot}"
-                        CommandParameter="{Binding SessionId}"
-                        AutomationProperties.Name="{Binding Name}"
-                        AutomationProperties.AutomationId="CapacityDot"
-                        ToolTipService.ToolTip="{Binding Name}">
-                  <Grid Width="11" Height="11">
-                    <!-- Free: an empty ring. Running: a filled dot. Needs you: a filled square, so the shape tells too. -->
-                    <Ellipse Visibility="{Binding IsFree, Converter={StaticResource BoolToVisibility}}"
-                             Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.5" />
-                    <Ellipse Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}"
-                             Fill="{ThemeResource StatusWorkingBrush}" />
-                    <Rectangle Visibility="{Binding NeedsYou, Converter={StaticResource BoolToVisibility}}"
-                               Fill="{ThemeResource StatusNeedsYouBrush}" RadiusX="2" RadiusY="2" Margin="1" />
-                  </Grid>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-          <TextBlock Text="{Binding CapacityText}" VerticalAlignment="Center"
-                     Style="{StaticResource CaptionTextBlockStyle}"
-                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                     AutomationProperties.AccessibilityView="Raw"
-                     AutomationProperties.AutomationId="CapacityText" />
-          <FontIcon Glyph="&#xE7BA;" FontSize="12" VerticalAlignment="Center"
-                    Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                    Visibility="{Binding CapacityOverflows, Converter={StaticResource BoolToVisibility}}"
-                    ToolTipService.ToolTip="{Binding CapacityOverText}"
-                    AutomationProperties.AccessibilityView="Raw"
-                    AutomationProperties.AutomationId="CapacityOverflow" />
-          </StackPanel>
-        </Grid>
         <TextBlock Text="{Binding AgentToolWarning}"
                    Visibility="{Binding HasAgentToolWarning, Converter={StaticResource BoolToVisibility}}"
                    Style="{StaticResource CaptionTextBlockStyle}"
@@ -1334,6 +1284,88 @@
       </StackPanel>
       </ScrollViewer>
     </Grid>
+        <!-- The agent slots: one pill per pool (Start, Long, Auto), side by side under the header, wrapping onto another row when they don't fit.
+             Outside the header's grid, so they always get the page's width to wrap in.
+             Each has its name, one dot per slot (free, running or needs you), what is free and what runs over. -->
+        <ItemsControl x:Name="SlotPillsRow" ItemsSource="{Binding SlotPills}" IsTabStop="False" Margin="24,0,24,10"
+                      AutomationProperties.Name="{Binding CapacityName}"
+                      AutomationProperties.AutomationId="CapacityStrip">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <controls:WrapRow Spacing="6" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Padding="8,2,8,2" CornerRadius="10" BorderThickness="1"
+                      BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                      Background="{ThemeResource ControlFillColorDefaultBrush}"
+                      AutomationProperties.Name="{Binding Name}"
+                      AutomationProperties.AutomationId="CapacityPill"
+                      ToolTipService.ToolTip="{Binding Name}">
+                <!-- A row that wraps, so a pool with many slots still fits a phone. -->
+                <controls:WrapRow Spacing="5">
+                  <controls:PoolAccent Pool="{Binding Title}" Width="4" Height="14" CornerRadius="2" VerticalAlignment="Center"
+                                     AutomationProperties.AutomationId="CapacityPillMark" />
+                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="SemiBold"
+                             Style="{StaticResource CaptionTextBlockStyle}"
+                             AutomationProperties.AccessibilityView="Raw"
+                             AutomationProperties.AutomationId="CapacityPillTitle" />
+                  <ItemsControl ItemsSource="{Binding Dots}" IsTabStop="False" VerticalAlignment="Center" Margin="0,1,0,0"
+                                AutomationProperties.AutomationId="CapacityDots">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <controls:WrapRow Spacing="0" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Padding="2" MinWidth="0" MinHeight="0"
+                                Background="Transparent" BorderThickness="0"
+                                IsEnabled="{Binding IsTaken}"
+                                Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenSlot}"
+                                CommandParameter="{Binding SessionId}"
+                                AutomationProperties.Name="{Binding Name}"
+                                AutomationProperties.AutomationId="CapacityDot"
+                                ToolTipService.ToolTip="{Binding Name}">
+                          <Grid Width="11" Height="11">
+                            <!-- Free: an empty ring. Running: a filled dot. Needs you: a filled square, so the shape tells too. -->
+                            <Ellipse Visibility="{Binding IsFree, Converter={StaticResource BoolToVisibility}}"
+                                     Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.5" />
+                            <!-- Filled in the pool's colour, the same as its card's edge. -->
+                            <controls:PoolAccent Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}"
+                                                 Pool="{Binding SlotKind}" CornerRadius="5.5" />
+                            <controls:PoolAccent Visibility="{Binding NeedsYou, Converter={StaticResource BoolToVisibility}}"
+                                                 Pool="{Binding SlotKind}" CornerRadius="2" Margin="1" />
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding FreeText}" VerticalAlignment="Center"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               AutomationProperties.AccessibilityView="Raw"
+                               AutomationProperties.AutomationId="CapacityFree" />
+                    <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center"
+                                Visibility="{Binding HasOverflow, Converter={StaticResource BoolToVisibility}}"
+                                ToolTipService.ToolTip="{Binding OverText}"
+                                AutomationProperties.AccessibilityView="Raw"
+                                AutomationProperties.AutomationId="CapacityOverflow">
+                      <FontIcon Glyph="&#xE7BA;" FontSize="12" VerticalAlignment="Center"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                      <TextBlock Text="{Binding OverflowText}" VerticalAlignment="Center" FontWeight="SemiBold"
+                                 Style="{StaticResource CaptionTextBlockStyle}"
+                                 AutomationProperties.AutomationId="CapacityOverText" />
+                    </StackPanel>
+                  </StackPanel>
+                </controls:WrapRow>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
 
     <!-- The kill switch asks once. -->
     <Grid Grid.Row="2" Grid.ColumnSpan="3" VerticalAlignment="Top" Margin="24,0,24,0" Canvas.ZIndex="11"
@@ -1439,19 +1471,25 @@
 
     <!-- Wide: the Feed, the board's first column. -->
     <!-- The window size hides the host; the Feed button hides the panel inside it. -->
-    <Border x:Name="WideFeedHost"
+    <Grid x:Name="WideFeedHost"
             Grid.Row="1"
             Grid.RowSpan="2">
-      <ContentControl Content="{Binding}"
+      <ContentControl x:Name="WideFeedPanel"
+                      Content="{Binding}"
                       ContentTemplate="{StaticResource FeedPanelTemplate}"
                       Width="320"
-                      Margin="24,0,0,0"
+                      Margin="24,0,8,0"
                       Visibility="{Binding FeedColumnShown, Converter={StaticResource BoolToVisibility}}"
                       AutomationProperties.AutomationId="FeedPanel"
                       HorizontalContentAlignment="Stretch"
                       VerticalContentAlignment="Stretch"
                       IsTabStop="False" />
-    </Border>
+      <!-- Drag the feed's edge to resize it. -->
+      <controls:PanelSplitter x:Name="FeedSplitter" HorizontalAlignment="Right" PanelAfter="False" Visibility="Collapsed"
+                              AutomationProperties.Name="Resize the feed column"
+                              AutomationProperties.AutomationId="FeedSplitter"
+                              ToolTipService.ToolTip="Drag to resize the feed. Double-click for its default size." />
+    </Grid>
 
     <!-- Narrow: Board and Feed tabs. -->
     <Grid x:Name="NarrowTabs"
@@ -1518,6 +1556,11 @@
           BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
           BorderThickness="1,0,0,0"
           Visibility="{Binding IsSidePanelOpen, Converter={StaticResource BoolToVisibility}}">
+    <!-- Drag the panel's edge to resize it; not when it is a page of its own. -->
+    <controls:PanelSplitter x:Name="DetailsSplitter" HorizontalAlignment="Left" Canvas.ZIndex="5" Visibility="Collapsed"
+                            AutomationProperties.Name="Resize the details panel"
+                            AutomationProperties.AutomationId="DetailsSplitter"
+                            ToolTipService.ToolTip="Drag to resize the details. Double-click for their default size." />
     <!-- The open card's details. -->
     <Grid x:Name="DetailsPanel"
           RowDefinitions="Auto,*,Auto"
@@ -2335,12 +2378,12 @@
          the board, the feed and the details make way for it instead of sitting under it. It takes no room without a
          notification, and folds to a strip with a count. On a phone it is a strip at the bottom that opens a sheet. -->
     <Border x:Name="RightDockHost" Grid.RowSpan="4" Grid.Column="3">
-      <Grid Visibility="{Binding NotificationsDockedRight, Converter={StaticResource BoolToVisibility}}"
+      <Grid x:Name="RightDock" Visibility="{Binding NotificationsDockedRight, Converter={StaticResource BoolToVisibility}}"
             Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,0,0,0"
             AutomationProperties.Name="Notifications"
             AutomationProperties.AutomationId="NotificationDockRight">
-        <Grid Width="340" RowDefinitions="Auto,*"
+        <Grid x:Name="RightDockPanel" Width="340" RowDefinitions="Auto,*"
               Visibility="{Binding NotificationsExpanded, Converter={StaticResource BoolToVisibility}}">
           <!-- A new notification lights the dock up for a moment: it draws the eye without covering anything. -->
           <Border x:Name="RightDockFlash" Grid.RowSpan="2" IsHitTestVisible="False" Opacity="0"
@@ -2386,8 +2429,12 @@
               </ItemsControl.ItemsPanel>
             </ItemsControl>
           </ScrollViewer>
+          <controls:PanelSplitter x:Name="RightDockSplitter" Grid.RowSpan="2" HorizontalAlignment="Left" Visibility="Collapsed"
+                                  AutomationProperties.Name="Resize the notifications panel"
+                                  AutomationProperties.AutomationId="NotificationsSplitter"
+                                  ToolTipService.ToolTip="Drag to resize the notifications. Double-click for their default size." />
         </Grid>
-        <Grid Visibility="{Binding NotificationsCollapsed, Converter={StaticResource BoolToVisibility}}">
+        <Grid x:Name="RightDockStrip" Visibility="{Binding NotificationsCollapsed, Converter={StaticResource BoolToVisibility}}">
           <Border x:Name="RightStripFlash" IsHitTestVisible="False" Opacity="0" Background="{ThemeResource AccentFillColorDefaultBrush}" />
           <Button Width="48" VerticalAlignment="Stretch" VerticalContentAlignment="Top" Padding="0,16"
                   Background="Transparent" BorderThickness="0" CornerRadius="0"
@@ -2409,12 +2456,12 @@
     </Border>
 
     <Border x:Name="BottomDockHost" Grid.Row="3" Grid.ColumnSpan="3">
-      <Grid Visibility="{Binding NotificationsDockedBottom, Converter={StaticResource BoolToVisibility}}"
+      <Grid x:Name="BottomDock" Visibility="{Binding NotificationsDockedBottom, Converter={StaticResource BoolToVisibility}}"
             Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
             AutomationProperties.Name="Notifications"
             AutomationProperties.AutomationId="NotificationDockBottom">
-        <Grid RowDefinitions="Auto,*"
+        <Grid x:Name="BottomDockPanel" RowDefinitions="Auto,*" Height="220"
               Visibility="{Binding NotificationsExpanded, Converter={StaticResource BoolToVisibility}}">
           <!-- A new notification lights the dock up for a moment: it draws the eye without covering anything. -->
           <Border x:Name="BottomDockFlash" Grid.RowSpan="2" IsHitTestVisible="False" Opacity="0"
@@ -2448,7 +2495,7 @@
               <FontIcon Glyph="&#xE70D;" FontSize="12" />
             </Button>
           </Grid>
-          <ScrollViewer Grid.Row="1" MaxHeight="240" Padding="12,4,12,12"
+          <ScrollViewer Grid.Row="1" Padding="12,4,12,12"
                         HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
                         VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
             <ItemsControl IsTabStop="False"
@@ -2462,8 +2509,12 @@
               </ItemsControl.ItemsPanel>
             </ItemsControl>
           </ScrollViewer>
+          <controls:PanelSplitter x:Name="BottomDockSplitter" Grid.RowSpan="2" IsVertical="False" VerticalAlignment="Top" Visibility="Collapsed"
+                                  AutomationProperties.Name="Resize the notifications panel"
+                                  AutomationProperties.AutomationId="NotificationsSplitter"
+                                  ToolTipService.ToolTip="Drag to resize the notifications. Double-click for their default size." />
         </Grid>
-        <Grid Visibility="{Binding NotificationsCollapsed, Converter={StaticResource BoolToVisibility}}">
+        <Grid x:Name="BottomDockStrip" Visibility="{Binding NotificationsCollapsed, Converter={StaticResource BoolToVisibility}}">
           <Border x:Name="BottomStripFlash" IsHitTestVisible="False" Opacity="0" Background="{ThemeResource AccentFillColorDefaultBrush}" />
           <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16,8"
                   Background="Transparent" BorderThickness="0" CornerRadius="0"

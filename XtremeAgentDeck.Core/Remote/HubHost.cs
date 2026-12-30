@@ -86,6 +86,7 @@ public sealed class HubHost : IAsyncDisposable
             WorktreeKeeper = IsSample ? new SampleWorktreeKeeper(time) : new GitWorktreeKeeper(),
             MoreRepositories = async ct => [.. (await sources.Scopes.LoadAsync(ct)).Scopes.SelectMany(scope => scope.Repositories)],
             ArchivedSessions = async ct => (await sources.Archive.LoadAsync(ct)).Keys.ToHashSet(),
+            ShelvedSessions = async ct => sources.Shelf is { } shelf ? (await shelf.LoadAsync(ct)).Keys.ToHashSet(StringComparer.OrdinalIgnoreCase) : new HashSet<string>(),
             // What a finished session changed, for review in the app (made up for the samples).
             ChangesOf = IsSample ? card => SampleDiffs.For(card.Branch) : card => GitDiff.Read(card.Folder),
             // Finished work is followed to its pull request, merge, deployment and ticket.
@@ -198,8 +199,8 @@ public sealed class HubHost : IAsyncDisposable
             if (IsSample && Autopilot.Triggers.Rules.IsEmpty)
             {
                 await Autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveTriggersCommand(SampleRules.Triggers), _stop.Token);
-                // The samples have six agents at work already; room for two more before work waits.
-                await Autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(new LimitSettings { MaxAgents = 8 }), _stop.Token);
+                // The samples have sessions at work in every pool, with room in each before work waits.
+                await Autopilot.ExecuteAsync(DeviceRef.ThisDesktop, new SaveLimitsCommand(SampleSessionSource.Limits), _stop.Token);
             }
         }
         catch (Exception e) when (e is not OperationCanceledException)
