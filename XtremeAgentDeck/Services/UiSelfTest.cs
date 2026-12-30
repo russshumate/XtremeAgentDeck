@@ -498,6 +498,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
                 // Scrolling back up follows the page again.
                 scroller.ChangeView(null, 0, null, disableAnimation: true);
+                await WaitFor(() => scroller.VerticalOffset < 1, $"the page back at the top ({layout})");
                 await WaitFor(() => page.CurrentSection == "ConnectionsSection", $"Connections marked again at the top ({layout})");
             }
 
@@ -930,7 +931,31 @@ public sealed class UiSelfTest(Window window, string reportPath)
             return Task.CompletedTask;
         }
 
-        return _report.RunAsync(name, check, Screenshot, BackToBoardAsync);
+        return _report.RunAsync(name, () => WithTheAppsErrors(check), Screenshot, BackToBoardAsync);
+    }
+
+    /// <summary>Runs a check, and when it fails, adds the errors the app logged meanwhile: a failure that only says what
+    /// never came often has its cause there.</summary>
+    private static async Task WithTheAppsErrors(Func<Task> check)
+    {
+        var before = RecentLog.Shared.Last(200).ToHashSet();
+        try
+        {
+            await check();
+        }
+        catch (UiCheckFailed e)
+        {
+            var errors = RecentLog.Shared.Last(200)
+                .Where(line => !before.Contains(line) && (line.Contains("Error", StringComparison.OrdinalIgnoreCase) || line.Contains("Exception", StringComparison.Ordinal)))
+                .TakeLast(5)
+                .ToList();
+            if (errors.Count == 0)
+            {
+                throw;
+            }
+
+            throw new UiCheckFailed($"{e.Message} The app's errors meanwhile: {string.Join(" | ", errors)}");
+        }
     }
 
     /// <summary>

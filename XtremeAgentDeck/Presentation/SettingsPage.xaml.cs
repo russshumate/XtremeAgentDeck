@@ -14,11 +14,36 @@ public sealed partial class SettingsPage : Page
     private DateTime? _chosenArrivedAt;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _jumpTimer;
 
+    /// <summary>
+    /// Whether the page is on screen. Once it is being left, its scrolling, sizing and jump timer do nothing more: they
+    /// would measure and focus elements on their way out of the window, in the middle of the move to the next page.
+    /// </summary>
+    private bool _shown;
+
     public SettingsPage()
     {
         this.InitializeComponent();
-        Loaded += (_, _) => FollowScroll();
+        Loaded += (_, _) =>
+        {
+            _shown = true;
+            FollowScroll();
+        };
+        Unloaded += (_, _) => Leave();
         SizeChanged += (_, _) => FollowScroll();
+    }
+
+    protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+    {
+        Leave();
+        base.OnNavigatingFrom(e);
+    }
+
+    private void Leave()
+    {
+        _shown = false;
+        _jumpTimer?.Stop();
+        _jumpTimer = null;
+        _chosen = null;
     }
 
     /// <summary>The section the menu marks as the one you are in, by its name, such as "AboutSection".</summary>
@@ -27,7 +52,7 @@ public sealed partial class SettingsPage : Page
     /// <summary>A section's link in the menu: brings the section's heading just under the menu, and the focus onto it.</summary>
     private void OnJump(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: string name } || FindName(name) is not FrameworkElement section
+        if (!_shown || sender is not FrameworkElement { Tag: string name } || FindName(name) is not FrameworkElement section
             || section.Visibility != Visibility.Visible)
         {
             return;
@@ -63,7 +88,7 @@ public sealed partial class SettingsPage : Page
         timer.Tick += (_, _) =>
         {
             var waited = DateTime.UtcNow - _chosenAt;
-            if (_chosen != section || _chosenArrivedAt is not null || waited > TimeSpan.FromSeconds(2))
+            if (!_shown || _chosen != section || _chosenArrivedAt is not null || waited > TimeSpan.FromSeconds(2))
             {
                 timer.Stop();
             }
@@ -114,6 +139,11 @@ public sealed partial class SettingsPage : Page
 
     private void OnPageScrolled(object? sender, ScrollViewerViewChangedEventArgs e)
     {
+        if (!_shown)
+        {
+            return;
+        }
+
         // A jump passes other sections on its way: the chosen one stays marked until the page has reached it (or the jump
         // was cut short). After that, a scroll away from it follows the page again.
         if (_chosen is { } chosen)
@@ -142,6 +172,11 @@ public sealed partial class SettingsPage : Page
     /// <summary>Marks the section you are in: the last one whose heading has reached the top, or the last one at the very bottom.</summary>
     private void FollowScroll()
     {
+        if (!_shown)
+        {
+            return;
+        }
+
         if (_chosen is not null)
         {
             Mark(_chosen);
