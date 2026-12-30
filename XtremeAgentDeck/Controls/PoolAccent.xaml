@@ -1,0 +1,35 @@
+<UserControl x:Class="XtremeAgentDeck.Controls.PoolAccent"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             IsTabStop="False">
+  <!-- A block of the colour that belongs to a pool of agent slots: a card's edge, a dot or a pill's mark. The pool
+       colours are apart from the status colours, so the two never read as one code. -->
+  <Border x:Name="Fill"
+          CornerRadius="{x:Bind CornerRadius, Mode=OneWay}"
+          Background="{ThemeResource SlotNoneBrush}">
+    <VisualStateManager.VisualStateGroups>
+      <VisualStateGroup x:Name="PoolStates">
+        <VisualState x:Name="Start">
+          <VisualState.Setters>
+            <Setter Target="Fill.Background" Value="{ThemeResource SlotStartBrush}" />
+          </VisualState.Setters>
+        </VisualState>
+        <VisualState x:Name="Long">
+          <VisualState.Setters>
+            <Setter Target="Fill.Background" Value="{ThemeResource SlotLongBrush}" />
+          </VisualState.Setters>
+        </VisualState>
+        <VisualState x:Name="Auto">
+          <VisualState.Setters>
+            <Setter Target="Fill.Background" Value="{ThemeResource SlotAutoBrush}" />
+          </VisualState.Setters>
+        </VisualState>
+        <VisualState x:Name="None">
+          <VisualState.Setters>
+            <Setter Target="Fill.Background" Value="{ThemeResource SlotNoneBrush}" />
+          </VisualState.Setters>
+        </VisualState>
+      </VisualStateGroup>
+    </VisualStateManager.VisualStateGroups>
+  </Border>
+</UserControl>

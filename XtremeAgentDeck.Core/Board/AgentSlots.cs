@@ -50,6 +50,9 @@ public sealed record SlotDot(int Number, int Max, SessionCard? Card, SlotPool Po
 
     public bool NeedsYou => State == SlotState.NeedsYou;
 
+    /// <summary>The pool's colour key, the same as its cards' edges: "Start", "Long", "Auto".</summary>
+    public string SlotKind => Pool.ToString();
+
     /// <summary>The session's id, for going to its card; blank when the slot is free.</summary>
     public string SessionId => Card?.Id ?? "";
 

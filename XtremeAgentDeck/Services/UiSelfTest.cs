@@ -102,7 +102,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             var holders = VisibleCards().Select(b => (CardView)b.DataContext).Where(c => c.Status == SessionStatus.Working || c.IsUrgent).ToList();
             Same(Dots("Start").Count(d => d.IsEnabled), holders.Count(c => !c.HasTrigger), "taken Start slots, against the cards you started at work or blocked on you");
             Same(Dots("Auto").Count(d => d.IsEnabled), holders.Count(c => c.HasTrigger), "taken Auto slots, against the cards the Autopilot started");
-            Same(Dots("Start").Count(d => d.IsEnabled && d.Content is Grid g && g.Children.OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().Any(r => r.Visibility == Visibility.Visible)),
+            Same(Dots("Start").Count(d => d.IsEnabled && d.Content is Grid g && g.Children.OfType<Controls.PoolAccent>().Any(r => r.Visibility == Visibility.Visible && r.CornerRadius.TopLeft < 3)),
                 holders.Count(c => c.IsUrgent && !c.HasTrigger), "filled squares, against the cards that need you");
             Expect(Text("ShelfText"), "Shelf (2)");
             Same(Dots("Long").Count(d => d.IsEnabled), 2, "taken Long slots, against the two sessions on the Shelf");
@@ -118,6 +118,38 @@ public sealed class UiSelfTest(Window window, string reportPath)
             var tops = Pills().Select(p => Math.Round(p.TransformToVisual(window.Content!).TransformPoint(default).Y)).Distinct().Count();
             Same(tops, 1, "the three pills on one row on a wide screen");
             await Shot("slot-pools", "CapacityStrip");
+        });
+
+        await Check("A card's edge shows its pool in the pool's own colour, the same as its dot, and is faint when it holds no slot", async () =>
+        {
+            await WaitFor(() => Find("CardEdge").Count() == VisibleCards().Count && VisibleCards().Count == 12, "an edge on every card");
+            var edges = VisibleCards().Select(b => ((CardView)b.DataContext, All(b).OfType<Controls.PoolAccent>().First(e => AutomationProperties.GetAutomationId(e) == "CardEdge"))).ToList();
+            Same(string.Join(", ", edges.Where(e => e.Item2.Pool != e.Item1.SlotKind).Select(e => e.Item1.Title)), "", "cards whose edge isn't their pool");
+            Same(string.Join(", ", edges.Where(e => e.Item1.SlotKind == SessionCard.NoSlot && e.Item1.ShowsSlot).Select(e => e.Item1.Title)), "", "cards in a slot with a quiet edge");
+            Same(edges.Count(e => e.Item2.Pool == "Start"), 4, "cards with a Start edge");
+            Same(edges.Count(e => e.Item2.Pool == "Auto"), 2, "cards with an Auto edge");
+            Same(edges.Count(e => e.Item2.Pool == SessionCard.NoSlot), 6, "cards with a quiet edge: those that hold no slot");
+            if (!SystemDisplay.Current.HighContrast)
+            {
+                Windows.UI.Color ColorOf(Controls.PoolAccent a) => a.FillBrush is SolidColorBrush b ? b.Color : default;
+                var edgeOf = edges.ToDictionary(e => e.Item1.Title, e => ColorOf(e.Item2));
+                var start = edgeOf["Feed panel beside the board"];
+                var auto = edgeOf["Settings page with Connections"];
+                var none = edgeOf["Turn a ticket into agent work"];
+                Same(start != auto && start.A == 255 && auto.A == 255, true, "Start and Auto in colours of their own, solid");
+                Same(none.A < 0x40, true, $"the edge of a card that holds no slot, faint (alpha {none.A})");
+                string[] statuses = ["StatusNeedsYouBrush", "StatusWorkingBrush", "StatusPausedBrush", "StatusReadyToReviewBrush", "StatusReadyToArchiveBrush"];
+                var dictionary = (ResourceDictionary)Application.Current.Resources.ThemeDictionaries[((FrameworkElement)window.Content!).ActualTheme == ElementTheme.Dark ? "Dark" : "Light"];
+                var statusColors = statuses.Select(k => ((SolidColorBrush)dictionary[k]).Color).ToList();
+                Same(statusColors.Contains(start) || statusColors.Contains(auto), false, "a pool coloured like a status");
+                // The dot in the header is the same colour as its card's edge.
+                var dot = Dots("Auto").First(d => AutomationProperties.GetName(d).EndsWith(", Settings page with Connections", StringComparison.Ordinal));
+                var fill = All(dot).OfType<Controls.PoolAccent>().First(a => a.Visibility == Visibility.Visible);
+                Same(ColorOf(fill) == auto, true, "the Auto dot, coloured like its card's edge");
+                Same(All(Pill("Long")).OfType<Controls.PoolAccent>().First(a => AutomationProperties.GetAutomationId(a) == "CapacityPillMark").Pool, "Long", "the Long pill's mark");
+            }
+
+            await Shot("slot-pools-card-edges");
         });
 
         await Check("Every card holding a slot shows its pool and which one, and says it to a screen reader", async () =>

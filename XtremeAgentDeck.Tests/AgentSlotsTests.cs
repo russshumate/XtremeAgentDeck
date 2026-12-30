@@ -224,6 +224,9 @@ public class AgentSlotsTests
         var marked = pools.Mark(cards);
         marked.Select(c => c.SlotText).Should().Equal("Start 1 of 2", "Auto 1 of 3", "Long 1 of 2", "Auto 2 of 3");
         marked[3].SlotSpoken.Should().Be("Auto slot 2 of 3");
+        marked.Select(c => c.SlotKind).Should().Equal(["Start", "Auto", "Long", "Auto"], "the card's edge is coloured by its pool");
+        At("done", 1, SessionStatus.ReadyToReview).SlotKind.Should().Be(SessionCard.NoSlot, "a card that holds no slot has a quiet edge");
+        pools.Auto.Dots[0].SlotKind.Should().Be("Auto", "a dot matches its card's edge");
         CardView.SpokenNameOf(marked[3]).Should().Contain("Auto slot 2 of 3");
         pools.Mark(marked).Should().Equal(marked, "marking again changes nothing");
     }

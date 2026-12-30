@@ -150,6 +150,15 @@ public sealed record SessionCard(
     /// <summary>The slot as the card shows it: "Auto 2 of 10", or "Over the limit" (its spoken name says which pool).</summary>
     public string SlotText => Slot > 0 ? $"{Pool} {Slot} of {SlotMax}" : IsOverLimit ? "Over the limit" : "";
 
+    /// <summary>
+    /// The colour key of the card's edge: its pool ("Start", "Long", "Auto") while it holds a slot or runs over its
+    /// pool's limit, "None" when it holds none.
+    /// </summary>
+    public string SlotKind => ShowsSlot ? Pool.ToString() : NoSlot;
+
+    /// <summary>The <see cref="SlotKind"/> of a card that holds no slot.</summary>
+    public const string NoSlot = "None";
+
     /// <summary>The slot as a screen reader says it: "Auto slot 2 of 10", or "over the Auto limit".</summary>
     public string SlotSpoken => Slot > 0 ? $"{Pool} slot {Slot} of {SlotMax}" : IsOverLimit ? $"over the {Pool} limit" : "";
 

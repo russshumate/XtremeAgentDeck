@@ -205,3 +205,13 @@ The agent slots split into three pools, each with its own size in Autopilot → 
 - `slot-pools-overflow.png`: the Start size lowered to three: the Start pill says "0 free" and "+ 1 over" with a caution mark, the other pills keep their room, one card says "Over the limit", and the warning names the Start pool.
 - `slot-pools-phone.png`: the pills at phone width, Long and Auto wrapped onto a second row.
 - `slot-pools-dark.png`: the dark theme, later in the run: the Autopilot has started two more sessions, so Auto (raised to 12 by an earlier check) has four taken, one of them waiting on you.
+
+## 2026-12-30-slot-pool-colours
+
+A card's coloured left edge now says its pool of agent slots instead of repeating its column: magenta for Start, teal for Long, gold for Auto, and a faint edge for a card that holds no slot, so the cards in a slot stand out. The pills in the header use the same colours (a mark beside each pool's name, and its dots), so a card and its dot match. The pool colours are apart from the status colours of the columns (orange, blue, grey, purple, green). Colour is never the only cue: each card still says "Start 1 of 6" or "Auto 2 of 3", and its spoken name says the pool; in high contrast the edges take the system's colours and the words tell the pools apart. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `slot-pools-card-edges.png`: the sample board: four magenta edges (Start), two gold (Auto), and faint edges on the finished cards; the pills' dots in the same colours.
+- `slot-pools.png`: the three pills, each with its colour mark and dots.
+- `slot-pools-overflow.png`: the Start size lowered to three, with one card over the limit, still magenta.
+- `slot-pools-phone.png`: the pills and the cards' edges at phone width.
+- `slot-pools-dark.png`: the dark theme, later in the run, with the Autopilot's sessions in gold.
