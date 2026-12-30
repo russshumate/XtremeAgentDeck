@@ -1007,6 +1007,7 @@
             <Setter Target="ColumnHeaders.Visibility" Value="Collapsed" />
             <Setter Target="NarrowBoard.Visibility" Value="Visible" />
             <Setter Target="Header.Padding" Value="16,12" />
+            <Setter Target="SlotPillsRow.Margin" Value="16,0,16,10" />
             <Setter Target="SearchBox.(Grid.Row)" Value="1" />
             <Setter Target="SearchBox.(Grid.Column)" Value="0" />
             <Setter Target="SearchBox.(Grid.ColumnSpan)" Value="3" />
@@ -1064,7 +1065,9 @@
     </VisualStateManager.VisualStateGroups>
 
     <!-- Header: title and counts, search, and the board's buttons. -->
-    <Grid x:Name="Header" Grid.ColumnSpan="3" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="12" Padding="24,16,24,12">
+    <!-- The header, and the agent slots' pills under it. -->
+    <StackPanel Grid.ColumnSpan="3">
+    <Grid x:Name="Header" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" Padding="24,16,24,12">
       <!-- The title keeps room for itself; the buttons take the rest and scroll sideways when they don't fit. -->
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*" MinWidth="220" />
@@ -1103,82 +1106,6 @@
                    AutomationProperties.LiveSetting="Polite"
                    AutomationProperties.AutomationId="LinkStatus" />
       </StackPanel>
-      <!-- The agent slots: one pill per pool (Start, Long, Auto), side by side on a row of the header's own, wrapping onto another row when they don't fit.
-           Each has its name, one dot per slot (free, running or needs you), what is free and what runs over. -->
-      <ItemsControl Grid.Row="3" Grid.ColumnSpan="3" ItemsSource="{Binding SlotPills}" IsTabStop="False" Margin="0,6,0,0"
-                    AutomationProperties.Name="{Binding CapacityName}"
-                    AutomationProperties.AutomationId="CapacityStrip">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate>
-            <controls:WrapRow Spacing="6" />
-          </ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate>
-            <Border Padding="8,2,8,2" CornerRadius="10" BorderThickness="1"
-                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                    Background="{ThemeResource ControlFillColorDefaultBrush}"
-                    AutomationProperties.Name="{Binding Name}"
-                    AutomationProperties.AutomationId="CapacityPill"
-                    ToolTipService.ToolTip="{Binding Name}">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
-                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="SemiBold"
-                           Style="{StaticResource CaptionTextBlockStyle}"
-                           AutomationProperties.AccessibilityView="Raw"
-                           AutomationProperties.AutomationId="CapacityPillTitle" />
-                <ItemsControl Grid.Column="1" ItemsSource="{Binding Dots}" IsTabStop="False" VerticalAlignment="Center"
-                              AutomationProperties.AutomationId="CapacityDots">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                      <controls:WrapRow Spacing="0" />
-                    </ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Button Padding="2" MinWidth="0" MinHeight="0"
-                              Background="Transparent" BorderThickness="0"
-                              IsEnabled="{Binding IsTaken}"
-                              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenSlot}"
-                              CommandParameter="{Binding SessionId}"
-                              AutomationProperties.Name="{Binding Name}"
-                              AutomationProperties.AutomationId="CapacityDot"
-                              ToolTipService.ToolTip="{Binding Name}">
-                        <Grid Width="11" Height="11">
-                          <!-- Free: an empty ring. Running: a filled dot. Needs you: a filled square, so the shape tells too. -->
-                          <Ellipse Visibility="{Binding IsFree, Converter={StaticResource BoolToVisibility}}"
-                                   Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.5" />
-                          <Ellipse Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}"
-                                   Fill="{ThemeResource StatusWorkingBrush}" />
-                          <Rectangle Visibility="{Binding NeedsYou, Converter={StaticResource BoolToVisibility}}"
-                                     Fill="{ThemeResource StatusNeedsYouBrush}" RadiusX="2" RadiusY="2" Margin="1" />
-                        </Grid>
-                      </Button>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding FreeText}" VerticalAlignment="Center"
-                             Style="{StaticResource CaptionTextBlockStyle}"
-                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                             AutomationProperties.AccessibilityView="Raw"
-                             AutomationProperties.AutomationId="CapacityFree" />
-                  <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center"
-                              Visibility="{Binding HasOverflow, Converter={StaticResource BoolToVisibility}}"
-                              ToolTipService.ToolTip="{Binding OverText}"
-                              AutomationProperties.AccessibilityView="Raw"
-                              AutomationProperties.AutomationId="CapacityOverflow">
-                    <FontIcon Glyph="&#xE7BA;" FontSize="12" VerticalAlignment="Center"
-                              Foreground="{ThemeResource SystemFillColorCautionBrush}" />
-                    <TextBlock Text="{Binding OverflowText}" VerticalAlignment="Center" FontWeight="SemiBold"
-                               Style="{StaticResource CaptionTextBlockStyle}"
-                               AutomationProperties.AutomationId="CapacityOverText" />
-                  </StackPanel>
-                </StackPanel>
-              </Grid>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
       <TextBox x:Name="SearchBox"
                Grid.Column="1"
                Width="320"
@@ -1356,6 +1283,85 @@
       </StackPanel>
       </ScrollViewer>
     </Grid>
+        <!-- The agent slots: one pill per pool (Start, Long, Auto), side by side under the header, wrapping onto another row when they don't fit.
+             Outside the header's grid, so they always get the page's width to wrap in.
+             Each has its name, one dot per slot (free, running or needs you), what is free and what runs over. -->
+        <ItemsControl x:Name="SlotPillsRow" ItemsSource="{Binding SlotPills}" IsTabStop="False" Margin="24,0,24,10"
+                      AutomationProperties.Name="{Binding CapacityName}"
+                      AutomationProperties.AutomationId="CapacityStrip">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <controls:WrapRow Spacing="6" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Padding="8,2,8,2" CornerRadius="10" BorderThickness="1"
+                      BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                      Background="{ThemeResource ControlFillColorDefaultBrush}"
+                      AutomationProperties.Name="{Binding Name}"
+                      AutomationProperties.AutomationId="CapacityPill"
+                      ToolTipService.ToolTip="{Binding Name}">
+                <!-- A row that wraps, so a pool with many slots still fits a phone. -->
+                <controls:WrapRow Spacing="5">
+                  <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="SemiBold"
+                             Style="{StaticResource CaptionTextBlockStyle}"
+                             AutomationProperties.AccessibilityView="Raw"
+                             AutomationProperties.AutomationId="CapacityPillTitle" />
+                  <ItemsControl ItemsSource="{Binding Dots}" IsTabStop="False" VerticalAlignment="Center" Margin="0,1,0,0"
+                                AutomationProperties.AutomationId="CapacityDots">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <controls:WrapRow Spacing="0" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Padding="2" MinWidth="0" MinHeight="0"
+                                Background="Transparent" BorderThickness="0"
+                                IsEnabled="{Binding IsTaken}"
+                                Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenSlot}"
+                                CommandParameter="{Binding SessionId}"
+                                AutomationProperties.Name="{Binding Name}"
+                                AutomationProperties.AutomationId="CapacityDot"
+                                ToolTipService.ToolTip="{Binding Name}">
+                          <Grid Width="11" Height="11">
+                            <!-- Free: an empty ring. Running: a filled dot. Needs you: a filled square, so the shape tells too. -->
+                            <Ellipse Visibility="{Binding IsFree, Converter={StaticResource BoolToVisibility}}"
+                                     Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.5" />
+                            <Ellipse Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}"
+                                     Fill="{ThemeResource StatusWorkingBrush}" />
+                            <Rectangle Visibility="{Binding NeedsYou, Converter={StaticResource BoolToVisibility}}"
+                                       Fill="{ThemeResource StatusNeedsYouBrush}" RadiusX="2" RadiusY="2" Margin="1" />
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding FreeText}" VerticalAlignment="Center"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               AutomationProperties.AccessibilityView="Raw"
+                               AutomationProperties.AutomationId="CapacityFree" />
+                    <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center"
+                                Visibility="{Binding HasOverflow, Converter={StaticResource BoolToVisibility}}"
+                                ToolTipService.ToolTip="{Binding OverText}"
+                                AutomationProperties.AccessibilityView="Raw"
+                                AutomationProperties.AutomationId="CapacityOverflow">
+                      <FontIcon Glyph="&#xE7BA;" FontSize="12" VerticalAlignment="Center"
+                                Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                      <TextBlock Text="{Binding OverflowText}" VerticalAlignment="Center" FontWeight="SemiBold"
+                                 Style="{StaticResource CaptionTextBlockStyle}"
+                                 AutomationProperties.AutomationId="CapacityOverText" />
+                    </StackPanel>
+                  </StackPanel>
+                </controls:WrapRow>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
 
     <!-- The kill switch asks once. -->
     <Grid Grid.Row="2" Grid.ColumnSpan="3" VerticalAlignment="Top" Margin="24,0,24,0" Canvas.ZIndex="11"

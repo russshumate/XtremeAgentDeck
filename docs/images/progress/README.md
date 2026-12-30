@@ -195,3 +195,13 @@ A capacity strip in the board header: one dot per agent slot, up to the agent li
 - `capacity-strip-overflow.png`: the limit lowered to three: "3 of 3 + 3 over" with a caution mark instead of more dots, three cards marked "Over the limit", and the warning banner counting the same six.
 - `capacity-strip-phone.png`: the strip at phone width, under the counts, with the slot on each card.
 - `capacity-strip-dark.png`: the dark theme, later in the run, with more sample sessions at work (9 of 12).
+
+## 2026-12-30-slot-pools
+
+The agent slots split into three pools, each with its own size in Autopilot → Limits: **Start** for sessions you start (from the board, a ticket or a feed item, and any the app can't tell apart, such as one started outside it), **Long** for long-lasting sessions on the Shelf, and **Auto** for sessions the Autopilot starts from its trigger rules. The header shows one pill per pool on a row of its own, wrapping onto another row when they don't fit: the pool's name, one numbered dot per slot (a ring for free, a filled dot at work, a filled square for needs you), how many are free, and its own "+ N over". Waiting for a free slot is per pool, so Autopilot work never uses up the slots for work you start, and shelving a session moves its slot from Start to Long. Each card says its pool and slot ("Auto 2 of 3"), and the "more than you allow" warning names the pool that is over. Settings saved with the single agent limit load with it as the Start size. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `slot-pools.png`: the samples' three pools on one row: Start 4 of 6 (three stopped on you), Long 2 of 4 (the two on the Shelf), Auto 2 of 3 (the two the Autopilot started); the cards say "Start 1 of 6", "Auto 2 of 3".
+- `slot-pools-shelved.png`: a running session shelved: Start frees a slot (3 free) and Long takes it (1 free).
+- `slot-pools-overflow.png`: the Start size lowered to three: the Start pill says "0 free" and "+ 1 over" with a caution mark, the other pills keep their room, one card says "Over the limit", and the warning names the Start pool.
+- `slot-pools-phone.png`: the pills at phone width, Long and Auto wrapped onto a second row.
+- `slot-pools-dark.png`: the dark theme, later in the run: the Autopilot has started two more sessions, so Auto (raised to 12 by an earlier check) has four taken, one of them waiting on you.

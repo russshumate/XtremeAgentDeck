@@ -45,7 +45,8 @@ public partial class WrapRow : Panel
             }
 
             var size = child.DesiredSize;
-            if (x > 0 && x + size.Width > width)
+            // A little room for rounding: laid out at its own measured width, a row must not wrap its last child.
+            if (x > 0 && x + size.Width > width + 0.5)
             {
                 y += rowHeight + Spacing;
                 x = 0;

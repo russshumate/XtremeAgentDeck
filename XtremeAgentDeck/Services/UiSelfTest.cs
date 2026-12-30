@@ -91,41 +91,64 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
-        await Check("The capacity strip has a dot per agent slot, and matches the sessions at work or stopped on you", async () =>
+        await Check("The agent slots show three pools, Start, Long and Auto, each pill matching the sessions that hold its slots", async () =>
         {
-            // The samples allow eight agents; three are at work and three wait mid-turn on a permission or a question.
-            await WaitFor(() => Text("CapacityText") == "6 of 8" && SlotDots().Count == 8, "six of eight slots taken");
-            var holders = VisibleCards().Select(b => (CardView)b.DataContext)
-                .Count(c => c.Status == SessionStatus.Working || c.IsUrgent);
-            Same(SlotDots().Count(d => d.IsEnabled), holders, "taken slots, against the cards at work or blocked on you");
-            Same(AutomationProperties.GetName(One<FrameworkElement>("CapacityStrip")), "Agent slots: 6 of 8 in use, 2 free", "the strip's name");
-            Same(AutomationProperties.GetName(SlotDots()[0]), "Slot 1 of 8: needs you, Feed panel beside the board", "the first dot's name");
-            Same(AutomationProperties.GetName(SlotDots()[5]), "Slot 6 of 8: running, Arrow keys move between cards", "the sixth dot's name");
-            Same(AutomationProperties.GetName(SlotDots()[7]), "Slot 8 of 8: free", "a free dot's name");
-            Same(SlotDots()[7].IsEnabled, false, "a free dot leads nowhere");
-            Same(IsShown("CapacityOverflow"), false, "an overflow while there is room");
-            await Shot("capacity-strip", "CapacityStrip");
+            // The samples: Start 4 of 6 (three of them stopped on you), Long 2 of 4 (the two on the Shelf), Auto 2 of 3
+            // (the two the Autopilot started).
+            await ResizeAsync(1440, 900);
+            await WaitFor(() => PillFree("Start") == "2 free" && PillFree("Long") == "2 free" && PillFree("Auto") == "1 free"
+                && Dots("Start").Count == 6 && Dots("Long").Count == 4 && Dots("Auto").Count == 3, "three pills: Start 4 of 6, Long 2 of 4, Auto 2 of 3");
+            Same(string.Join(", ", Pills().Select(p => ((CapacityStrip)p.DataContext).Title)), "Start, Long, Auto", "the pills in order");
+            var holders = VisibleCards().Select(b => (CardView)b.DataContext).Where(c => c.Status == SessionStatus.Working || c.IsUrgent).ToList();
+            Same(Dots("Start").Count(d => d.IsEnabled), holders.Count(c => !c.HasTrigger), "taken Start slots, against the cards you started at work or blocked on you");
+            Same(Dots("Auto").Count(d => d.IsEnabled), holders.Count(c => c.HasTrigger), "taken Auto slots, against the cards the Autopilot started");
+            Same(Dots("Start").Count(d => d.IsEnabled && d.Content is Grid g && g.Children.OfType<Microsoft.UI.Xaml.Shapes.Rectangle>().Any(r => r.Visibility == Visibility.Visible)),
+                holders.Count(c => c.IsUrgent && !c.HasTrigger), "filled squares, against the cards that need you");
+            Expect(Text("ShelfText"), "Shelf (2)");
+            Same(Dots("Long").Count(d => d.IsEnabled), 2, "taken Long slots, against the two sessions on the Shelf");
+            Same(AutomationProperties.GetName(One<FrameworkElement>("CapacityStrip")), "Agent slots: Start 4 of 6, Long 2 of 4, Auto 2 of 3", "the pills' name");
+            Same(AutomationProperties.GetName(Pill("Auto")), "Auto slots: 2 of 3 in use, 1 free", "the Auto pill's name");
+            await WaitFor(() => DotName("Start", 0) == "Start slot 1 of 6: needs you, Feed panel beside the board", "the first Start dot's name: " + "Start slot 1 of 6: needs you, Feed panel beside the board");
+            await WaitFor(() => DotName("Start", 3) == "Start slot 4 of 6: running, Arrow keys move between cards", "the fourth Start dot's name: " + "Start slot 4 of 6: running, Arrow keys move between cards");
+            await WaitFor(() => DotName("Start", 5) == "Start slot 6 of 6: free", "a free dot's name: " + "Start slot 6 of 6: free");
+            await WaitFor(() => DotName("Auto", 1) == "Auto slot 2 of 3: running, Settings page with Connections", "the second Auto dot's name: " + "Auto slot 2 of 3: running, Settings page with Connections");
+            await WaitFor(() => DotName("Long", 0) == "Long slot 1 of 4: running, Keep the docs in step with main", "the first Long dot's name: " + "Long slot 1 of 4: running, Keep the docs in step with main");
+            await WaitFor(() => !DotTaken("Start", 5), "a free dot leads nowhere");
+            Same(IsShown("CapacityOverflow"), false, "an overflow while every pool has room");
+            var tops = Pills().Select(p => Math.Round(p.TransformToVisual(window.Content!).TransformPoint(default).Y)).Distinct().Count();
+            Same(tops, 1, "the three pills on one row on a wide screen");
+            await Shot("slot-pools", "CapacityStrip");
         });
 
-        await Check("Every card holding a slot shows which one, and says it to a screen reader", async () =>
+        await Check("Every card holding a slot shows its pool and which one, and says it to a screen reader", async () =>
         {
             await WaitFor(() => Find("CardSlot").Count() == 6, "six cards showing their slot");
             var card = VisibleCards().First(b => b.DataContext is CardView { Title: "Publish the relay image" });
-            Same(((CardView)card.DataContext).SlotText, "Slot 4 of 8", "the slot on Publish the relay image");
-            Expect(AutomationProperties.GetName(card), "slot 4 of 8");
+            Same(((CardView)card.DataContext).SlotText, "Start 3 of 6", "the slot on Publish the relay image");
+            Expect(AutomationProperties.GetName(card), "Start slot 3 of 6");
+            var auto = VisibleCards().First(b => b.DataContext is CardView { Title: "Pair a phone with the host" });
+            Same(((CardView)auto.DataContext).SlotText, "Auto 1 of 3", "the slot on Pair a phone with the host");
+            Expect(AutomationProperties.GetName(auto), "Auto slot 1 of 3");
             Same(VisibleCards().Where(b => b.DataContext is CardView { Status: SessionStatus.ReadyToReview or SessionStatus.ReadyToArchive })
                 .Any(b => ((CardView)b.DataContext).ShowsSlot), false, "a finished card showing a slot");
         });
 
-        await Check("A dot leads to its card", async () =>
+        await Check("A dot leads to its card, on the board or on the Shelf", async () =>
         {
-            var dot = SlotDots()[3];
+            await WaitFor(() => DotTaken("Start", 2), "the third Start dot taken");
+            var dot = Dots("Start")[2];
             Same(dot.IsTabStop && dot.IsEnabled, true, "the dot reachable with Tab");
             Press(dot);
             await WaitFor(() => IsShown("DetailsPanel"), "the details to open");
             Same(await Board().OpenCardId, "s12", "the card open, against the dot's session (Publish the relay image)");
             Invoke("CloseDetailsButton");
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+            await WaitFor(() => DotTaken("Long", 0), "the first Long dot taken");
+            Press(Dots("Long")[0]);
+            await WaitFor(() => IsShown("DetailsPanel"), "the details of a session on the Shelf to open");
+            Same(await Board().OpenCardId, "s14", "the card open, against the Long dot's session (Keep the docs in step with main)");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close again");
         });
 
         await Check("A session's conversation reads like a chat: your prompts in bubbles on the right, the agent's words with their markdown, each run of tool calls one line that opens, failures in view, the end in view on open", async () =>
@@ -202,48 +225,76 @@ public sealed class UiSelfTest(Window window, string reportPath)
             InvokeCard("Publish the relay image");
             await WaitFor(() => IsShown("ArchiveButton") && One<Button>("ArchiveButton") is { Command: { } a } b && a.CanExecute(b.CommandParameter), "Archive");
             Invoke("ArchiveButton");
-            await WaitFor(() => Text("CapacityText") == "5 of 8" && !SlotDots()[3].IsEnabled, "slot 4 to be free");
-            Same(AutomationProperties.GetName(SlotDots()[3]), "Slot 4 of 8: free", "the freed dot's name");
-            Same(AutomationProperties.GetName(SlotDots()[4]), "Slot 5 of 8: running, Settings page with Connections", "the next session keeping its slot");
+            await WaitFor(() => PillFree("Start") == "3 free" && !DotTaken("Start", 2), "Start slot 3 to be free");
+            await WaitFor(() => DotName("Start", 2) == "Start slot 3 of 6: free", "the freed dot's name: " + "Start slot 3 of 6: free");
+            await WaitFor(() => DotName("Start", 3) == "Start slot 4 of 6: running, Arrow keys move between cards", "the next session keeping its slot: " + "Start slot 4 of 6: running, Arrow keys move between cards");
+            Same(PillFree("Auto"), "1 free", "the Auto pill, untouched");
             await Board().RestoreCard("s12", CancellationToken.None);
-            await WaitFor(() => Text("CapacityText") == "6 of 8", "the slot taken again once the card is back");
+            await WaitFor(() => PillFree("Start") == "2 free", "the slot taken again once the card is back");
         });
 
-        await Check("More sessions than slots show as an overflow, not more dots", async () =>
+        await Check("Shelving a session moves its slot from Start to Long, and putting it back moves it back", async () =>
+        {
+            await WaitFor(() => VisibleCards().Any(b => b.DataContext is CardView { Title: "Arrow keys move between cards" }), "the card on the board");
+            InvokeCard("Arrow keys move between cards");
+            await WaitFor(() => IsShown("ShelveButton") && One<Button>("ShelveButton") is { Command: { } shelve } b && shelve.CanExecute(b.CommandParameter), "Shelve in its details");
+            Invoke("ShelveButton");
+            await WaitFor(() => PillFree("Start") == "3 free" && PillFree("Long") == "1 free", "the slot moved from Start to Long");
+            await WaitFor(() => !DotTaken("Start", 3), "the Start slot it left, free");
+            await WaitFor(() => DotName("Long", 2) == "Long slot 3 of 4: running, Arrow keys move between cards", "its new Long dot: " + "Long slot 3 of 4: running, Arrow keys move between cards");
+            Expect(Text("ShelfText"), "Shelf (3)");
+            await Shot("slot-pools-shelved", "CapacityStrip");
+            Press(Dots("Long")[2]);
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("UnshelveButton"), "its details, with Put back");
+            await WaitFor(() => One<Button>("UnshelveButton") is { Command: { } back } b && back.CanExecute(b.CommandParameter), "Put back to be ready");
+            Invoke("UnshelveButton");
+            await WaitFor(() => PillFree("Start") == "2 free" && PillFree("Long") == "2 free", "the slot back in Start");
+            await WaitFor(() => DotName("Start", 3) == "Start slot 4 of 6: running, Arrow keys move between cards", "back in its own Start slot: " + "Start slot 4 of 6: running, Arrow keys move between cards");
+            if (IsShown("CloseDetailsButton"))
+            {
+                Invoke("CloseDetailsButton");
+                await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+            }
+        });
+
+        await Check("More sessions in a pool than its slots show as that pill's overflow, with a warning that names the pool", async () =>
         {
             Invoke("AutopilotButton");
             await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot");
-            await TypeLimitAsync("3");
+            await TypeLimitAsync("MaxStartBox", "3");
             Invoke("SaveLimitsButton");
-            await WaitFor(() => Text("SlotsText").StartsWith("6 of 3 agents running", StringComparison.Ordinal), "the limit to be three");
+            await WaitFor(() => Text("SlotsText").StartsWith("Start 4 of 3 · Long 2 of 4 · Auto 2 of 3", StringComparison.Ordinal), "the Start size to be three");
             Invoke("AutopilotBackButton");
-            await WaitFor(() => Text("CapacityText") == "3 of 3 + 3 over" && SlotDots().Count == 3, "three dots and three over");
-            await WaitFor(() => IsShown("HousekeepingWarning") && Text("HousekeepingWarning") == "6 agents are running, more than the 3 you allow. New work waits for a free slot until fewer run.",
-                "the warning, with the strip's count");
-            Same(IsShown("CapacityOverflow"), true, "the overflow mark");
-            Same(AutomationProperties.GetName(One<FrameworkElement>("CapacityStrip")), "Agent slots: all 3 in use, and 3 more running over the limit", "the strip's name");
-            await WaitFor(() => Find("CardOverLimit").Count() == 3 && Find("CardSlot").Count() == 3, "three cards in a slot and three over the limit");
-            await Shot("capacity-strip-overflow", "CapacityStrip");
+            await WaitFor(() => Dots("Start").Count == 3 && PillOver("Start") == "+ 1 over", "three Start dots and one over");
+            await WaitFor(() => IsShown("HousekeepingWarning") && Text("HousekeepingWarning") == "4 sessions you started are running, more than the 3 Start slots you allow. New work you start waits for a free slot until fewer run.",
+                "the warning, naming the pool");
+            Same(Find("CapacityOverflow").Count(), 1, "one overflow mark, on the Start pill only");
+            Same(PillOver("Auto") + PillOver("Long"), "", "an overflow on the other pills");
+            Same(PillFree("Auto"), "1 free", "Auto's room, untouched by Start running over");
+            Same(AutomationProperties.GetName(Pill("Start")), "Start slots: all 3 in use, and 1 more running over the limit", "the Start pill's name");
+            await WaitFor(() => Find("CardOverLimit").Count() == 1 && Find("CardSlot").Count() == 5, "one card over the limit and five in a slot");
+            Same(((CardView)Find("CardOverLimit").First().DataContext).SlotText, "Over the limit", "what the card over the limit says");
+            await Shot("slot-pools-overflow", "CapacityStrip");
             Invoke("AutopilotButton");
             await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot again");
-            await TypeLimitAsync("8");
+            await TypeLimitAsync("MaxStartBox", "6");
             Invoke("SaveLimitsButton");
-            await WaitFor(() => Text("SlotsText").StartsWith("6 of 8 agents running", StringComparison.Ordinal), "the limit to be eight again");
+            await WaitFor(() => Text("SlotsText").StartsWith("Start 4 of 6", StringComparison.Ordinal), "the Start size to be six again");
             Invoke("AutopilotBackButton");
-            await WaitFor(() => Text("CapacityText") == "6 of 8", "the strip back to eight slots");
+            await WaitFor(() => PillFree("Start") == "2 free" && !IsShown("CapacityOverflow"), "the Start pill back to six slots");
         });
 
-        await Check("The capacity strip fits a phone", async () =>
+        await Check("The pills fit a phone, wrapping onto another row", async () =>
         {
             await ResizeAsync(420, 860);
-            await WaitFor(() => IsShown("CapacityStrip") && SlotDots().Count == 8, "the strip at phone width");
+            await WaitFor(() => IsShown("CapacityStrip") && Dots("Start").Count == 6 && Dots("Auto").Count == 3, "the pills at phone width");
             await Task.Delay(300);
             var width = ((FrameworkElement)window.Content!).ActualWidth;
-            var off = SlotDots().Cast<FrameworkElement>().Append(One<FrameworkElement>("CapacityText"))
+            var off = Find("CapacityDot").Concat(Find("CapacityFree")).Concat(Find("CapacityPill"))
                 .Where(e => e.ActualWidth <= 0 || e.TransformToVisual(window.Content!).TransformPoint(new Windows.Foundation.Point(e.ActualWidth, 0)).X > width + 1)
-                .Select(e => e is Control c ? Describe(c) : AutomationProperties.GetAutomationId(e)).ToList();
-            Same(string.Join(", ", off), "", "parts of the strip off a phone-wide screen");
-            await Shot("capacity-strip-phone");
+                .Select(e => e is Control c ? Describe(c) : AutomationProperties.GetName(e)).ToList();
+            Same(string.Join(", ", off), "", "parts of the pills off a phone-wide screen");
+            await Shot("slot-pools-phone");
             await ResizeAsync(1440, 900);
         });
 
@@ -477,14 +528,15 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("A card on the Shelf stays off the board, says when it needs you, and comes back with one click", async () =>
         {
+            // Two long-lasting sample sessions are on the Shelf from the start.
             Press(Find("CardShelveButton").OfType<Button>().First(b => b.DataContext is CardView { Title: "Publish the relay image" }));
             await WaitFor(() => VisibleCards().Count == 11, "the card off the board");
-            Expect(Text("ShelfText"), "Shelf (1 · 1 needs you)");
+            Expect(Text("ShelfText"), "Shelf (3 · 1 needs you)");
             Expect(Text("BoardSummary"), "3 needs you");
             Invoke("ShelfButton");
             await WaitFor(() => IsShown("ShelfPanel") && IsShown("ShelfNeedsYou"), "the Shelf, showing it needs you");
-            Invoke("ShelfPutBackButton");
-            await WaitFor(() => IsShown("ShelfEmpty"), "the Shelf to empty");
+            Press(Find("ShelfPutBackButton").OfType<Button>().First(b => b.CommandParameter is "s12"));
+            await WaitFor(() => Text("ShelfText") == "Shelf (2)", "the card off the Shelf");
             Invoke("CloseShelfButton");
             await WaitFor(() => !IsShown("ShelfPanel"), "the Shelf to close");
             await WaitFor(() => VisibleCards().Count == 12, "the card back on the board");
@@ -534,6 +586,12 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("AutopilotBackButton");
             await WaitFor(() => VisibleCards().Count == 13, "the new card on the board");
             await WaitFor(() => Find("CardTrigger").Any(e => e.DataContext is CardView { Trigger: "Started on its own from DECK-61" }), "the card to say how it started");
+            // The Autopilot started it, so it takes the last Auto slot, not one of yours.
+            await WaitFor(() => Dots("Auto").Any(d => AutomationProperties.GetName(d).EndsWith(", Show the daily spend in the header", StringComparison.Ordinal))
+                && PillFree("Auto") == "0 free", "the new session in the last Auto slot");
+            Same(Dots("Start").Any(d => AutomationProperties.GetName(d).EndsWith(", Show the daily spend in the header", StringComparison.Ordinal)), false,
+                "the Autopilot's session in a Start slot");
+            Same(VisibleCards().Select(b => (CardView)b.DataContext).Single(c => c.Title == "Show the daily spend in the header").SlotText, "Auto 3 of 3", "the new card's slot");
             // It stops at its push, a step it never takes without you: the inbox has it first, marked.
             Invoke("InboxButton");
             await WaitFor(() => IsShown("InboxPanel") && One<ItemsControl>("ApprovalList").Items.Count == 3, "the push in the inbox");
@@ -599,10 +657,10 @@ public sealed class UiSelfTest(Window window, string reportPath)
         {
             Invoke("AutopilotButton");
             await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot");
-            await WaitFor(() => Text("SlotsText").Contains("of 8 agents running", StringComparison.Ordinal), "the sample limit of eight agents");
-            await TypeLimitAsync("1");
+            await WaitFor(() => Text("SlotsText").Contains(" of 3 · ", StringComparison.Ordinal), "the sample Auto size of three");
+            await TypeLimitAsync("MaxAutoBox", "1");
             Invoke("SaveLimitsButton");
-            await WaitFor(() => Text("SlotsText").Contains("of 1 agents running", StringComparison.Ordinal), "the limit to be one");
+            await WaitFor(() => Text("SlotsText").Contains(" of 1 · ", StringComparison.Ordinal), "the Auto size to be one");
             Invoke("ToggleTriggersButton");
             await WaitFor(() => Text("TriggersText").StartsWith("Triggers are on", StringComparison.Ordinal), "triggers to be on");
             Invoke("SimulateTicketButton");
@@ -614,9 +672,9 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("waiting-for-a-free-slot");
             Invoke("AutopilotButton");
             await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot again");
-            await TypeLimitAsync("12");
+            await TypeLimitAsync("MaxAutoBox", "12");
             Invoke("SaveLimitsButton");
-            await WaitFor(() => Text("SlotsText").Contains("of 12 agents running", StringComparison.Ordinal), "the limit to be twelve");
+            await WaitFor(() => Text("SlotsText").Contains(" of 12 · ", StringComparison.Ordinal), "the Auto size to be twelve");
             await WaitFor(() => !Text("SlotsText").Contains("waiting for a free slot", StringComparison.Ordinal), "the waiting work to start");
             lastSessionStarted = DateTime.UtcNow;
             Invoke("AutopilotBackButton");
@@ -1068,7 +1126,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             var before = root.ActualTheme;
             Invoke("ThemeToggleButton");
             await WaitFor(() => root.ActualTheme != before, "the theme to switch");
-            await Shot($"capacity-strip-{root.ActualTheme.ToString().ToLowerInvariant()}", "CapacityStrip");
+            await Shot($"slot-pools-{root.ActualTheme.ToString().ToLowerInvariant()}", "CapacityStrip");
             Invoke("ThemeToggleButton");
             await WaitFor(() => root.ActualTheme == before, "the theme to switch back");
         });
@@ -1271,6 +1329,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             return Task.CompletedTask;
         }
 
+        Console.WriteLine($"UI check: {name}");
         return _report.RunAsync(name, () => WithTheAppsErrors(check), Screenshot, BackToBoardAsync);
     }
 
@@ -1302,10 +1361,10 @@ public sealed class UiSelfTest(Window window, string reportPath)
     /// Types the agent limit and waits until the screen says it isn't saved yet: the words have reached the model, so
     /// Save sends them and not the number before.
     /// </summary>
-    private async Task TypeLimitAsync(string agents)
+    private async Task TypeLimitAsync(string box, string size)
     {
-        One<TextBox>("MaxAgentsBox").Text = agents;
-        await WaitFor(() => Text("LimitsUnsavedText") == "Not saved yet.", $"the limit of {agents} to reach the screen's model");
+        One<TextBox>(box).Text = size;
+        await WaitFor(() => Text("LimitsUnsavedText") == "Not saved yet.", $"the size of {size} in {box} to reach the screen's model");
     }
 
     /// <summary>
@@ -1588,8 +1647,35 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
     private void Invoke(string automationId) => Press(One<ButtonBase>(automationId));
 
-    /// <summary>The capacity strip's dots, in slot order.</summary>
-    private List<Button> SlotDots() => [.. Find("CapacityDot").OfType<Button>()];
+    /// <summary>The pools' pills, in order: Start, Long, Auto.</summary>
+    private List<FrameworkElement> Pills() => [.. Find("CapacityPill")];
+
+    /// <summary>One pool's pill.</summary>
+    private FrameworkElement Pill(string pool) =>
+        Pills().FirstOrDefault(p => p.DataContext is CapacityStrip { Title: var t } && t == pool) ?? throw new UiCheckFailed($"No {pool} pill.");
+
+    /// <summary>One pool's dots, in slot order.</summary>
+    private List<Button> Dots(string pool) =>
+        Pills().FirstOrDefault(p => p.DataContext is CapacityStrip { Title: var t } && t == pool) is { } pill ? [.. All(pill).OfType<Button>().Where(b => AutomationProperties.GetAutomationId(b) == "CapacityDot")] : [];
+
+    /// <summary>The name of one pool's dot, by its index; blank while the pill is being drawn.</summary>
+    private string DotName(string pool, int index) => Dots(pool) is { } dots && index < dots.Count ? AutomationProperties.GetName(dots[index]) : "";
+
+    /// <summary>True when one pool's dot, by its index, leads to a session.</summary>
+    private bool DotTaken(string pool, int index) => Dots(pool) is { } dots && index < dots.Count && dots[index].IsEnabled;
+
+    /// <summary>What one pool's pill says is free: "2 free"; blank when there is no such pill.</summary>
+    private string PillFree(string pool) => PillWords(pool, "CapacityFree");
+
+    /// <summary>What one pool's pill says runs over: "+ 1 over"; blank when none does.</summary>
+    private string PillOver(string pool) =>
+        Pills().FirstOrDefault(p => p.DataContext is CapacityStrip { Title: var t } && t == pool) is { } pill
+        && All(pill).OfType<FrameworkElement>().Any(e => AutomationProperties.GetAutomationId(e) == "CapacityOverflow" && e.Visibility == Visibility.Visible)
+            ? PillWords(pool, "CapacityOverText") : "";
+
+    private string PillWords(string pool, string automationId) =>
+        Pills().FirstOrDefault(p => p.DataContext is CapacityStrip { Title: var t } && t == pool) is { } pill
+            ? All(pill).OfType<TextBlock>().FirstOrDefault(t => AutomationProperties.GetAutomationId(t) == automationId)?.Text ?? "" : "";
 
     /// <summary>The board's model.</summary>
     private BoardModel Board() => ((BoardViewModel)One<FrameworkElement>("SearchBox").DataContext).Model;

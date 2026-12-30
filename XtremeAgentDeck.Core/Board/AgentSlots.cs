@@ -121,6 +121,19 @@ public sealed record CapacityStrip(ImmutableList<SlotDot> Dots, ImmutableList<Se
         ? $"{Over.Count} running over the {Pool} limit of {Max}: {string.Join(", ", Over.Take(5).Select(c => c.Title))}{(Over.Count > 5 ? ", …" : "")}"
         : "";
 
+    /// <summary>
+    /// Equal when the pill would show the same: the same pool, and the same sessions in the same slots, in the same
+    /// state, and over the limit. A list on screen then keeps a pill that didn't change instead of drawing it again.
+    /// </summary>
+    public bool Equals(CapacityStrip? other) =>
+        other is not null && Pool == other.Pool
+        && Dots.Select(Shown).SequenceEqual(other.Dots.Select(Shown))
+        && Over.Select(c => (c.Id, c.Title)).SequenceEqual(other.Over.Select(c => (c.Id, c.Title)));
+
+    public override int GetHashCode() => HashCode.Combine(Pool, Dots.Count, Over.Count, Used);
+
+    private static (int, int, SlotState, string, string) Shown(SlotDot d) => (d.Number, d.Max, d.State, d.SessionId, d.Card?.Title ?? "");
+
     /// <summary>The cards with the slot each holds in this pool marked on it; cards of other pools are left as they are.</summary>
     public ImmutableList<SessionCard> Mark(IEnumerable<SessionCard> cards) => new SlotPools(this, EmptyOf(SlotPool.Long), EmptyOf(SlotPool.Auto)).Mark(cards);
 }

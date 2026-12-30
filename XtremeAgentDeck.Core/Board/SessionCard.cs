@@ -147,8 +147,8 @@ public sealed record SessionCard(
     /// <summary>True when the card shows its slot, or that it runs over the limit.</summary>
     public bool ShowsSlot => Slot > 0 || IsOverLimit;
 
-    /// <summary>The slot as the card shows it: "Auto 2 of 10", or "Over the Auto limit".</summary>
-    public string SlotText => Slot > 0 ? $"{Pool} {Slot} of {SlotMax}" : IsOverLimit ? $"Over the {Pool} limit" : "";
+    /// <summary>The slot as the card shows it: "Auto 2 of 10", or "Over the limit" (its spoken name says which pool).</summary>
+    public string SlotText => Slot > 0 ? $"{Pool} {Slot} of {SlotMax}" : IsOverLimit ? "Over the limit" : "";
 
     /// <summary>The slot as a screen reader says it: "Auto slot 2 of 10", or "over the Auto limit".</summary>
     public string SlotSpoken => Slot > 0 ? $"{Pool} slot {Slot} of {SlotMax}" : IsOverLimit ? $"over the {Pool} limit" : "";

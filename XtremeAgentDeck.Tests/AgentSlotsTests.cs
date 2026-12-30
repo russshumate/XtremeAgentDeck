@@ -131,7 +131,7 @@ public class AgentSlotsTests
 
         marked[0].SlotText.Should().Be("Start 1 of 1");
         marked[0].SlotSpoken.Should().Be("Start slot 1 of 1");
-        marked[1].SlotText.Should().Be("Over the Start limit");
+        marked[1].SlotText.Should().Be("Over the limit");
         marked[1].IsOverLimit.Should().BeTrue();
         marked[2].ShowsSlot.Should().BeFalse();
         marked[2].SlotText.Should().BeEmpty();
@@ -243,7 +243,22 @@ public class AgentSlotsTests
         pools.Start.FreeCount.Should().Be(2);
         pools.Start.HasOverflow.Should().BeFalse();
         pools.Long.HasOverflow.Should().BeFalse();
-        pools.Mark(cards).Select(c => c.SlotText).Should().Equal("Auto 1 of 3", "Auto 2 of 3", "Auto 3 of 3", "Over the Auto limit", "Over the Auto limit");
+        pools.Mark(cards).Select(c => c.SlotText).Should().Equal("Auto 1 of 3", "Auto 2 of 3", "Auto 3 of 3", "Over the limit", "Over the limit");
+    }
+
+    [Test]
+    public void A_pill_that_shows_the_same_is_equal_so_the_screen_keeps_it()
+    {
+        IReadOnlyList<SessionCard> cards = [At("a", 30), Auto("b", 20)];
+        var first = AgentSlots.AssignPools(cards, Sizes);
+
+        // The same sessions, a minute on, with new details: the pills show the same.
+        var again = AgentSlots.AssignPools([At("a", 29) with { Detail = "Still at it" }, Auto("b", 19)], Sizes, first);
+
+        again.Start.Should().Be(first.Start);
+        again.Auto.Should().Be(first.Auto);
+        AgentSlots.AssignPools([At("a", 30, SessionStatus.NeedsYou, WaitKind.Question), Auto("b", 20)], Sizes, first).Start
+            .Should().NotBe(first.Start, "the dot now needs you");
     }
 
     [Test]
