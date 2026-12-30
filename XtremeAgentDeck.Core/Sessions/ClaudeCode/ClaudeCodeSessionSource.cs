@@ -199,6 +199,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             {
                 Folder = folder,
                 ProcessId = live?.Pid ?? 0,
+                DesktopSessionId = ClaudeDesktopOpener.DesktopSessionIdOf(live),
                 ToolVersion = transcript.Version ?? "",
                 ReadProblem = problem,
             };
@@ -231,6 +232,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             LastPromptAt = transcript.LastPromptAt,
             ToolVersion = transcript.Version ?? "",
             Origin = transcript.Entrypoint ?? "",
+            DesktopSessionId = ClaudeDesktopOpener.DesktopSessionIdOf(live),
             Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
             Report = report.Report,
             ReportNote = report.Note,
@@ -270,7 +272,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
                 return null;
             }
 
-            return new LiveSession(pidValue, sessionId, Text(o, "cwd"), Text(o, "name"), Text(o, "status"));
+            return new LiveSession(pidValue, sessionId, Text(o, "cwd"), Text(o, "name"), Text(o, "status"), Text(o, "entrypoint"), Text(o, "hostSessionId"));
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {

@@ -31,17 +31,31 @@ public interface IProcessRunner
 }
 
 /// <summary>
-/// Opens Claude Code sessions in Claude Desktop with <c>claude --desktop --resume &lt;id&gt;</c>, from the session's
-/// folder: Claude Desktop comes up with the session, ready to type, whether it ended or not. The command only does
-/// this from a terminal, so the real runner (<see cref="TerminalProcessRunner"/>) gives it a hidden one. A session
-/// that still runs in a terminal stays there; and one Claude Desktop can't take is offered a terminal instead.
+/// Opens Claude Code sessions in Claude Desktop, ready to type. A session Claude Desktop has open now is shown with
+/// Claude Desktop's own link for it (<c>claude://code/continue?session=local_…</c>). Any other is handed to Claude
+/// Desktop with <c>claude --desktop --resume &lt;id&gt;</c>, from its folder; the command only does this from a
+/// terminal, so the real runner (<see cref="TerminalProcessRunner"/>) gives it a hidden one. A session that still runs
+/// in a terminal stays there; and an ended one Claude Desktop can't take is offered a terminal instead.
 /// </summary>
-public sealed class ClaudeDesktopOpener(IProcessRunner runner, ClaudeCodeLauncher launcher, string command = "claude") : ISessionOpener
+/// <param name="openLink">Opens a link with the app registered for it; false when it couldn't. The system's by default.</param>
+public sealed partial class ClaudeDesktopOpener(IProcessRunner runner, ClaudeCodeLauncher launcher, string command = "claude", Func<string, bool>? openLink = null) : ISessionOpener
 {
+    private readonly Func<string, bool> _openLink = openLink ?? OpenWithSystem;
+
     /// <summary>What Claude Code records for a session started in Claude Desktop.</summary>
     public const string DesktopOrigin = "claude-desktop";
 
     public bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
+
+    /// <summary>Claude Desktop's id for a session it has open now, from the session's live entry; blank otherwise.</summary>
+    public static string DesktopSessionIdOf(LiveSession? live) =>
+        live is { Entrypoint: DesktopOrigin, HostSessionId: { } id } && DesktopSessionIdPattern().IsMatch(id) ? id : "";
+
+    /// <summary>Claude Desktop's link that brings up a session it has open, ready to type.</summary>
+    public static string DesktopLink(string desktopSessionId) => "claude://code/continue?session=" + Uri.EscapeDataString(desktopSessionId);
+
+    [System.Text.RegularExpressions.GeneratedRegex("^local_[A-Za-z0-9-]{1,100}$")]
+    private static partial System.Text.RegularExpressions.Regex DesktopSessionIdPattern();
 
     /// <summary>
     /// Why the session can't be opened in Claude Desktop, or null when it can: it needs a folder, and a session
@@ -49,7 +63,8 @@ public sealed class ClaudeDesktopOpener(IProcessRunner runner, ClaudeCodeLaunche
     /// </summary>
     public static string? Refusal(SessionCard session) =>
         session.Agent != SessionRules.AgentName ? $"{session.Agent} sessions can't be opened in Claude Desktop."
-        : session.Folder.Length == 0 ? "This session has no folder to open it from."
+        : session.Folder.Length == 0 && session.DesktopSessionId.Length == 0 ? "This session has no folder to open it from."
+        : session.DesktopSessionId.Length > 0 ? null
         : session.ProcessId > 0 && session.Origin != DesktopOrigin ? "It is running in a terminal now. Switch to that window, or open it here once it ends."
         : null;
 
@@ -68,6 +83,14 @@ public sealed class ClaudeDesktopOpener(IProcessRunner runner, ClaudeCodeLaunche
         if (Refusal(session) is { } why)
         {
             return new OpenResult(false, why);
+        }
+
+        if (session.DesktopSessionId.Length > 0)
+        {
+            // Claude Desktop has it open: its own link shows it. Whether the window came up can't be seen from here.
+            return _openLink(DesktopLink(session.DesktopSessionId))
+                ? new OpenResult(true, $"Asked Claude Desktop to show \u201C{session.Title}\u201D.")
+                : new OpenResult(false, "Couldn't open Claude Desktop's link for this session. Is Claude Desktop installed?");
         }
 
         if (!Directory.Exists(session.Folder))
@@ -89,14 +112,29 @@ public sealed class ClaudeDesktopOpener(IProcessRunner runner, ClaudeCodeLaunche
         if (run.Value.ExitCode == TerminalProcessRunner.StillRunning)
         {
             return new OpenResult(false,
-                "Claude Code didn't finish opening it in Claude Desktop in time. If it isn't there, it can be picked up in a terminal instead.",
-                OffersTerminal: true);
+                "Claude Code didn't finish opening it in Claude Desktop in time." + (session.ProcessId <= 0 ? " If it isn't there, it can be picked up in a terminal instead." : ""),
+                OffersTerminal: session.ProcessId <= 0);
         }
 
+        // A session still running somewhere stays there: a terminal would open the same conversation twice.
         var said = run.Value.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "";
+        var ended = session.ProcessId <= 0;
         return new OpenResult(false,
-            "Claude Desktop couldn't open it" + (said.Length > 0 ? $": {said}" : ".") + " It can be picked up in a terminal instead.",
-            OffersTerminal: true);
+            "Claude Desktop couldn't open it" + (said.Length > 0 ? $": {said}" : ".") + (ended ? " It can be picked up in a terminal instead." : ""),
+            OffersTerminal: ended);
+    }
+
+    private static bool OpenWithSystem(string link)
+    {
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException)
+        {
+            return false;
+        }
     }
 
     public ValueTask<OpenResult> ResumeInTerminalAsync(SessionCard session, CancellationToken ct)

@@ -64,6 +64,76 @@ public class OpenInDesktopTests
     }
 
     [Test]
+    public async Task A_session_claude_desktop_has_open_is_shown_with_its_own_link()
+    {
+        var runner = new FakeRunner((0, ""));
+        var opened = new List<string>();
+        var card = Card(Path.GetTempPath(), pid: 4242) with { DesktopSessionId = "local_0b1c2d3e-0000-4000-8000-000000000002" };
+
+        var result = await new ClaudeDesktopOpener(runner, new ClaudeCodeLauncher(), openLink: link => { opened.Add(link); return true; })
+            .OpenAsync(card, CancellationToken.None);
+
+        result.Should().Be(new OpenResult(true, "Asked Claude Desktop to show \u201CDelivery dates\u201D."));
+        opened.Should().Equal("claude://code/continue?session=local_0b1c2d3e-0000-4000-8000-000000000002");
+        runner.Ran.Should().BeEmpty("the command refuses a session that is open somewhere");
+    }
+
+    [Test]
+    public async Task A_session_started_in_a_terminal_and_now_open_in_claude_desktop_is_shown_there()
+    {
+        var card = Card(Path.GetTempPath(), origin: "cli", pid: 4242) with { DesktopSessionId = "local_6f1c0d2e-0000-4000-8000-000000000001" };
+
+        var result = await new ClaudeDesktopOpener(new FakeRunner((0, "")), new ClaudeCodeLauncher(), openLink: _ => true).OpenAsync(card, CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+    }
+
+    [Test]
+    public async Task With_no_app_for_the_link_it_says_so_and_offers_no_terminal()
+    {
+        var card = Card(Path.GetTempPath(), pid: 4242) with { DesktopSessionId = "local_x" };
+
+        var result = await new ClaudeDesktopOpener(new FakeRunner((0, "")), new ClaudeCodeLauncher(), openLink: _ => false).OpenAsync(card, CancellationToken.None);
+
+        result.Should().Be(new OpenResult(false, "Couldn't open Claude Desktop's link for this session. Is Claude Desktop installed?"));
+    }
+
+    [Test]
+    public async Task A_running_session_the_command_refuses_is_not_offered_a_terminal()
+    {
+        var runner = new FakeRunner((1, "Session 6f1c0d2e is open in another terminal. Run /desktop there instead."));
+
+        var result = await new ClaudeDesktopOpener(runner, new ClaudeCodeLauncher()).OpenAsync(Card(Path.GetTempPath(), pid: 4242), CancellationToken.None);
+
+        result.Should().Be(new OpenResult(false, "Claude Desktop couldn't open it: Session 6f1c0d2e is open in another terminal. Run /desktop there instead."));
+    }
+
+    [Test]
+    public void Claude_desktops_id_for_a_session_comes_from_its_live_entry()
+    {
+        ClaudeDesktopOpener.DesktopSessionIdOf(new LiveSession(1, "s", null, null, "idle", "claude-desktop", "local_ab-12")).Should().Be("local_ab-12");
+        ClaudeDesktopOpener.DesktopSessionIdOf(new LiveSession(1, "s", null, null, "idle", "cli", "local_ab-12")).Should().BeEmpty();
+        ClaudeDesktopOpener.DesktopSessionIdOf(new LiveSession(1, "s", null, null, "idle", "claude-desktop", "local_a&b=c")).Should().BeEmpty();
+        ClaudeDesktopOpener.DesktopSessionIdOf(new LiveSession(1, "s", null, null, "idle", "claude-desktop")).Should().BeEmpty();
+        ClaudeDesktopOpener.DesktopSessionIdOf(null).Should().BeEmpty();
+    }
+
+    [Test]
+    public void A_live_entry_says_what_runs_it_and_the_apps_id_for_it()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"agentdeck-live-{Guid.NewGuid():N}.json");
+        File.WriteAllText(file, """{"pid":4242,"sessionId":"6f1c","cwd":"/work","status":"idle","entrypoint":"claude-desktop","hostSessionId":"local_6f1c"}""");
+        try
+        {
+            ClaudeCodeSessionSource.ParseLiveSession(file).Should().Be(new LiveSession(4242, "6f1c", "/work", null, "idle", "claude-desktop", "local_6f1c"));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Test]
     public async Task One_claude_desktop_cant_take_says_why_and_offers_a_terminal()
     {
         var runner = new FakeRunner((1, "Opening an existing session in Desktop needs a Claude subscription.\nMore help: …"));

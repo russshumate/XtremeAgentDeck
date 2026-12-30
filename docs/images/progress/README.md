@@ -132,3 +132,14 @@ Phase 6, the productivity dashboard, built the same day as Phase 5, so in a fold
 - `dashboard-phone-key-figures.png`: the Dashboard tab on a narrow screen, key figures first.
 - `dashboard-phone-chart.png`: the next page: one chart per screen, with Previous and Next.
 - `high-contrast-dashboard.png`: a chart in the system's high contrast theme: filled and outlined bars tell the series apart.
+
+## 2026-12-29-details-and-popups
+
+Fixes to the details panel and the notifications, in a folder of their own beside the day's other shots. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI checks: the "before" ones are the checks failing on the old layout, the "after" ones are `XTREMEAGENTDECK_UI_SHOTS` pictures from the passing run.
+
+- `before-details-header-beside.png`: before: a finished worktree session's details beside the board; the header buttons push the title and run past the panel's edge.
+- `before-notifications-over-details.png`: before: the title squeezed to a syllable per line, and two notifications over the reply box and the Reply button.
+- `after-details-header-beside.png`: after: the title on a line of its own, the buttons wrapping under it, all inside the panel.
+- `after-details-header-phone.png`: after: the same on a phone, as a page of its own.
+- `after-notifications-beside-details.png`: after: the notifications sit left of the details panel, clear of its reply box.
+- `after-notifications-phone-details.png`: after: on a phone the details page is on top, and the notifications show again when it closes.
