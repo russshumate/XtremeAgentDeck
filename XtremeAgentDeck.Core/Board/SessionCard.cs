@@ -126,6 +126,21 @@ public sealed record SessionCard(
         _ => "",
     };
 
+    /// <summary>The agent slot the session holds, from 1; 0 when it holds none (see <see cref="AgentSlots"/>).</summary>
+    public int Slot { get; init; }
+
+    /// <summary>How many slots there are, when the card shows its slot or that it runs over the limit; 0 otherwise.</summary>
+    public int SlotMax { get; init; }
+
+    /// <summary>True when the session holds a slot beyond the agent limit: more run than you allow.</summary>
+    public bool IsOverLimit { get; init; }
+
+    /// <summary>True when the card shows its slot, or that it runs over the limit.</summary>
+    public bool ShowsSlot => Slot > 0 || IsOverLimit;
+
+    /// <summary>The slot as the card shows it: "Slot 2 of 3", or "Over the limit".</summary>
+    public string SlotText => Slot > 0 ? $"Slot {Slot} of {SlotMax}" : IsOverLimit ? "Over the limit" : "";
+
     /// <summary>True when the session read and summarized new work, and waits for your go-ahead to start on it.</summary>
     public bool AwaitsGoAhead { get; init; }
 

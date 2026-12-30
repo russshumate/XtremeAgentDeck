@@ -538,9 +538,67 @@ public partial record BoardModel(
     /// <summary>True while archived cards are shown on the board too.</summary>
     public IState<bool> ShowArchived => State<bool>.Value(this, () => false);
 
-    /// <summary>Every session, with the archived ones marked.</summary>
+    /// <summary>Every session, with the archived ones marked, and the agent slot each holds.</summary>
     private IFeed<IImmutableList<SessionCard>> Marked =>
-        Feed.Combine(Sessions, Archived).Select(x => (IImmutableList<SessionCard>)SessionArchive.Mark(x.Item1, x.Item2));
+        Feed.Combine(Sessions, Archived, Capacity).Select(x => (IImmutableList<SessionCard>)x.Item3.Mark(SessionArchive.Mark(x.Item1, x.Item2)));
+
+    // ── The capacity strip ──────────────────────────────────────────────────────
+
+    /// <summary>Which slot each session held last time, so a session keeps its dot while others come and go.</summary>
+    private readonly SlotMemory _slots = new();
+
+    private sealed class SlotMemory
+    {
+        public IReadOnlyDictionary<string, int> Last { get; set; } = ImmutableDictionary<string, int>.Empty;
+    }
+
+    /// <summary>How many agents may run at once, as the host has it.</summary>
+    private IFeed<int> AgentLimit => AutopilotNow.Select(a => a.Limits.MaxAgents);
+
+    /// <summary>
+    /// The agent slots: every session on the machine, whatever the scope, counted by the limit's own rule
+    /// (<see cref="AgentSlots.HoldsSlot"/>), so the strip, the limit and its warning always agree.
+    /// </summary>
+    private IFeed<CapacityStrip> Capacity => Feed.Combine(AllSessions, Archived, AgentLimit).Select(x =>
+    {
+        var strip = AgentSlots.Assign(SessionArchive.Mark(x.Item1, x.Item2 ?? SessionArchive.Empty), x.Item3, _slots.Last);
+        _slots.Last = strip.Slots;
+        return strip;
+    });
+
+    /// <summary>One dot per slot.</summary>
+    public IListFeed<SlotDot> SlotDots => Capacity.Select(s => (IImmutableList<SlotDot>)s.Dots).AsListFeed();
+
+    /// <summary>The count beside the dots: "2 of 3", or "3 of 3 + 16 over".</summary>
+    public IFeed<string> CapacityText => Capacity.Select(s => s.Text);
+
+    /// <summary>The strip's name for a screen reader, and its tooltip.</summary>
+    public IFeed<string> CapacityName => Capacity.Select(s => s.Name);
+
+    /// <summary>True when more run than the limit allows.</summary>
+    public IFeed<bool> CapacityOverflows => Capacity.Select(s => s.HasOverflow);
+
+    /// <summary>Who runs over the limit, for the overflow's tooltip.</summary>
+    public IFeed<string> CapacityOverText => Capacity.Select(s => s.OverText);
+
+    /// <summary>
+    /// Goes to the card of the session in a slot: opens its details. When the scope leaves the card out, the board
+    /// shows every session first, so the card is there to go to.
+    /// </summary>
+    public async ValueTask OpenSlot(string sessionId, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(sessionId))
+        {
+            return;
+        }
+
+        if ((await Marked)?.Any(c => c.Id == sessionId) != true)
+        {
+            await ActiveScope.UpdateAsync(_ => BoardScope.AllName, ct);
+        }
+
+        await OpenCard(sessionId, ct);
+    }
 
     /// <summary>The sessions on the board: archived ones only while they are shown.</summary>
     /// <remarks>Sessions on the Shelf never show on the board.</remarks>
