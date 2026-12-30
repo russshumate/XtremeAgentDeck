@@ -48,6 +48,83 @@
     </UnoFeatures>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!--
+      The app icon (Assets/Icons) and splash (Assets/Splash): two crossed cards and an orange dot on navy.
+      The mark already carries its own margin, so desktop, the web and iOS draw it at full size. Android keeps the SDK's
+      0.65, which fits the X inside the circle an adaptive icon may be cut to.
+    -->
+    <UnoIconForegroundScale Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">1.00</UnoIconForegroundScale>
+    <!-- iOS icons can't be see-through: fill the tile's rounded corners, which iOS cuts off with its own shape anyway. -->
+    <UnoIconBackgroundColor Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">#0B2A4A</UnoIconBackgroundColor>
+    <!-- The white card would vanish on the default white splash. -->
+    <UnoSplashScreenBackgroundColor>#0B2A4A</UnoSplashScreenBackgroundColor>
+  </PropertyGroup>
+
+  <!--
+    Uno.Resizetizer writes the desktop icon.ico with one 64-pixel image. Windows takes the window, taskbar, Start menu
+    and installer icons from that file, so it would shrink the 64 for small icons and blow it up, blurred, for large
+    ones. Add the 16, 24, 32, 48 and 256 sizes the same build drew from the SVGs, so each size is drawn sharp.
+  -->
+  <UsingTask TaskName="AddIconSizes" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <IconFile ParameterType="System.String" Required="true" />
+      <PngFiles ParameterType="System.String[]" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.Linq" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var ico = File.ReadAllBytes(IconFile);
+        int count = BitConverter.ToUInt16(ico, 4);
+        if (count != 1)
+            return true; // already done, or not the file this was written for
+
+        var images = new SortedDictionary<int, byte[]>();
+        foreach (var png in PngFiles)
+        {
+            if (!File.Exists(png)) { Log.LogWarning("Icon size missing, icon.ico left as it is: " + png); return true; }
+            var bytes = File.ReadAllBytes(png);
+            int width = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19]; // PNG IHDR width
+            images[width] = bytes;
+        }
+        int oldSize = BitConverter.ToInt32(ico, 6 + 8), oldOffset = BitConverter.ToInt32(ico, 6 + 12);
+        int oldWidth = ico[6] == 0 ? 256 : ico[6];
+        if (!images.ContainsKey(oldWidth))
+            images[oldWidth] = ico.Skip(oldOffset).Take(oldSize).ToArray();
+
+        var output = new MemoryStream();
+        using (var w = new BinaryWriter(output, System.Text.Encoding.UTF8, true))
+        {
+            w.Write((ushort)0); w.Write((ushort)1); w.Write((ushort)images.Count);
+            int offset = 6 + 16 * images.Count;
+            foreach (var entry in images)
+            {
+                int size = entry.Key; byte[] data = entry.Value;
+                w.Write((byte)(size >= 256 ? 0 : size)); w.Write((byte)(size >= 256 ? 0 : size));
+                w.Write((byte)0); w.Write((byte)0); w.Write((ushort)1); w.Write((ushort)32);
+                w.Write(data.Length); w.Write(offset);
+                offset += data.Length;
+            }
+            foreach (var data in images.Values)
+                w.Write(data);
+        }
+        File.WriteAllBytes(IconFile, output.ToArray());
+        Log.LogMessage(MessageImportance.Normal, "icon.ico now holds sizes " + string.Join(", ", images.Keys));
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="AddIconSizes" AfterTargets="UnoResizetizeImages" BeforeTargets="CoreCompile"
+          Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'desktop' and '$(AppIconPath)' != '' and Exists('$(AppIconPath)')">
+    <PropertyGroup>
+      <_IconSizesFolder>$([System.IO.Path]::GetDirectoryName('$(AppIconPath)'))\Assets\Icons\</_IconSizesFolder>
+    </PropertyGroup>
+    <AddIconSizes IconFile="$(AppIconPath)"
+                  PngFiles="$(_IconSizesFolder)iconLogo.targetsize-16.png;$(_IconSizesFolder)iconLogo.targetsize-24.png;$(_IconSizesFolder)iconLogo.targetsize-32.png;$(_IconSizesFolder)iconLogo.targetsize-48.png;$(_IconSizesFolder)iconLogo.targetsize-256.png" />
+  </Target>
+
   <PropertyGroup Condition="'$(WebDemo)' == 'true'">
     <!--
       The hosted web demo (-p:WebDemo=true, built by .github/workflows/pages.yml): in a browser, the app is its own host
