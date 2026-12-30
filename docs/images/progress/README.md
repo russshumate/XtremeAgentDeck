@@ -195,3 +195,10 @@ A capacity strip in the board header: one dot per agent slot, up to the agent li
 - `capacity-strip-overflow.png`: the limit lowered to three: "3 of 3 + 3 over" with a caution mark instead of more dots, three cards marked "Over the limit", and the warning banner counting the same six.
 - `capacity-strip-phone.png`: the strip at phone width, under the counts, with the slot on each card.
 - `capacity-strip-dark.png`: the dark theme, later in the run, with more sample sessions at work (9 of 12).
+
+## 2026-12-30-markdown-tables
+
+Tables in an agent's reply now show as tables, not as lines of pipes (XAD-178). Each has a header row set apart, columns aligned as its separator row says (`:---`, `:---:`, `---:`), and the cells' own markdown: inline code, bold, links. A table wider than the message scrolls sideways inside its own box, and its cells wrap at a readable width. Pipes that don't make a table show as a code block. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI checks with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `conversation-wide-table.png`: a finished session's details, scrolled to a six-column table in the agent's reply. Long cells are wrapped, and the columns past the panel's edge are reached by scrolling the table.
+- `conversation-wide-table-scrolled.png`: the same table scrolled to its last column, while the conversation stays where it was.

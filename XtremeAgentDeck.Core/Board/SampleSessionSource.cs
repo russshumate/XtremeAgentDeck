@@ -202,6 +202,21 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
             ```
             """);
 
+        if (card.Id == "s11")
+        {
+            // A wide table, written the way agents write them: compact separator, no blank line under the heading,
+            // alignment colons, inline code, a link, and rows far wider than the panel.
+            Reply(Before(15), """
+                **What each scope shows**
+                | Scope | Lanes shown | Cards | Saved in | What changed | Checked by |
+                |:---|:---:|---:|---|---|---|
+                | All projects | 5 | 12 | `board.json` | Nothing: this is the board as it was, with every project's sessions side by side in their lanes | `BoardScopeTests.All_projects_shows_every_card` |
+                | One project | 5 | 7 | `board.json` | Only that project's cards stay; the lane counts and the capacity strip follow the scope, and the search box searches inside it | `BoardScopeTests.One_project_keeps_its_cards` and a check at *phone width* |
+                | A saved view | 3 | 4 | `views/focus.json` | Lanes can be hidden too, and the scope comes back the next time the app opens; see the [notes](https://example.com/agent-deck/scopes) | `BoardScopeTests.Saved_view_comes_back` |
+                """);
+            Tool(Before(14), "Bash: run the tests");
+        }
+
         if (card.IsUrgent)
         {
             Reply(end, $"The change is ready, but I need you before I go on.\n\n**{card.Detail}**");
