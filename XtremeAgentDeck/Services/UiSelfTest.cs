@@ -362,9 +362,10 @@ public sealed class UiSelfTest(Window window, string reportPath)
             // The back command arrives with the page's DataContext, a moment after the button appears.
             await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings to be ready");
             await WaitFor(() => IsShown("OutlookConnection") && IsShown("SignInOutlookButton"), "the Outlook connection, ready to sign in");
-            Expect(Text("OutlookStatus"), "Not connected");
+            // The connections' state is read a moment after the page shows.
+            await WaitFor(() => Text("OutlookStatus").Contains("Not connected", StringComparison.Ordinal), "Outlook not connected");
             Same(IsShown("TeamFolderBox") && IsShown("SaveTeamButton"), true, "the teammates' messages folder in Settings");
-            Expect(Text("GitHubStatus"), "Not connected");
+            await WaitFor(() => Text("GitHubStatus").Contains("Not connected", StringComparison.Ordinal), "GitHub not connected");
             // Devices: a code for one of your own devices, or a read-only one for a teammate.
             Invoke("OpenDevicesButton");
             await WaitFor(() => IsShown("StartViewerPairingButton") && One<Button>("StartViewerPairingButton").Command is { } c && c.CanExecute(null), "Devices, ready");
@@ -536,9 +537,12 @@ public sealed class UiSelfTest(Window window, string reportPath)
                 NoNameless($"Settings ({layout})");
                 await Shot($"settings-menu-{layout}-about");
 
-                // Scrolling back up follows the page again.
+                // Scrolling back up follows the page again. The jump may still be finishing its animation, whose last
+                // step would put the page back at About, so it is let come to rest first.
+                await ScrollSettledAsync(scroller, $"the jump to About to come to rest ({layout})");
                 scroller.ChangeView(null, 0, null, disableAnimation: true);
                 await WaitFor(() => scroller.VerticalOffset < 1, $"the page back at the top ({layout})");
+                await ScrollSettledAsync(scroller, $"the page to rest at the top ({layout})");
                 await WaitFor(() => page.CurrentSection == "ConnectionsSection", $"Connections marked again at the top ({layout})");
             }
 
@@ -599,11 +603,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => IsShown("Dashboard") && VisibleCards().Count == 0, "the dashboard in place of the board");
             await WaitFor(() => Find("KeyFigure").Count() >= 4, "the key figures");
             Expect(Text("DashboardHeading"), "Last 7 days", "All sessions");
+            await WaitForHistoryAsync();
             var figures = Find("KeyFigure").Select(AutomationProperties.GetName).ToList();
-            if (!figures.Any(f => f.StartsWith("Tickets closed: ", StringComparison.Ordinal) && !f.StartsWith("Tickets closed: 0", StringComparison.Ordinal)))
-            {
-                throw new UiCheckFailed($"No tickets closed in the last 7 days. {HistoryReport()} Figures: {string.Join("; ", figures)}.");
-            }
             Same(figures.Any(f => f.StartsWith("Sessions run: ", StringComparison.Ordinal)), true, "sessions run");
             var week = Find("KeyFigureValue").OfType<TextBlock>().First().Text;
             One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 30 days";
@@ -725,8 +726,24 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await OpenDashboardAsync();
             var summary = One<TextBox>("SummaryText").Text;
             Expect(summary, "Week of", "tickets closed", "agent sessions run", "pull requests merged", "Agent cost: $", "Shipped:");
-            Invoke("CopySummaryButton");
-            await WaitFor(() => Text("SummaryMessage").StartsWith("Copied", StringComparison.Ordinal), "the summary to be copied");
+            // Copy does nothing while the report is being drawn again, so it is pressed again until the copy is made.
+            await WaitFor(() => One<Button>("CopySummaryButton").Command is { } copy && copy.CanExecute(null), "Copy summary to be ready");
+            var pressedAt = DateTime.MinValue;
+            await WaitFor(() =>
+            {
+                if (Text("SummaryMessage").StartsWith("Copied", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (DateTime.UtcNow - pressedAt > TimeSpan.FromSeconds(3))
+                {
+                    pressedAt = DateTime.UtcNow;
+                    Invoke("CopySummaryButton");
+                }
+
+                return false;
+            }, "the summary to be copied");
             static string Words(string text) => string.Join(' ', text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
             Same(Words(TextClipboard.LastCopied), Words(summary), "what was copied");
             await Shot("dashboard-weekly-summary", "SummarySection");
@@ -1265,6 +1282,19 @@ public sealed class UiSelfTest(Window window, string reportPath)
         Press(VisibleCards().FirstOrDefault(b => b.DataContext is CardView { Title: var t } && t == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
 
     /// <summary>Opens the dashboard in the main window, at its usual range, and waits for its figures.</summary>
+    /// <summary>Waits until a scroller's offset has stayed put for a moment.</summary>
+    private static async Task ScrollSettledAsync(ScrollViewer scroller, string what)
+    {
+        var last = double.NaN;
+        var still = 0;
+        await WaitFor(() =>
+        {
+            still = Math.Abs(scroller.VerticalOffset - last) < 0.5 ? still + 1 : 0;
+            last = scroller.VerticalOffset;
+            return still >= 3;
+        }, what);
+    }
+
     private async Task OpenDashboardAsync()
     {
         await ClearNotificationsAsync();
@@ -1276,6 +1306,25 @@ public sealed class UiSelfTest(Window window, string reportPath)
         await WaitFor(() => IsShown("Dashboard") && Find("KeyFigure").Count() >= 4, "the dashboard");
         One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 7 days";
         await WaitFor(() => Text("DashboardHeading").StartsWith("Last 7 days", StringComparison.Ordinal), "the last 7 days");
+        await WaitForHistoryAsync();
+    }
+
+    /// <summary>
+    /// Waits for the host's history to reach the dashboard: until then its key figures show, all at nought. The sample
+    /// history always has tickets closed in the last week.
+    /// </summary>
+    private async Task WaitForHistoryAsync()
+    {
+        static bool Closed(string figure) =>
+            figure.StartsWith("Tickets closed: ", StringComparison.Ordinal) && !figure.StartsWith("Tickets closed: 0", StringComparison.Ordinal);
+        try
+        {
+            await WaitFor(() => Find("KeyFigure").Select(AutomationProperties.GetName).Any(Closed), "the history on the dashboard");
+        }
+        catch (UiCheckFailed e)
+        {
+            throw new UiCheckFailed($"{e.Message} {HistoryReport()} Figures: {string.Join("; ", Find("KeyFigure").Select(AutomationProperties.GetName))}.");
+        }
     }
 
     /// <summary>The chart drawn in a section of the dashboard.</summary>

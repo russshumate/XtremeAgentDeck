@@ -88,9 +88,16 @@ public sealed partial class SettingsPage : Page
         timer.Tick += (_, _) =>
         {
             var waited = DateTime.UtcNow - _chosenAt;
-            if (!_shown || _chosen != section || _chosenArrivedAt is not null || waited > TimeSpan.FromSeconds(2))
+            if (!_shown || _chosen != section || _chosenArrivedAt is not null)
             {
                 timer.Stop();
+            }
+            else if (waited > TimeSpan.FromSeconds(2))
+            {
+                // The jump never got there: the page is wherever it was left, so the mark follows it again.
+                timer.Stop();
+                _chosen = null;
+                FollowScroll();
             }
             else if (IsAt(section))
             {
@@ -201,9 +208,11 @@ public sealed partial class SettingsPage : Page
         }
         else
         {
+            // Measured within the page, which doesn't move as it scrolls, against the offset: right after a jump, where
+            // a section is on screen may not have caught up with the offset yet.
             foreach (var section in shown)
             {
-                if (section.TransformToVisual(PageScroller).TransformPoint(default).Y <= HeadingGap * 4)
+                if (section.TransformToVisual(Sections).TransformPoint(default).Y - PageScroller.VerticalOffset <= HeadingGap * 4)
                 {
                     current = section;
                 }
