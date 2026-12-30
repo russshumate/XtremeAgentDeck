@@ -52,6 +52,12 @@ public sealed record SessionCard(
     /// <summary>Where the session was started, as the agent tool records it, such as "claude-desktop" or "cli".</summary>
     public string Origin { get; init; } = "";
 
+    /// <summary>
+    /// Claude Desktop's own id for the session ("local_…") while Claude Desktop has it open; blank otherwise. It is
+    /// how the board shows that session in Claude Desktop.
+    /// </summary>
+    public string DesktopSessionId { get; init; } = "";
+
     /// <summary>The version of the agent tool that wrote the session, when it says ("2.1.358").</summary>
     public string ToolVersion { get; init; } = "";
 

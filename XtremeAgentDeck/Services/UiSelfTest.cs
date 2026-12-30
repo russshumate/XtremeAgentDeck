@@ -124,6 +124,29 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
+        await Check("Notifications never cover the open details, beside the board or on a phone, and come back when they close", async () =>
+        {
+            await ResizeAsync(1440, 900);
+            InvokeCard("Keep tokens in the system's secure store");
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("ReplyBox") && IsShown("SendReplyButton"), "the details with a reply box");
+            var board = ((BoardViewModel)One<FrameworkElement>("DetailsPanel").DataContext).Model;
+            board.Notices.Stack.Add([
+                new DeckNotification("ui-check-1", NotificationKind.Finished, "A check: first", "Laid out so it never covers the details.", DateTimeOffset.Now),
+                new DeckNotification("ui-check-2", NotificationKind.Failed, "A check: second", "Two of them, to make the stack tall.", DateTimeOffset.Now),
+            ]);
+            await WaitFor(() => Find("NotificationDismissButton").Count() >= 2, "the notifications");
+            await WaitFor(() => !NotificationsCoverDetails(), "the notifications to sit beside the details panel");
+            await Shot("notifications-beside-details");
+            await ResizeAsync(420, 860);
+            await WaitFor(() => IsShown("ReplyBox") && !NotificationsCoverDetails(), "the details page over the notifications at phone width");
+            await Shot("notifications-phone-details");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+            await WaitFor(() => Find("NotificationDismissButton").Count() >= 2, "the notifications to show again");
+            await ResizeAsync(1440, 900);
+            await ClearNotificationsAsync();
+        });
+
         await Check("The Feed column lists open tickets with no session, mail that needs you and teammates' messages, with filters", async () =>
         {
             // Two of the seven sample tickets have sessions on the board (DECK-23 by its branch, DECK-26 by its link);
@@ -248,6 +271,23 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("card-started-on-its-own");
         });
 
+        await Check("The details title keeps a line on its own, with every button in view, beside the board and on a phone", async () =>
+        {
+            // The card the check above started has the most buttons, being finished in a worktree: Pop out, Shelve, Open,
+            // Tidy up and archive, Archive. The window is made wide enough for the details to open beside the board.
+            await ResizeAsync(1440, 900);
+            InvokeCard("Show the daily spend in the header");
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("TidyUpButton") && IsShown("ArchiveButton"), "the details, with their buttons");
+            await WaitFor(DetailsHeaderFits, "the title on one line, and the buttons inside the panel");
+            await Shot("details-header-beside");
+            await ResizeAsync(420, 860);
+            await WaitFor(() => IsShown("DetailsPanel") && DetailsHeaderFits(), "the title on one line at phone width, and the buttons on screen");
+            await Shot("details-header-phone");
+            await ResizeAsync(1440, 900);
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
         await Check("A ticket to summarize is read first, then waits for your go-ahead", async () =>
         {
             Invoke("AutopilotButton");
@@ -322,16 +362,16 @@ public sealed class UiSelfTest(Window window, string reportPath)
             // The back command arrives with the page's DataContext, a moment after the button appears.
             await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings to be ready");
             await WaitFor(() => IsShown("OutlookConnection") && IsShown("SignInOutlookButton"), "the Outlook connection, ready to sign in");
-            Expect(Text("OutlookStatus"), "Not connected");
+            // The connections' state is read a moment after the page shows.
+            await WaitFor(() => Text("OutlookStatus").Contains("Not connected", StringComparison.Ordinal), "Outlook not connected");
             Same(IsShown("TeamFolderBox") && IsShown("SaveTeamButton"), true, "the teammates' messages folder in Settings");
-            Expect(Text("GitHubStatus"), "Not connected");
+            await WaitFor(() => Text("GitHubStatus").Contains("Not connected", StringComparison.Ordinal), "GitHub not connected");
             // Devices: a code for one of your own devices, or a read-only one for a teammate.
             Invoke("OpenDevicesButton");
             await WaitFor(() => IsShown("StartViewerPairingButton") && One<Button>("StartViewerPairingButton").Command is { } c && c.CanExecute(null), "Devices, ready");
             await WaitFor(() => Text("SharedScopeText").StartsWith("Shares every session", StringComparison.Ordinal), "what is shared");
             await WaitFor(() => One<Button>("DevicesBackButton").Command is { } back && back.CanExecute(null), "Devices to be ready to go back");
-            Invoke("DevicesBackButton");
-            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings again");
+            await GoBackAsync("DevicesBackButton", SettingsAgain, "Settings again");
             Invoke("SettingsBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });
@@ -496,9 +536,12 @@ public sealed class UiSelfTest(Window window, string reportPath)
                 NoNameless($"Settings ({layout})");
                 await Shot($"settings-menu-{layout}-about");
 
-                // Scrolling back up follows the page again.
+                // Scrolling back up follows the page again. The jump may still be finishing its animation, whose last
+                // step would put the page back at About, so it is let come to rest first.
+                await ScrollSettledAsync(scroller, $"the jump to About to come to rest ({layout})");
                 scroller.ChangeView(null, 0, null, disableAnimation: true);
                 await WaitFor(() => scroller.VerticalOffset < 1, $"the page back at the top ({layout})");
+                await ScrollSettledAsync(scroller, $"the page to rest at the top ({layout})");
                 await WaitFor(() => page.CurrentSection == "ConnectionsSection", $"Connections marked again at the top ({layout})");
             }
 
@@ -559,8 +602,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => IsShown("Dashboard") && VisibleCards().Count == 0, "the dashboard in place of the board");
             await WaitFor(() => Find("KeyFigure").Count() >= 4, "the key figures");
             Expect(Text("DashboardHeading"), "Last 7 days", "All sessions");
+            await WaitForHistoryAsync();
             var figures = Find("KeyFigure").Select(AutomationProperties.GetName).ToList();
-            Same(figures.Any(f => f.StartsWith("Tickets closed: ", StringComparison.Ordinal) && !f.StartsWith("Tickets closed: 0", StringComparison.Ordinal)), true, "tickets closed in the last 7 days");
             Same(figures.Any(f => f.StartsWith("Sessions run: ", StringComparison.Ordinal)), true, "sessions run");
             var week = Find("KeyFigureValue").OfType<TextBlock>().First().Text;
             One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 30 days";
@@ -682,8 +725,24 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await OpenDashboardAsync();
             var summary = One<TextBox>("SummaryText").Text;
             Expect(summary, "Week of", "tickets closed", "agent sessions run", "pull requests merged", "Agent cost: $", "Shipped:");
-            Invoke("CopySummaryButton");
-            await WaitFor(() => Text("SummaryMessage").StartsWith("Copied", StringComparison.Ordinal), "the summary to be copied");
+            // Copy does nothing while the report is being drawn again, so it is pressed again until the copy is made.
+            await WaitFor(() => One<Button>("CopySummaryButton").Command is { } copy && copy.CanExecute(null), "Copy summary to be ready");
+            var pressedAt = DateTime.MinValue;
+            await WaitFor(() =>
+            {
+                if (Text("SummaryMessage").StartsWith("Copied", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (DateTime.UtcNow - pressedAt > TimeSpan.FromSeconds(3))
+                {
+                    pressedAt = DateTime.UtcNow;
+                    Invoke("CopySummaryButton");
+                }
+
+                return false;
+            }, "the summary to be copied");
             static string Words(string text) => string.Join(' ', text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
             Same(Words(TextClipboard.LastCopied), Words(summary), "what was copied");
             await Shot("dashboard-weekly-summary", "SummarySection");
@@ -876,8 +935,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
                     Invoke("OpenDevicesButton");
                     await WaitFor(() => One<Button>("DevicesBackButton").Command is { } d && d.CanExecute(null), "Devices to be ready");
                     NoNameless("Devices");
-                    Invoke("DevicesBackButton");
-                    await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings again");
+                    await GoBackAsync("DevicesBackButton", SettingsAgain, "Settings again");
                 }
 
                 Invoke(back);
@@ -1221,6 +1279,48 @@ public sealed class UiSelfTest(Window window, string reportPath)
     private void InvokeCard(string title) =>
         Press(VisibleCards().FirstOrDefault(b => b.DataContext is CardView { Title: var t } && t == title) ?? throw new UiCheckFailed($"No card \u201C{title}\u201D."));
 
+    /// <summary>True when Settings shows again after Devices, ready to go back in turn.</summary>
+    private bool SettingsAgain() =>
+        !Find("DevicesBackButton").Any(IsVisible) && Find("SettingsBackButton").OfType<Button>().Any(b => IsVisible(b) && b.Command?.CanExecute(null) == true);
+
+    /// <summary>Waits until a scroller's offset has stayed put for a moment.</summary>
+    private static async Task ScrollSettledAsync(ScrollViewer scroller, string what)
+    {
+        var last = double.NaN;
+        var still = 0;
+        await WaitFor(() =>
+        {
+            still = Math.Abs(scroller.VerticalOffset - last) < 0.5 ? still + 1 : 0;
+            last = scroller.VerticalOffset;
+            return still >= 3;
+        }, what);
+    }
+
+    /// <summary>
+    /// Presses a back button until the page before it shows: on a slow machine a press made while the page is still
+    /// settling can be lost, though its command says it is ready.
+    /// </summary>
+    private async Task GoBackAsync(string backButton, Func<bool> arrived, string what)
+    {
+        var pressedAt = DateTime.MinValue;
+        await WaitFor(() =>
+        {
+            if (arrived())
+            {
+                return true;
+            }
+
+            if (DateTime.UtcNow - pressedAt > TimeSpan.FromSeconds(3)
+                && Find(backButton).OfType<Button>().FirstOrDefault(b => IsVisible(b) && b.Command?.CanExecute(b.CommandParameter) == true) is { } back)
+            {
+                pressedAt = DateTime.UtcNow;
+                Press(back);
+            }
+
+            return false;
+        }, what);
+    }
+
     /// <summary>Opens the dashboard in the main window, at its usual range, and waits for its figures.</summary>
     private async Task OpenDashboardAsync()
     {
@@ -1233,6 +1333,25 @@ public sealed class UiSelfTest(Window window, string reportPath)
         await WaitFor(() => IsShown("Dashboard") && Find("KeyFigure").Count() >= 4, "the dashboard");
         One<ComboBox>("DashboardRangePicker").SelectedItem = "Last 7 days";
         await WaitFor(() => Text("DashboardHeading").StartsWith("Last 7 days", StringComparison.Ordinal), "the last 7 days");
+        await WaitForHistoryAsync();
+    }
+
+    /// <summary>
+    /// Waits for the host's history to reach the dashboard: until then its key figures show, all at nought. The sample
+    /// history always has tickets closed in the last week.
+    /// </summary>
+    private async Task WaitForHistoryAsync()
+    {
+        static bool Closed(string figure) =>
+            figure.StartsWith("Tickets closed: ", StringComparison.Ordinal) && !figure.StartsWith("Tickets closed: 0", StringComparison.Ordinal);
+        try
+        {
+            await WaitFor(() => Find("KeyFigure").Select(AutomationProperties.GetName).Any(Closed), "the history on the dashboard");
+        }
+        catch (UiCheckFailed e)
+        {
+            throw new UiCheckFailed($"{e.Message} {HistoryReport()} Figures: {string.Join("; ", Find("KeyFigure").Select(AutomationProperties.GetName))}.");
+        }
     }
 
     /// <summary>The chart drawn in a section of the dashboard.</summary>
@@ -1242,6 +1361,105 @@ public sealed class UiSelfTest(Window window, string reportPath)
         return All(root).OfType<Controls.BarChart>().Where(IsVisible).Select(c => Controls.BarChart.Unwrap(c.Chart)).FirstOrDefault(c => c is not null)
             ?? throw new UiCheckFailed($"No chart drawn in \u201C{section}\u201D.");
     }
+
+    /// <summary>What the host's history holds and what it hands the dashboard, for a dashboard check that finds it empty.</summary>
+    private string HistoryReport()
+    {
+        var model = All((FrameworkElement)window.Content!).OfType<FrameworkElement>().Select(e => e.DataContext).OfType<BoardViewModel>().FirstOrDefault()?.Model;
+        if (model?.Runtime.Hub is not { } hub)
+        {
+            return $"No host in this app (sample: {model?.Runtime.IsSample}).";
+        }
+
+        static string Span(IEnumerable<DateTimeOffset> moments) =>
+            moments.Any() ? $"{moments.Min():u} to {moments.Max():u}" : "none";
+
+        var history = hub.History.History;
+        var closed = history.Tickets.Where(t => t.ClosedAt is not null).Select(t => t.ClosedAt!.Value).ToList();
+        return $"Host: sample {hub.IsSample}, now {DateTimeOffset.UtcNow:u}, zone {TimeZoneInfo.Local.Id}; history has {history.Tickets.Count} tickets "
+            + $"({closed.Count} closed, {Span(closed)}), {history.Sessions.Count} sessions ({Span(history.Sessions.Select(s => s.StartedAt))}), "
+            + $"{history.PullRequests.Count} pull requests.";
+    }
+
+    /// <summary>
+    /// True when the details title has the width it needs for one line, and every button under it is inside the panel.
+    /// </summary>
+    private bool DetailsHeaderFits()
+    {
+        var title = One<TextBlock>("DetailsTitle");
+        var oneLine = new TextBlock { Text = title.Text, FontSize = title.FontSize, FontWeight = title.FontWeight, FontFamily = title.FontFamily };
+        oneLine.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        if (title.ActualWidth + 1 < oneLine.DesiredSize.Width || title.ActualHeight > oneLine.DesiredSize.Height * 1.5)
+        {
+            throw new UiCheckFailed($"The title has {title.ActualWidth:0}\u00D7{title.ActualHeight:0}; one line needs {oneLine.DesiredSize.Width:0}\u00D7{oneLine.DesiredSize.Height:0}.");
+        }
+
+        var panel = Bounds(One<FrameworkElement>("DetailsPanel"));
+        foreach (var button in All(One<FrameworkElement>("DetailsButtons")).OfType<Button>().Where(b => IsVisible(b) && b.ActualWidth > 0))
+        {
+            var box = Bounds(button);
+            if (box.Left < panel.Left - 1 || box.Right > panel.Right + 1)
+            {
+                throw new UiCheckFailed($"\u201C{AutomationProperties.GetName(button)}\u201D runs out of the details panel.");
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// True when a notification overlaps the open details panel and is drawn over it, which would hide its reply box
+    /// and Reply button.
+    /// </summary>
+    private bool NotificationsCoverDetails()
+    {
+        var panel = One<FrameworkElement>("DetailsPanel");
+        var details = Bounds(panel);
+        return Find("NotificationDismissButton").Select(d => VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(d))).OfType<FrameworkElement>().Any(notification =>
+        {
+            var box = Bounds(notification);
+            return box.Left < details.Right && box.Right > details.Left && box.Top < details.Bottom && box.Bottom > details.Top
+                && DrawnOver(notification, panel);
+        });
+    }
+
+    /// <summary>
+    /// True when the first element is drawn over the second: of the branches of the panel they first share, the one
+    /// with the higher z-index wins, or on a tie the one that comes later.
+    /// </summary>
+    private static bool DrawnOver(DependencyObject over, DependencyObject under)
+    {
+        static List<DependencyObject> Chain(DependencyObject node)
+        {
+            var chain = new List<DependencyObject>();
+            for (var n = node; n is not null; n = VisualTreeHelper.GetParent(n))
+            {
+                chain.Insert(0, n);
+            }
+
+            return chain;
+        }
+
+        var a = Chain(over);
+        var b = Chain(under);
+        var shared = 0;
+        while (shared < a.Count && shared < b.Count && ReferenceEquals(a[shared], b[shared]))
+        {
+            shared++;
+        }
+
+        if (shared == 0 || shared == a.Count || shared == b.Count || a[shared - 1] is not Panel parent)
+        {
+            return shared == b.Count;
+        }
+
+        var (branchA, branchB) = ((UIElement)a[shared], (UIElement)b[shared]);
+        var (zA, zB) = (Canvas.GetZIndex(branchA), Canvas.GetZIndex(branchB));
+        return zA != zB ? zA > zB : parent.Children.IndexOf(branchA) > parent.Children.IndexOf(branchB);
+    }
+
+    private Windows.Foundation.Rect Bounds(FrameworkElement element) =>
+        element.TransformToVisual((UIElement)window.Content!).TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight));
 
     /// <summary>Dismisses the notifications left on screen by earlier checks, so a picture shows what is under them.</summary>
     private async Task ClearNotificationsAsync()

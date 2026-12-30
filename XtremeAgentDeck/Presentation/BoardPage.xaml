@@ -961,6 +961,8 @@
             <Setter Target="SidePanel.(Grid.RowSpan)" Value="3" />
             <Setter Target="SidePanel.Width" Value="NaN" />
             <Setter Target="SidePanel.BorderThickness" Value="0" />
+            <!-- A page of its own: over the notifications, so they don't cover its reply box; they show again when it closes. -->
+            <Setter Target="SidePanel.(Canvas.ZIndex)" Value="12" />
             <Setter Target="DetailsBackIcon.Glyph" Value="&#xE72B;" />
             <Setter Target="NewSessionBackIcon.Glyph" Value="&#xE72B;" />
           </VisualState.Setters>
@@ -1374,7 +1376,8 @@
           RowDefinitions="Auto,*,Auto"
           Visibility="{Binding DetailsInPanel, Converter={StaticResource BoolToVisibility}}"
           AutomationProperties.AutomationId="DetailsPanel">
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="12,12,20,8">
+      <!-- The title has a line of its own, so the buttons never squeeze it; they wrap onto more lines when they don't fit. -->
+      <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8" Padding="12,12,20,8">
         <Button Command="{Binding CloseDetails}"
                 ToolTipService.ToolTip="Close the details"
                 AutomationProperties.Name="Close the details"
@@ -1384,8 +1387,11 @@
           </Button.KeyboardAccelerators>
           <FontIcon x:Name="DetailsBackIcon" Glyph="&#xE8BB;" FontSize="14" />
         </Button>
-        <TextBlock Grid.Column="1" Text="Session details" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+        <TextBlock Grid.Column="1" Text="Session details" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
+                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                   AutomationProperties.HeadingLevel="Level2"
+                   AutomationProperties.AutomationId="DetailsTitle" />
+        <controls:WrapRow Grid.Row="1" Grid.ColumnSpan="2" Spacing="6" AutomationProperties.AutomationId="DetailsButtons">
         <Button Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PopOut}"
                 CommandParameter="details"
                 Visibility="{Binding CanPopOut, Converter={StaticResource BoolToVisibility}}"
@@ -1475,7 +1481,7 @@
             <TextBlock Text="Put back" />
           </StackPanel>
         </Button>
-        </StackPanel>
+        </controls:WrapRow>
       </Grid>
       <Grid Grid.Row="1" RowDefinitions="Auto,*">
         <!-- Put the session on hold, or take it off hold. -->
@@ -2178,8 +2184,9 @@
     </Grid>
     </Grid>
 
-    <!-- Notifications: newest on top, with what you can do from each. -->
-    <ItemsControl Grid.Row="2" Grid.ColumnSpan="3"
+    <!-- Notifications: newest on top, with what you can do from each. They stay left of the side panel when it is
+         beside the board (the last column is the panel's), and wait behind it while it fills the window. -->
+    <ItemsControl x:Name="NotificationsList" Grid.Row="2" Grid.ColumnSpan="2"
                   HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16,16,16,28" MaxWidth="360"
                   Canvas.ZIndex="10" IsTabStop="False"
                   ItemsSource="{Binding Notifications}"

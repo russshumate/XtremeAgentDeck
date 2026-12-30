@@ -152,3 +152,14 @@ The new app icon and splash screen: two crossed cards and an orange dot, the ora
 - `mobile-masks.png`: the generated Android and iOS icons cut to the shapes those systems use: Android's round and rounded-square masks, the full Android layer with the part a launcher shows, iOS's rounded corners, and the older Android icon. Nothing of the X is cut off.
 - `title-bar.png`: the window's title bar on the desktop, from the app running with the sample sessions, enlarged three times.
 - `splash-desktop.png`: the generated splash image drawn on its new navy background at window size. A drawing of the build's output, not a screenshot of the app.
+
+## 2026-12-29-details-and-popups
+
+Fixes to the details panel and the notifications, in a folder of their own beside the day's other shots. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI checks: the "before" ones are the checks failing on the old layout, the "after" ones are `XTREMEAGENTDECK_UI_SHOTS` pictures from the passing run.
+
+- `before-details-header-beside.png`: before: a finished worktree session's details beside the board; the header buttons push the title and run past the panel's edge.
+- `before-notifications-over-details.png`: before: the title squeezed to a syllable per line, and two notifications over the reply box and the Reply button.
+- `after-details-header-beside.png`: after: the title on a line of its own, the buttons wrapping under it, all inside the panel.
+- `after-details-header-phone.png`: after: the same on a phone, as a page of its own.
+- `after-notifications-beside-details.png`: after: the notifications sit left of the details panel, clear of its reply box.
+- `after-notifications-phone-details.png`: after: on a phone the details page is on top, and the notifications show again when it closes.

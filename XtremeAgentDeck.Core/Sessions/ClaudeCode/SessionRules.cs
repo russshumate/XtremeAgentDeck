@@ -4,7 +4,10 @@ using XtremeAgentDeck.Core.Board;
 namespace XtremeAgentDeck.Core.Sessions.ClaudeCode;
 
 /// <summary>A Claude Code process that is running now, from its entry in the sessions folder.</summary>
-public sealed record LiveSession(int Pid, string SessionId, string? Folder, string? Name, string? Status);
+/// <param name="Entrypoint">What runs the process, such as "claude-desktop" or "cli".</param>
+/// <param name="HostSessionId">The app's own id for the session, when an app hosts it (Claude Desktop's "local_…").</param>
+public sealed record LiveSession(int Pid, string SessionId, string? Folder, string? Name, string? Status,
+    string? Entrypoint = null, string? HostSessionId = null);
 
 /// <summary>How a Claude Code session becomes a card: its column, title, project and detail line.</summary>
 public static partial class SessionRules
