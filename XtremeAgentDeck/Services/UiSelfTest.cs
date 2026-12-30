@@ -214,8 +214,9 @@ public sealed class UiSelfTest(Window window, string reportPath)
             const string Second = "Edited 3 files, ran 2 commands, read 1 file, 1 failed";
             Same(summaries.Contains(Second), true, "the second run summed up, with its failure");
             var run = Find("ToolRun").First(r => All(r).OfType<TextBlock>().Any(t => t.Text == Second));
-            Same(StepsIn(run), 1, "only the failed call in view while the run is folded");
-            Same(All(run).OfType<TextBlock>().Any(t => t.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(r => r.Text.Trim() == "Failed")), true, "the failed call marked");
+            // The run's summary can be drawn a frame before its failed step on a slow machine: wait for the step.
+            await WaitFor(() => StepsIn(run) == 1, "only the failed call in view while the run is folded");
+            await WaitFor(() => All(run).OfType<TextBlock>().Any(t => t.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(r => r.Text.Trim() == "Failed")), "the failed call marked");
             var button = All(run).OfType<Button>().First();
             Same(button.IsTabStop && button.IsEnabled, true, "the run reached by keyboard");
             Press(button);
