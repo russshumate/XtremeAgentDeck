@@ -30,6 +30,8 @@
           <SolidColorBrush x:Key="ChartGridBrush" Color="#E0E0E0" />
           <SolidColorBrush x:Key="ChartTextBrush" Color="#5C5C5C" />
           <SolidColorBrush x:Key="ChartPickedBrush" Color="#1A005FB8" />
+          <!-- The mark under the current section in Settings' menu. -->
+          <SolidColorBrush x:Key="SectionMarkBrush" Color="#005FB8" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="StatusNeedsYouBrush" Color="#F7A35C" />
@@ -47,6 +49,7 @@
           <SolidColorBrush x:Key="ChartGridBrush" Color="#3D3D3D" />
           <SolidColorBrush x:Key="ChartTextBrush" Color="#C5C5C5" />
           <SolidColorBrush x:Key="ChartPickedBrush" Color="#2660CDFF" />
+          <SolidColorBrush x:Key="SectionMarkBrush" Color="#60CDFF" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
           <SolidColorBrush x:Key="StatusNeedsYouBrush" Color="{ThemeResource SystemColorHighlightColor}" />
@@ -64,6 +67,7 @@
           <SolidColorBrush x:Key="ChartGridBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
           <SolidColorBrush x:Key="ChartTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
           <SolidColorBrush x:Key="ChartPickedBrush" Color="Transparent" />
+          <SolidColorBrush x:Key="SectionMarkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
 

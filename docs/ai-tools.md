@@ -15,7 +15,7 @@ XtremeAgentDeck is one board for every AI coding agent session you run. Each ses
 
 How the AI was kept honest:
 
-- **The app checks itself.** `--ui-test` drives the running app the way a person would, by automation ids (31 checks, including screen-reader names, high contrast, pop-out windows and a phone-width layout), and CI runs it on Windows and Linux on every push. Over 790 unit tests cover the logic.
+- **The app checks itself.** `--ui-test` drives the running app the way a person would, by automation ids (44 checks, including screen-reader names, high contrast, pop-out windows and a phone-width layout), and CI runs it on Windows and Linux on every push. Over 790 unit tests cover the logic.
 - **Every change landed as a reviewed pull request**, one ticket per commit, with the ticket key in the message.
 - **People decide what leaves the desktop.** The agent never handled real credentials (tokens are entered in Settings by a person), never sent email, and never published a release.
 
