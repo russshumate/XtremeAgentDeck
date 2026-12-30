@@ -196,6 +196,26 @@ A capacity strip in the board header: one dot per agent slot, up to the agent li
 - `capacity-strip-phone.png`: the strip at phone width, under the counts, with the slot on each card.
 - `capacity-strip-dark.png`: the dark theme, later in the run, with more sample sessions at work (9 of 12).
 
+## 2026-12-30-slot-pools
+
+The agent slots split into three pools, each with its own size in Autopilot → Limits: **Start** for sessions you start (from the board, a ticket or a feed item, and any the app can't tell apart, such as one started outside it), **Long** for long-lasting sessions on the Shelf, and **Auto** for sessions the Autopilot starts from its trigger rules. The header shows one pill per pool on a row of its own, wrapping onto another row when they don't fit: the pool's name, one numbered dot per slot (a ring for free, a filled dot at work, a filled square for needs you), how many are free, and its own "+ N over". Waiting for a free slot is per pool, so Autopilot work never uses up the slots for work you start, and shelving a session moves its slot from Start to Long. Each card says its pool and slot ("Auto 2 of 3"), and the "more than you allow" warning names the pool that is over. Settings saved with the single agent limit load with it as the Start size. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `slot-pools.png`: the samples' three pools on one row: Start 4 of 6 (three stopped on you), Long 2 of 4 (the two on the Shelf), Auto 2 of 3 (the two the Autopilot started); the cards say "Start 1 of 6", "Auto 2 of 3".
+- `slot-pools-shelved.png`: a running session shelved: Start frees a slot (3 free) and Long takes it (1 free).
+- `slot-pools-overflow.png`: the Start size lowered to three: the Start pill says "0 free" and "+ 1 over" with a caution mark, the other pills keep their room, one card says "Over the limit", and the warning names the Start pool.
+- `slot-pools-phone.png`: the pills at phone width, Long and Auto wrapped onto a second row.
+- `slot-pools-dark.png`: the dark theme, later in the run: the Autopilot has started two more sessions, so Auto (raised to 12 by an earlier check) has four taken, one of them waiting on you.
+
+## 2026-12-30-slot-pool-colours
+
+A card's coloured left edge now says its pool of agent slots instead of repeating its column: magenta for Start, teal for Long, gold for Auto, and a faint edge for a card that holds no slot, so the cards in a slot stand out. The pills in the header use the same colours (a mark beside each pool's name, and its dots), so a card and its dot match. The pool colours are apart from the status colours of the columns (orange, blue, grey, purple, green). Colour is never the only cue: each card still says "Start 1 of 6" or "Auto 2 of 3", and its spoken name says the pool; in high contrast the edges take the system's colours and the words tell the pools apart. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `slot-pools-card-edges.png`: the sample board: four magenta edges (Start), two gold (Auto), and faint edges on the finished cards; the pills' dots in the same colours.
+- `slot-pools.png`: the three pills, each with its colour mark and dots.
+- `slot-pools-overflow.png`: the Start size lowered to three, with one card over the limit, still magenta.
+- `slot-pools-phone.png`: the pills and the cards' edges at phone width.
+- `slot-pools-dark.png`: the dark theme, later in the run, with the Autopilot's sessions in gold.
+
 ## 2026-12-30-panel-resize
 
 The side panels resize by their inside edges: the feed column, the details beside the board, and the notification dock at the right (or its top edge when docked at the bottom). Drag a handle, or reach it with Tab and move it with the arrow keys (Shift for bigger steps, Home and End for the smallest and largest size, Enter for the default); a double-click puts the panel back to its default size. The pointer shows a resize cursor and the handle a faint line, and a screen reader reads it as a splitter, such as "Resize the details panel". Each panel stays within its limits, the board always keeps room for a column, and in a smaller window the panels make way so nothing runs off the screen. The sizes are kept for the next start; pop-out windows keep their own, and on a phone the panels are pages with no handles. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.

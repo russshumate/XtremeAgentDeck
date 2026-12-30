@@ -26,8 +26,25 @@ public sealed record AutopilotState
     /// <summary>How many agents and heavy jobs may run at once.</summary>
     public LimitSettings Limits { get; init; } = new();
 
-    /// <summary>The agents running now.</summary>
+    /// <summary>The agents running now, in every pool.</summary>
     public int Running { get; init; }
+
+    /// <summary>The agents running now in the Start pool: sessions you started.</summary>
+    public int RunningStart { get; init; }
+
+    /// <summary>The agents at work now in the Long pool: sessions on the Shelf.</summary>
+    public int RunningLong { get; init; }
+
+    /// <summary>The agents running now in the Auto pool: sessions the Autopilot started.</summary>
+    public int RunningAuto { get; init; }
+
+    /// <summary>How many run in one pool.</summary>
+    public int RunningIn(SlotPool pool) => pool switch
+    {
+        SlotPool.Long => RunningLong,
+        SlotPool.Auto => RunningAuto,
+        _ => RunningStart,
+    };
 
     /// <summary>Work waiting for a free slot, oldest first.</summary>
     public ImmutableList<QueuedWork> Queue { get; init; } = [];
@@ -56,12 +73,15 @@ public sealed record AutopilotState
         ? $"Today: {SessionCard.Money(SpentToday)} of {SessionCard.Money(Limits.DailySpendLimit)}{(SpendLimitReached ? ". The limit is reached: triggers wait until tomorrow, and running agents finish their turn." : "")}"
         : $"Today: {SessionCard.Money(SpentToday)}, with no limit";
 
-    /// <summary>One line on the slots: "2 of 3 agents running · 1 waiting for a free slot · 1 of 2 builds".</summary>
+    /// <summary>
+    /// One line on the slots: "Start 2 of 3 · Long 1 of 5 · Auto 0 of 3 · 1 waiting for a free slot · 1 of 2 builds and
+    /// test runs".
+    /// </summary>
     public string SlotsText
     {
         get
         {
-            var parts = new List<string> { $"{Running} of {Limits.MaxAgents} agents running" };
+            var parts = new List<string>(Enum.GetValues<SlotPool>().Select(p => $"{p} {RunningIn(p)} of {Limits.SizeOf(p)}"));
             if (!Queue.IsEmpty)
             {
                 parts.Add($"{Queue.Count} waiting for a free slot");
@@ -193,7 +213,7 @@ public sealed class Autopilot : IHostAutomation
             }
 
             // The count of agents running, and the warning when more run than you allow, follow the board at once.
-            if (RunningCount() != Volatile.Read(ref _announcedRunning))
+            if (RunningKey() != Volatile.Read(ref _announcedRunning))
             {
                 Announce();
             }
@@ -595,14 +615,15 @@ public sealed class Autopilot : IHostAutomation
     /// </summary>
     private async ValueTask<CommandResult> StartOrQueueAsync(QueuedWork work, CancellationToken ct)
     {
-        if ((work.Mode != NewWorkAction.WaitForYou && StartsHeld() is not null) || RunningCount() >= Limits.MaxAgents)
+        var pool = PoolOf(work);
+        if ((work.Mode != NewWorkAction.WaitForYou && StartsHeld() is not null) || RunningCount(pool) >= Limits.SizeOf(pool))
         {
             lock (_gate)
             {
                 _memory = _memory with { Queue = _memory.Queue.Add(work) };
             }
 
-            var why = (work.Mode != NewWorkAction.WaitForYou ? StartsHeld() : null) ?? $"waiting for a free slot ({RunningCount()} of {Limits.MaxAgents} agents running)";
+            var why = (work.Mode != NewWorkAction.WaitForYou ? StartsHeld() : null) ?? $"waiting for a free {pool} slot ({RunningCount(pool)} of {Limits.SizeOf(pool)} {pool} slots taken)";
             await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Queued, work.Key, work.Title, $"Queued: {why}."), ct);
             _engine.Republish();
             return CommandResult.Ok($"Queued: {why}. It starts on its own when there is room.");
@@ -610,6 +631,9 @@ public sealed class Autopilot : IHostAutomation
 
         return await LaunchAsync(work, ct);
     }
+
+    /// <summary>The pool work goes in once it starts: Auto for what a trigger started, Start for what you started.</summary>
+    public static SlotPool PoolOf(QueuedWork work) => work.Mode == NewWorkAction.WaitForYou ? SlotPool.Start : SlotPool.Auto;
 
     /// <summary>Why queued work may not start now even with a free slot; null when it may.</summary>
     private string? StartsHeld() =>
@@ -634,7 +658,7 @@ public sealed class Autopilot : IHostAutomation
         var request = queued.Request;
         lock (_gate)
         {
-            _launching.Add((queued.Id, Time.GetUtcNow()));
+            _launching.Add((queued.Id, Time.GetUtcNow(), PoolOf(queued)));
         }
 
         var result = await _engine.Starter.StartAsync(request, ct);
@@ -661,7 +685,7 @@ public sealed class Autopilot : IHostAutomation
             var at = _launching.FindIndex(l => l.Id == queued.Id);
             if (at >= 0)
             {
-                _launching[at] = (result.Folder ?? queued.Id, now);
+                _launching[at] = (result.Folder ?? queued.Id, now, _launching[at].Pool);
             }
         }
 
@@ -692,8 +716,8 @@ public sealed class Autopilot : IHostAutomation
         return new CommandResult(true, result.Message);
     }
 
-    // Starts made lately whose agent may not show on the board yet: by folder, with when.
-    private readonly List<(string Id, DateTimeOffset At)> _launching = [];
+    // Starts made lately whose agent may not show on the board yet: by folder, with when and the pool they go in.
+    private readonly List<(string Id, DateTimeOffset At, SlotPool Pool)> _launching = [];
 
     /// <summary>How long a just-started agent counts as running before it shows on the board.</summary>
     public TimeSpan LaunchGrace { get; init; } = TimeSpan.FromMinutes(3);
@@ -701,24 +725,40 @@ public sealed class Autopilot : IHostAutomation
     // The sessions archived on this desktop, as last read: an archived session holds no slot.
     private IReadOnlySet<string> _archivedIds = new HashSet<string>();
 
+    // The sessions on the Shelf, as last read: a shelved session holds a Long slot.
+    private IReadOnlySet<string> _shelvedIds = new HashSet<string>();
+
     /// <summary>
-    /// The agents running now, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (at work, or stopped mid-turn on
-    /// you; never an idle session whose process stays open), plus the ones just started that don't show on the board
-    /// yet.
+    /// The agents running now in every pool, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (at work, or stopped
+    /// mid-turn on you; never an idle session whose process stays open), plus the ones just started that don't show on
+    /// the board yet.
     /// </summary>
-    public int RunningCount()
+    public int RunningCount() => Enum.GetValues<SlotPool>().Sum(RunningCount);
+
+    /// <summary>The agents running now in one pool (<see cref="AgentSlots.PoolOf"/>), the ones just started included.</summary>
+    public int RunningCount(SlotPool pool)
     {
         // The engine's lock is never taken while this one is held: the engine calls in here under its own.
         var archived = Volatile.Read(ref _archivedIds);
-        var running = _engine.Cards.Where(c => AgentSlots.HoldsSlot(archived.Contains(c.Id) ? c with { IsArchived = true } : c)).ToList();
+        var shelved = Volatile.Read(ref _shelvedIds);
+        var running = _engine.Cards
+            .Select(c => c with { IsArchived = c.IsArchived || archived.Contains(c.Id), IsShelved = c.IsShelved || shelved.Contains(c.Id) })
+            .Count(c => AgentSlots.HoldsSlot(c) && AgentSlots.PoolOf(c) == pool);
         var onBoard = _engine.Cards.Where(c => c.Folder.Length > 0).Select(c => SameFolder(c.Folder)).ToHashSet();
         var cutoff = Time.GetUtcNow() - LaunchGrace;
         lock (_gate)
         {
             _launching.RemoveAll(l => l.At < cutoff || onBoard.Contains(SameFolder(l.Id)));
-            return running.Count + _launching.Count;
+            return running + _launching.Count(l => l.Pool == pool);
         }
     }
+
+    /// <summary>How full each pool is, for the "more than you allow" warning.</summary>
+    private IEnumerable<PoolUse> PoolUses(LimitSettings limits) =>
+        [.. Enum.GetValues<SlotPool>().Select(p => new PoolUse(p, RunningCount(p), limits.SizeOf(p)))];
+
+    /// <summary>True when the pool the work goes in has a free slot.</summary>
+    private bool HasRoomFor(QueuedWork work) => RunningCount(PoolOf(work)) < Limits.SizeOf(PoolOf(work));
 
     /// <summary>
     /// Starts queued work, oldest first, while there are free slots. When something else is acting, it leaves a note
@@ -737,8 +777,9 @@ public sealed class Autopilot : IHostAutomation
                 {
                     _pumpAgain = false;
                     // Work you started by hand starts whatever the day cost; triggered work waits for tomorrow past the limit.
-                    while (!IsPaused && RunningCount() < Limits.MaxAgents
-                        && Memory.Queue.FirstOrDefault(q => q.Mode == NewWorkAction.WaitForYou || StartsHeld() is null) is { } next)
+                    // Each pool has its own room: Autopilot work waiting never holds up work you started, nor the other way.
+                    while (!IsPaused
+                        && Memory.Queue.FirstOrDefault(q => HasRoomFor(q) && (q.Mode == NewWorkAction.WaitForYou || StartsHeld() is null)) is { } next)
                     {
                         lock (_gate)
                         {
@@ -963,7 +1004,9 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>Where things stand, for every companion.</summary>
     public AutopilotState State()
     {
-        var running = RunningCount();
+        var start = RunningCount(SlotPool.Start);
+        var @long = RunningCount(SlotPool.Long);
+        var auto = RunningCount(SlotPool.Auto);
         var heavy = _heavy.State();
         var spent = SpentToday();
         var reached = SpendLimitReached();
@@ -978,9 +1021,16 @@ public sealed class Autopilot : IHostAutomation
                 Limits = _limits,
                 Guardrails = _guardrails,
                 // The warnings are made again from the count now, not kept from the last look at the disk.
-                Housekeeping = _housekeeping with { Warnings = Automation.Housekeeping.Warnings(_housekeeping.FreeBytes, _housekeepingSettings, running, _limits.MaxAgents) },
+                Housekeeping = _housekeeping with
+                {
+                    Warnings = Automation.Housekeeping.Warnings(_housekeeping.FreeBytes, _housekeepingSettings,
+                        [new(SlotPool.Start, start, _limits.MaxStart), new(SlotPool.Long, @long, _limits.MaxLong), new(SlotPool.Auto, auto, _limits.MaxAuto)]),
+                },
                 HousekeepingSettings = _housekeepingSettings,
-                Running = running,
+                Running = start + @long + auto,
+                RunningStart = start,
+                RunningLong = @long,
+                RunningAuto = auto,
                 Queue = _memory.Queue,
                 HeavyRunning = heavy.Running.Count,
                 HeavyWaiting = heavy.Waiting.Count,
@@ -1146,8 +1196,15 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>The sessions archived on this desktop, by id.</summary>
     public Func<CancellationToken, ValueTask<IReadOnlySet<string>>> ArchivedSessions { get; init; } = _ => ValueTask.FromResult<IReadOnlySet<string>>(new HashSet<string>());
 
-    /// <summary>Reads which sessions are archived again, so an archived session gives its slot back.</summary>
-    public async ValueTask ReadArchivedAsync(CancellationToken ct) => Volatile.Write(ref _archivedIds, await ArchivedSessions(ct));
+    /// <summary>Reads which sessions are archived or shelved again, so an archived session gives its slot back and a shelved one moves to Long.</summary>
+    public async ValueTask ReadArchivedAsync(CancellationToken ct)
+    {
+        Volatile.Write(ref _archivedIds, await ArchivedSessions(ct));
+        Volatile.Write(ref _shelvedIds, await ShelvedSessions(ct));
+    }
+
+    /// <summary>The sessions on the Shelf on this desktop, by id: they hold Long slots, not the ones they started in.</summary>
+    public Func<CancellationToken, ValueTask<IReadOnlySet<string>>> ShelvedSessions { get; init; } = _ => ValueTask.FromResult<IReadOnlySet<string>>(new HashSet<string>());
 
     /// <summary>What the last look found.</summary>
     public HousekeepingReport Housekeeping
@@ -1212,7 +1269,7 @@ public sealed class Autopilot : IHostAutomation
     }
 
     private ImmutableList<string> Housekeeping_Warnings(long free, HousekeepingSettings settings) =>
-        Automation.Housekeeping.Warnings(free, settings, RunningCount(), Limits.MaxAgents);
+        Automation.Housekeeping.Warnings(free, settings, PoolUses(Limits));
 
     /// <summary>The housekeeping settings now.</summary>
     public HousekeepingSettings HousekeepingSettings
@@ -1384,7 +1441,7 @@ public sealed class Autopilot : IHostAutomation
         _heavy.SetMax(limits.MaxHeavyJobs);
         Announce();
         await PumpAsync(ct);
-        return CommandResult.Ok($"Saved: up to {limits.MaxAgents} agents and {limits.MaxHeavyJobs} builds or test runs at once, "
+        return CommandResult.Ok($"Saved: {limits.MaxStart} Start, {limits.MaxLong} Long and {limits.MaxAuto} Auto agent slots, {limits.MaxHeavyJobs} builds or test runs at once, "
             + (limits.DailySpendLimit > 0 ? $"and {SessionCard.Money(limits.DailySpendLimit)} a day." : "and no daily spend limit."));
     }
 
@@ -1480,13 +1537,16 @@ public sealed class Autopilot : IHostAutomation
         repository.Trim().Length == 0 || RepositoryExists(repository.Trim());
 
     /// <summary>Tells every companion where things stand.</summary>
-    // The running count last sent to companions.
-    private int _announcedRunning = -1;
+    // The running counts last sent to companions, one per pool.
+    private string _announcedRunning = "";
+
+    // The running counts now, one per pool, to compare with the ones last sent.
+    private string RunningKey() => string.Join("/", Enum.GetValues<SlotPool>().Select(RunningCount));
 
     private void Announce()
     {
         var update = Update();
-        Volatile.Write(ref _announcedRunning, update.State.Running);
+        Volatile.Write(ref _announcedRunning, $"{update.State.RunningStart}/{update.State.RunningLong}/{update.State.RunningAuto}");
         _engine.Broadcast(update);
         Changed?.Invoke(this, EventArgs.Empty);
     }

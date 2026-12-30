@@ -57,7 +57,7 @@ public class EndToEndRehearsalTests
         var phone = await PairDevice("Phone", "Android");
 
         // Both see the board.
-        await WaitUntil(() => laptop.Board.GetSessionsAsync(ct).Result.Count == 12 && phone.Board.GetSessionsAsync(ct).Result.Count == 12);
+        await WaitUntil(() => laptop.Board.GetSessionsAsync(ct).Result.Count == 14 && phone.Board.GetSessionsAsync(ct).Result.Count == 14);
 
         // The phone answers the session that asks a question, and approves the waiting push.
         (await phone.Link.SendAsync(new ReplyCommand("s2", "Use the security tool"), ct)).Succeeded.Should().BeTrue();

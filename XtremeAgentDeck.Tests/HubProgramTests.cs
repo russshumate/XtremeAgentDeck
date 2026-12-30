@@ -210,7 +210,7 @@ public class HubProgramTests
         {
             var deck = Follow(link, _ => { }, ct);
             await WaitUntil(() => deck.Autopilot is not null);
-            var saved = await link.SendAsync(new SaveLimitsCommand(new LimitSettings { MaxAgents = 7 }), ct);
+            var saved = await link.SendAsync(new SaveLimitsCommand(new LimitSettings { MaxStart = 7 }), ct);
             saved.Succeeded.Should().BeTrue(saved.Message);
         }
 
@@ -221,7 +221,7 @@ public class HubProgramTests
         await using var again = new LocalHubLink(Path.Combine(Data, "hub.json"));
         var source = Follow(again, _ => { }, ct);
         await WaitUntil(() => source.Autopilot is not null);
-        source.Autopilot!.Limits.MaxAgents.Should().Be(7);
+        source.Autopilot!.Limits.MaxStart.Should().Be(7);
         source.Autopilot.Sources.Should().Contain(["Jira", "GitHub"], "triggers need the feed, Deck or no Deck");
     }
 
