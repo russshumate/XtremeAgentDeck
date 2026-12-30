@@ -133,6 +133,17 @@ Phase 6, the productivity dashboard, built the same day as Phase 5, so in a fold
 - `dashboard-phone-chart.png`: the next page: one chart per screen, with Previous and Next.
 - `high-contrast-dashboard.png`: a chart in the system's high contrast theme: filled and outlined bars tell the series apart.
 
+## 2026-12-29-settings-menu
+
+Settings' section menu stays at the top while the sections scroll under it, marks the section you are in, and takes you to the one you pick. Taken later the same day, so in a folder of its own. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI checks (`XTREMEAGENTDECK_UI_SHOTS`); the high contrast ones also with `--high-contrast`.
+
+- `settings-menu-wide-connections.png`: partway down Connections: the title bar and the menu stay put, with Connections marked.
+- `settings-menu-wide-about.png`: after choosing About in the menu: the page at About, with About marked.
+- `settings-menu-dark-connections.png` and `settings-menu-dark-about.png`: the same in the dark theme.
+- `settings-menu-phone-connections.png`: at phone width: the menu stays one row and scrolls sideways.
+- `settings-menu-phone-about.png`: About chosen at phone width: the menu has scrolled sideways to show About, marked.
+- `high-contrast-settings-menu-wide-connections.png`, `high-contrast-settings-menu-wide-about.png`, `high-contrast-settings-menu-phone-connections.png` and `high-contrast-settings-menu-phone-about.png`: the same in high contrast, with the mark in the system's text colour.
+
 ## 2026-12-29-details-and-popups
 
 Fixes to the details panel and the notifications, in a folder of their own beside the day's other shots. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI checks: the "before" ones are the checks failing on the old layout, the "after" ones are `XTREMEAGENTDECK_UI_SHOTS` pictures from the passing run.
