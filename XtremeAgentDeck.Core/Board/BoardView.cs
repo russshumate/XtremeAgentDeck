@@ -196,6 +196,10 @@ public sealed class CardView(SessionCard card) : ObservableObject
     /// <summary>The agent, after what the session cost so far: "$1.24 · Claude Code".</summary>
     public string AgentText => Card.HasCost ? $"{Card.CostText} · {Card.Agent}" : Card.Agent;
     public string ReportText => Card.ReportText;
+    public bool ShowsSlot => Card.ShowsSlot;
+    public string SlotText => Card.SlotText;
+    public bool IsOverLimit => Card.IsOverLimit;
+    public bool InSlot => Card.Slot > 0;
 
     /// <summary>
     /// What a screen reader says for the card: its title, its column and what it waits for, then the project and how
@@ -219,6 +223,11 @@ public sealed class CardView(SessionCard card) : ObservableObject
         if (card.IsArchived)
         {
             state += ", archived";
+        }
+
+        if (card.ShowsSlot)
+        {
+            state += ", " + char.ToLowerInvariant(card.SlotText[0]) + card.SlotText[1..];
         }
 
         var where = card.AgeText.Length > 0 ? $"{card.Project}, {card.AgeText} ago" : card.Project;

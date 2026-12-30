@@ -175,3 +175,12 @@ Notifications get a dock of their own at the right or the bottom edge of the win
 - `notification-dock-dark.png`: the dock at the right in the dark theme.
 - `notification-dock-phone-details.png`: on a phone, a card's details page with the notifications folded to a strip under it, never over it.
 - `notification-dock-phone-sheet.png`: the same strip opened as a sheet; the details page makes room above it.
+
+## 2026-12-30-capacity-strip
+
+A capacity strip in the board header: one dot per agent slot, up to the agent limit, so you can see at a glance whether there is room to start more work. A hollow ring is a free slot, a filled dot an agent at work, a filled square an agent stopped mid-turn on you. Each dot names its slot and session for a screen reader and in its tooltip, and leads to its card; each card holding a slot says which one. A session takes a slot only while its agent is at work or blocked on you, so an idle session whose process stays open takes none, and the strip, the limit and the "more than you allow" warning count the same sessions. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `capacity-strip.png`: six of the eight sample slots taken, three by sessions waiting on a permission or a question and three by agents at work; every card holding a slot shows its number.
+- `capacity-strip-overflow.png`: the limit lowered to three: "3 of 3 + 3 over" with a caution mark instead of more dots, three cards marked "Over the limit", and the warning banner counting the same six.
+- `capacity-strip-phone.png`: the strip at phone width, under the counts, with the slot on each card.
+- `capacity-strip-dark.png`: the dark theme, later in the run, with more sample sessions at work (9 of 12).

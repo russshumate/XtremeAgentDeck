@@ -49,6 +49,21 @@
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
             </StackPanel>
           </Grid>
+          <!-- The agent slot the session holds, matching its dot in the header's capacity strip, or that it runs over the limit. -->
+          <StackPanel Orientation="Horizontal" Spacing="5"
+                      Visibility="{Binding InSlot, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="CardSlot">
+            <Ellipse Width="7" Height="7" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Text="{Binding SlotText}" Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="5"
+                      Visibility="{Binding IsOverLimit, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="CardOverLimit">
+            <FontIcon Glyph="&#xE7BA;" FontSize="11" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+            <TextBlock Text="{Binding SlotText}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+          </StackPanel>
           <!-- What a card in Needs you waits for: blocked on you (strong) or only its turn ended (quiet). -->
           <Border Visibility="{Binding IsUrgent, Converter={StaticResource BoolToVisibility}}"
                   HorizontalAlignment="Left"
@@ -1067,6 +1082,60 @@
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    TextTrimming="CharacterEllipsis"
                    AutomationProperties.AutomationId="BoardSummary" />
+        <!-- The capacity strip: one dot per agent slot (free, running or needs you), and those running over the limit.
+             The count comes first, so the dots can wrap at a high limit and still fit at phone width. -->
+        <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6" Margin="0,2,0,0"
+              AutomationProperties.Name="{Binding CapacityName}"
+              AutomationProperties.AutomationId="CapacityStrip"
+              ToolTipService.ToolTip="{Binding CapacityName}">
+          <TextBlock Text="Slots" VerticalAlignment="Center"
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     AutomationProperties.AccessibilityView="Raw" />
+          <ItemsControl Grid.Column="2" ItemsSource="{Binding SlotDots}" IsTabStop="False" VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="CapacityDots">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <controls:WrapRow Spacing="0" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Padding="2" MinWidth="0" MinHeight="0"
+                        Background="Transparent" BorderThickness="0"
+                        IsEnabled="{Binding IsTaken}"
+                        Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenSlot}"
+                        CommandParameter="{Binding SessionId}"
+                        AutomationProperties.Name="{Binding Name}"
+                        AutomationProperties.AutomationId="CapacityDot"
+                        ToolTipService.ToolTip="{Binding Name}">
+                  <Grid Width="11" Height="11">
+                    <!-- Free: an empty ring. Running: a filled dot. Needs you: a filled square, so the shape tells too. -->
+                    <Ellipse Visibility="{Binding IsFree, Converter={StaticResource BoolToVisibility}}"
+                             Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.5" />
+                    <Ellipse Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}"
+                             Fill="{ThemeResource StatusWorkingBrush}" />
+                    <Rectangle Visibility="{Binding NeedsYou, Converter={StaticResource BoolToVisibility}}"
+                               Fill="{ThemeResource StatusNeedsYouBrush}" RadiusX="2" RadiusY="2" Margin="1" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+          <TextBlock Text="{Binding CapacityText}" VerticalAlignment="Center"
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     AutomationProperties.AccessibilityView="Raw"
+                     AutomationProperties.AutomationId="CapacityText" />
+          <FontIcon Glyph="&#xE7BA;" FontSize="12" VerticalAlignment="Center"
+                    Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                    Visibility="{Binding CapacityOverflows, Converter={StaticResource BoolToVisibility}}"
+                    ToolTipService.ToolTip="{Binding CapacityOverText}"
+                    AutomationProperties.AccessibilityView="Raw"
+                    AutomationProperties.AutomationId="CapacityOverflow" />
+          </StackPanel>
+        </Grid>
         <TextBlock Text="{Binding AgentToolWarning}"
                    Visibility="{Binding HasAgentToolWarning, Converter={StaticResource BoolToVisibility}}"
                    Style="{StaticResource CaptionTextBlockStyle}"

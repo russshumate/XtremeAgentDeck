@@ -191,6 +191,12 @@ public sealed class Autopilot : IHostAutomation
             {
                 _ = PumpAsync(CancellationToken.None).AsTask();
             }
+
+            // The count of agents running, and the warning when more run than you allow, follow the board at once.
+            if (RunningCount() != Volatile.Read(ref _announcedRunning))
+            {
+                Announce();
+            }
         };
     }
 
@@ -385,6 +391,7 @@ public sealed class Autopilot : IHostAutomation
         var guardrails = await _settings.LoadAsync(GuardrailSettings.Section, new GuardrailSettings(), ct);
         var housekeeping = await _settings.LoadAsync(HousekeepingSettings.Section, new HousekeepingSettings(), ct);
         var memory = await _memoryStore.LoadAsync(AutopilotMemory.Section, new AutopilotMemory(), ct);
+        await ReadArchivedAsync(ct);
         lock (_gate)
         {
             _triggers = triggers;
@@ -476,6 +483,7 @@ public sealed class Autopilot : IHostAutomation
             try
             {
                 await Task.Delay(TickEvery, Time, ct);
+                await ReadArchivedAsync(ct);
                 await PumpAsync(ct);
                 await FollowAsync(force: false, ct);
                 if (WorktreeKeeper is not null && Time.GetUtcNow() - Housekeeping.At >= ScanEvery)
@@ -690,14 +698,19 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>How long a just-started agent counts as running before it shows on the board.</summary>
     public TimeSpan LaunchGrace { get; init; } = TimeSpan.FromMinutes(3);
 
+    // The sessions archived on this desktop, as last read: an archived session holds no slot.
+    private IReadOnlySet<string> _archivedIds = new HashSet<string>();
+
     /// <summary>
-    /// The agents running now: every session whose agent runs or is at work, plus the ones just started that don't show
-    /// on the board yet.
+    /// The agents running now, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (at work, or stopped mid-turn on
+    /// you; never an idle session whose process stays open), plus the ones just started that don't show on the board
+    /// yet.
     /// </summary>
     public int RunningCount()
     {
         // The engine's lock is never taken while this one is held: the engine calls in here under its own.
-        var running = _engine.Running();
+        var archived = Volatile.Read(ref _archivedIds);
+        var running = _engine.Cards.Where(c => AgentSlots.HoldsSlot(archived.Contains(c.Id) ? c with { IsArchived = true } : c)).ToList();
         var onBoard = _engine.Cards.Where(c => c.Folder.Length > 0).Select(c => SameFolder(c.Folder)).ToHashSet();
         var cutoff = Time.GetUtcNow() - LaunchGrace;
         lock (_gate)
@@ -964,7 +977,8 @@ public sealed class Autopilot : IHostAutomation
                 Recent = [.. _memory.Journal.Where(e => e.At >= Time.GetUtcNow().AddDays(-3)).TakeLast(120).Reverse()],
                 Limits = _limits,
                 Guardrails = _guardrails,
-                Housekeeping = _housekeeping,
+                // The warnings are made again from the count now, not kept from the last look at the disk.
+                Housekeeping = _housekeeping with { Warnings = Automation.Housekeeping.Warnings(_housekeeping.FreeBytes, _housekeepingSettings, running, _limits.MaxAgents) },
                 HousekeepingSettings = _housekeepingSettings,
                 Running = running,
                 Queue = _memory.Queue,
@@ -1132,6 +1146,9 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>The sessions archived on this desktop, by id.</summary>
     public Func<CancellationToken, ValueTask<IReadOnlySet<string>>> ArchivedSessions { get; init; } = _ => ValueTask.FromResult<IReadOnlySet<string>>(new HashSet<string>());
 
+    /// <summary>Reads which sessions are archived again, so an archived session gives its slot back.</summary>
+    public async ValueTask ReadArchivedAsync(CancellationToken ct) => Volatile.Write(ref _archivedIds, await ArchivedSessions(ct));
+
     /// <summary>What the last look found.</summary>
     public HousekeepingReport Housekeeping
     {
@@ -1159,6 +1176,7 @@ public sealed class Autopilot : IHostAutomation
         var repositories = cards.Where(c => c.Folder.Length > 0 && !c.IsQueued).Select(c => SessionRules.RepositoryOf(c.Folder))
             .Concat(await MoreRepositories(ct)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var archived = await ArchivedSessions(ct);
+        Volatile.Write(ref _archivedIds, archived);
         var found = await Task.Run(() => keeper.Scan(repositories), ct);
         var trees = found.Select(w =>
         {
@@ -1462,9 +1480,14 @@ public sealed class Autopilot : IHostAutomation
         repository.Trim().Length == 0 || RepositoryExists(repository.Trim());
 
     /// <summary>Tells every companion where things stand.</summary>
+    // The running count last sent to companions.
+    private int _announcedRunning = -1;
+
     private void Announce()
     {
-        _engine.Broadcast(Update());
+        var update = Update();
+        Volatile.Write(ref _announcedRunning, update.State.Running);
+        _engine.Broadcast(update);
         Changed?.Invoke(this, EventArgs.Empty);
     }
 }
