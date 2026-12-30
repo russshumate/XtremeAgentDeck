@@ -9,6 +9,7 @@ public sealed partial class BoardPage : Page
     public BoardPage()
     {
         this.InitializeComponent();
+        WatchPanelSizes();
         AddHandler(KeyDownEvent, new KeyEventHandler(OnPageKeyDown), handledEventsToo: true);
         AddHandler(KeyUpEvent, new KeyEventHandler((_, e) => _controlDown &= e.Key != VirtualKey.Control), handledEventsToo: true);
 

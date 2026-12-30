@@ -195,3 +195,11 @@ A capacity strip in the board header: one dot per agent slot, up to the agent li
 - `capacity-strip-overflow.png`: the limit lowered to three: "3 of 3 + 3 over" with a caution mark instead of more dots, three cards marked "Over the limit", and the warning banner counting the same six.
 - `capacity-strip-phone.png`: the strip at phone width, under the counts, with the slot on each card.
 - `capacity-strip-dark.png`: the dark theme, later in the run, with more sample sessions at work (9 of 12).
+
+## 2026-12-30-panel-resize
+
+The side panels resize by their inside edges: the feed column, the details beside the board, and the notification dock at the right (or its top edge when docked at the bottom). Drag a handle, or reach it with Tab and move it with the arrow keys (Shift for bigger steps, Home and End for the smallest and largest size, Enter for the default); a double-click puts the panel back to its default size. The pointer shows a resize cursor and the handle a faint line, and a screen reader reads it as a splitter, such as "Resize the details panel". Each panel stays within its limits, the board always keeps room for a column, and in a smaller window the panels make way so nothing runs off the screen. The sizes are kept for the next start; pop-out windows keep their own, and on a phone the panels are pages with no handles. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `panel-resize-details.png`: the details dragged wider than their default, beside the board.
+- `panel-resize-notifications-right.png`: the details and the notification dock, both made wider, the board keeping its column.
+- `panel-resize-notifications-bottom.png`: the dock at the bottom, dragged taller.
