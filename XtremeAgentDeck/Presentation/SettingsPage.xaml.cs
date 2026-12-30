@@ -1,13 +1,30 @@
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Shapes;
+
 namespace XtremeAgentDeck.Presentation;
 
 public sealed partial class SettingsPage : Page
 {
+    /// <summary>How far under the menu a section's heading sits after a jump, and how near it counts as "in" it.</summary>
+    private const double HeadingGap = 12;
+
+    /// <summary>The section last chosen in the menu, kept while its jump scrolls; any scroll after that follows the page again.</summary>
+    private FrameworkElement? _chosen;
+    private DateTime _chosenAt;
+    private DateTime? _chosenArrivedAt;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _jumpTimer;
+
     public SettingsPage()
     {
         this.InitializeComponent();
+        Loaded += (_, _) => FollowScroll();
+        SizeChanged += (_, _) => FollowScroll();
     }
 
-    /// <summary>A section's link at the top: brings the section to the top of the page, and the focus into it.</summary>
+    /// <summary>The section the menu marks as the one you are in, by its name, such as "AboutSection".</summary>
+    public string? CurrentSection { get; private set; }
+
+    /// <summary>A section's link in the menu: brings the section's heading just under the menu, and the focus onto it.</summary>
     private void OnJump(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: string name } || FindName(name) is not FrameworkElement section
@@ -16,10 +33,184 @@ public sealed partial class SettingsPage : Page
             return;
         }
 
-        section.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = !SystemDisplay.ReduceMotion });
-        if (Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(section) is Control first)
+        _chosen = section;
+        _chosenAt = DateTime.UtcNow;
+        _chosenArrivedAt = null;
+        Mark(section);
+        if (IsAt(section))
         {
-            first.Focus(FocusState.Keyboard);
+            Arrive(section);
+        }
+        else
+        {
+            // The focus waits until the page gets there: focusing now would scroll the heading into view on its own,
+            // and cut the jump short.
+            PageScroller.ChangeView(null, OffsetOf(section), null, disableAnimation: SystemDisplay.ReduceMotion);
+            FinishJump(section);
+        }
+    }
+
+    /// <summary>
+    /// Sees the jump through: a page just opened may still be growing, so a jump can stop short of its section, and one
+    /// with no motion may land without a scroll event to say so.
+    /// </summary>
+    private void FinishJump(FrameworkElement section)
+    {
+        _jumpTimer?.Stop();
+        var timer = _jumpTimer = DispatcherQueue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(100);
+        var last = PageScroller.VerticalOffset;
+        timer.Tick += (_, _) =>
+        {
+            var waited = DateTime.UtcNow - _chosenAt;
+            if (_chosen != section || _chosenArrivedAt is not null || waited > TimeSpan.FromSeconds(2))
+            {
+                timer.Stop();
+            }
+            else if (IsAt(section))
+            {
+                timer.Stop();
+                Arrive(section);
+            }
+            else if (waited > TimeSpan.FromMilliseconds(300) && Math.Abs(PageScroller.VerticalOffset - last) < 0.5)
+            {
+                PageScroller.ChangeView(null, OffsetOf(section), null, disableAnimation: true);
+            }
+
+            last = PageScroller.VerticalOffset;
+        };
+        timer.Start();
+    }
+
+    /// <summary>The page's offset that puts a section's heading just under the menu, or as near as the page goes.</summary>
+    private double OffsetOf(FrameworkElement section) =>
+        Math.Clamp(section.TransformToVisual(Sections).TransformPoint(default).Y - HeadingGap, 0, PageScroller.ScrollableHeight);
+
+    private bool IsAt(FrameworkElement section) => Math.Abs(PageScroller.VerticalOffset - OffsetOf(section)) < 1;
+
+    private void Arrive(FrameworkElement section)
+    {
+        _chosenArrivedAt = DateTime.UtcNow;
+        FocusHeading(section);
+    }
+
+    /// <summary>Puts the focus on a section's heading, which is a Tab stop only while it has it.</summary>
+    private static void FocusHeading(FrameworkElement section)
+    {
+        if (section is Panel { Children: [Control heading, ..] })
+        {
+            heading.IsTabStop = true;
+            heading.LostFocus += OnHeadingLostFocus;
+            heading.Focus(FocusState.Keyboard);
+        }
+    }
+
+    private static void OnHeadingLostFocus(object sender, RoutedEventArgs e)
+    {
+        var heading = (Control)sender;
+        heading.LostFocus -= OnHeadingLostFocus;
+        heading.IsTabStop = false;
+    }
+
+    private void OnPageScrolled(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        // A jump passes other sections on its way: the chosen one stays marked until the page has reached it (or the jump
+        // was cut short). After that, a scroll away from it follows the page again.
+        if (_chosen is { } chosen)
+        {
+            if (IsAt(chosen))
+            {
+                if (_chosenArrivedAt is null)
+                {
+                    Arrive(chosen);
+                }
+
+                return;
+            }
+
+            if (_chosenArrivedAt is null && DateTime.UtcNow - _chosenAt < TimeSpan.FromSeconds(2))
+            {
+                return;
+            }
+
+            _chosen = null;
+        }
+
+        FollowScroll();
+    }
+
+    /// <summary>Marks the section you are in: the last one whose heading has reached the top, or the last one at the very bottom.</summary>
+    private void FollowScroll()
+    {
+        if (_chosen is not null)
+        {
+            Mark(_chosen);
+            return;
+        }
+
+        var shown = Menu.Children.OfType<FrameworkElement>()
+            .Where(link => link.Visibility == Visibility.Visible)
+            .Select(link => FindName((string)link.Tag) as FrameworkElement)
+            .OfType<FrameworkElement>()
+            .Where(section => section.Visibility == Visibility.Visible)
+            .ToList();
+        if (shown.Count == 0)
+        {
+            return;
+        }
+
+        var current = shown[0];
+        if (PageScroller.ScrollableHeight > 0 && PageScroller.VerticalOffset >= PageScroller.ScrollableHeight - 1)
+        {
+            current = shown[^1];
+        }
+        else
+        {
+            foreach (var section in shown)
+            {
+                if (section.TransformToVisual(PageScroller).TransformPoint(default).Y <= HeadingGap * 4)
+                {
+                    current = section;
+                }
+            }
+        }
+
+        Mark(current);
+    }
+
+    /// <summary>Marks a section's link as the current one, and scrolls the menu sideways to show it.</summary>
+    private void Mark(FrameworkElement section)
+    {
+        if (CurrentSection == section.Name)
+        {
+            return;
+        }
+
+        CurrentSection = section.Name;
+        foreach (var link in Menu.Children.OfType<HyperlinkButton>())
+        {
+            var isCurrent = (string)link.Tag == section.Name;
+            if (link.Content is Panel { Children: [_, Rectangle mark] })
+            {
+                mark.Opacity = isCurrent ? 1 : 0;
+            }
+
+            AutomationProperties.SetItemStatus(link, isCurrent ? "Current section" : "");
+            if (isCurrent && link.ActualWidth > 0)
+            {
+                var left = link.TransformToVisual(Menu).TransformPoint(default).X;
+                var right = left + link.ActualWidth;
+                var view = MenuScroller.HorizontalOffset;
+                var width = MenuScroller.ViewportWidth;
+                if (left < view)
+                {
+                    MenuScroller.ChangeView(left, null, null, disableAnimation: SystemDisplay.ReduceMotion);
+                }
+                else if (right > view + width)
+                {
+                    MenuScroller.ChangeView(right - width, null, null, disableAnimation: SystemDisplay.ReduceMotion);
+                }
+            }
         }
     }
 }

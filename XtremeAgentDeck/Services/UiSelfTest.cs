@@ -415,6 +415,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             var width = ((FrameworkElement)window.Content!).ActualWidth;
             var over = All(window.Content!).OfType<Control>()
                 .Where(c => IsInteractive(c) && IsVisible(c) && c.ActualWidth > 0 && !IsPartOfAnother(c))
+                .Where(c => !IsInside(c, "SettingsMenuScroller")) // the section menu scrolls sideways on purpose
                 .Where(c => c.TransformToVisual(window.Content!).TransformPoint(new Windows.Foundation.Point(c.ActualWidth, 0)).X > width + 1)
                 .Select(Describe).Distinct().ToList();
             Same(string.Join(", ", over), "", "controls running off a phone-wide screen");
@@ -428,6 +429,83 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings again");
             Invoke("SettingsBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
+        await Check("The Settings menu stays in view while the sections scroll, marks the one you are in, and takes you to the one you pick, also on a phone", async () =>
+        {
+            Invoke("SettingsButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings to be ready");
+            await WaitFor(() => IsShown("ConnectionsSection") && IsShown("AboutSection"), "the sections");
+            var page = All(window.Content!).OfType<Presentation.SettingsPage>().Single();
+            await WaitFor(() => page.CurrentSection == "ConnectionsSection", "Connections marked at the top");
+
+            await MenuTakesYouToAbout("wide");
+
+            // The other theme: the mark under the current section shows in it too.
+            if (!SystemDisplay.Current.HighContrast)
+            {
+                var root = (FrameworkElement)window.Content!;
+                var before = root.ActualTheme;
+                Invoke("SettingsThemeButton");
+                await WaitFor(() => root.ActualTheme != before, "the theme to switch");
+                await MenuTakesYouToAbout(root.ActualTheme == ElementTheme.Dark ? "dark" : "light");
+                Invoke("SettingsThemeButton");
+                await WaitFor(() => root.ActualTheme == before, "the theme to switch back");
+            }
+
+            await ResizeAsync(420, 860);
+            await Task.Delay(400);
+            var menu = One<FrameworkElement>("SettingsJumps");
+            Same(menu.ActualHeight < 60, true, "the menu in one row on a phone");
+            Same(One<ScrollViewer>("SettingsMenuScroller").ScrollableWidth > 0, true, "the menu scrolling sideways on a phone");
+            await MenuTakesYouToAbout("phone");
+            await ResizeAsync(1440, 900);
+
+            Invoke("SettingsBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+
+            async Task MenuTakesYouToAbout(string layout)
+            {
+                // Partway down Connections: the menu is still on screen, and marks Connections.
+                var scroller = One<ScrollViewer>("SettingsScroller");
+                var connections = One<FrameworkElement>("ConnectionsSection");
+                var down = connections.TransformToVisual((UIElement)scroller.Content).TransformPoint(default).Y + connections.ActualHeight / 2;
+                scroller.ChangeView(null, down, null, disableAnimation: true);
+                await WaitFor(() => Math.Abs(scroller.VerticalOffset - down) < 2, "the page partway down Connections");
+                await WaitFor(() => page.CurrentSection == "ConnectionsSection", "Connections marked partway down it");
+                var menuBottom = MenuBottom();
+                Same(menuBottom > 0 && menuBottom < 220, true, $"the menu on screen partway down Connections ({layout}, bottom at {menuBottom:0})");
+                Same(connections.TransformToVisual(window.Content!).TransformPoint(default).Y < menuBottom, true, $"Connections scrolled under the menu ({layout})");
+                await Shot($"settings-menu-{layout}-connections");
+
+                // About, from the menu: its heading just under the menu, marked, and with the focus.
+                var about = One<Panel>("SettingsJumps").Children.OfType<HyperlinkButton>().Single(b => (string)b.Tag == "AboutSection");
+                new Microsoft.UI.Xaml.Automation.Peers.HyperlinkButtonAutomationPeer(about).Invoke();
+                await WaitFor(() => page.CurrentSection == "AboutSection"
+                    && FocusManager.GetFocusedElement(window.Content!.XamlRoot!) is ContentControl { Content: "About" } f && IsInside(f, "AboutSection"), $"the focus on the About heading ({layout})");
+                var heading = (FrameworkElement)FocusManager.GetFocusedElement(window.Content!.XamlRoot!)!;
+                // About is the last section, and short: the page may stop at its bottom before About reaches the menu.
+                await WaitFor(() => heading.TransformToVisual(window.Content!).TransformPoint(default).Y is var y && y >= MenuBottom()
+                    && (Math.Abs(y - MenuBottom() - 12) < 4
+                        || (scroller.VerticalOffset >= scroller.ScrollableHeight - 1 && y + heading.ActualHeight < ((FrameworkElement)window.Content!).ActualHeight)),
+                    $"About's heading just under the menu ({layout})");
+                var top = heading.TransformToVisual(window.Content!).TransformPoint(default).Y;
+                Console.WriteLine($"About's heading at {top:0}, the menu's bottom at {MenuBottom():0} ({layout}).");
+                Same(about.TransformToVisual(window.Content!).TransformPoint(new Windows.Foundation.Point(about.ActualWidth, 0)).X <= ((FrameworkElement)window.Content!).ActualWidth + 1, true, $"the About link in view in the menu ({layout})");
+                Same(AutomationProperties.GetItemStatus(about), "Current section", $"About read out as the current section ({layout})");
+                NoNameless($"Settings ({layout})");
+                await Shot($"settings-menu-{layout}-about");
+
+                // Scrolling back up follows the page again.
+                scroller.ChangeView(null, 0, null, disableAnimation: true);
+                await WaitFor(() => page.CurrentSection == "ConnectionsSection", $"Connections marked again at the top ({layout})");
+            }
+
+            double MenuBottom()
+            {
+                var menuScroller = One<FrameworkElement>("SettingsMenuScroller");
+                return menuScroller.TransformToVisual(window.Content!).TransformPoint(new Windows.Foundation.Point(0, menuScroller.ActualHeight)).Y;
+            }
         });
 
         await Check("The feed, a card's details, the board and the approvals pop out into windows of their own, stay live, are remembered, and come back when closed", async () =>
