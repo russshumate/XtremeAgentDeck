@@ -143,3 +143,12 @@ Settings' section menu stays at the top while the sections scroll under it, mark
 - `settings-menu-phone-connections.png`: at phone width: the menu stays one row and scrolls sideways.
 - `settings-menu-phone-about.png`: About chosen at phone width: the menu has scrolled sideways to show About, marked.
 - `high-contrast-settings-menu-wide-connections.png`, `high-contrast-settings-menu-wide-about.png`, `high-contrast-settings-menu-phone-connections.png` and `high-contrast-settings-menu-phone-about.png`: the same in high contrast, with the mark in the system's text colour.
+
+## 2026-12-29-app-icon
+
+The new app icon and splash screen: two crossed cards and an orange dot, the orange the board uses for "needs you", on navy. In a folder of its own, so the day's other shots stay as they were. None of these shows any sessions or data.
+
+- `icon-sizes-light-dark.png`: the desktop `icon.ico` from the build at 16, 32 and 256 pixels, actual size and zoomed, on light and dark backgrounds. The file now holds 16, 24, 32, 48, 64 and 256 pixel images, so Windows doesn't have to shrink or blow up one size.
+- `mobile-masks.png`: the generated Android and iOS icons cut to the shapes those systems use: Android's round and rounded-square masks, the full Android layer with the part a launcher shows, iOS's rounded corners, and the older Android icon. Nothing of the X is cut off.
+- `title-bar.png`: the window's title bar on the desktop, from the app running with the sample sessions, enlarged three times.
+- `splash-desktop.png`: the generated splash image drawn on its new navy background at window size. A drawing of the build's output, not a screenshot of the app.
