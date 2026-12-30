@@ -23,67 +23,18 @@ public interface ISessionOpener
 /// <summary>Runs a program to its end, for the opener; a fake stands in for it in tests.</summary>
 public interface IProcessRunner
 {
-    /// <summary>Runs it and returns its exit code and what it wrote; null when it couldn't be started.</summary>
+    /// <summary>
+    /// Runs it and returns its exit code and what it wrote; null when it couldn't be started. The exit code is
+    /// <see cref="TerminalProcessRunner.StillRunning"/> when it hadn't ended in the time allowed.
+    /// </summary>
     Task<(int ExitCode, string Output)?> RunAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken ct);
-}
-
-/// <summary>Runs programs for real, with no window of their own.</summary>
-public sealed class SystemProcessRunner : IProcessRunner
-{
-    public async Task<(int ExitCode, string Output)?> RunAsync(ProcessStartInfo start, TimeSpan timeout, CancellationToken ct)
-    {
-        start.UseShellExecute = false;
-        start.CreateNoWindow = true;
-        start.RedirectStandardOutput = true;
-        start.RedirectStandardError = true;
-        try
-        {
-            using var process = Process.Start(start);
-            if (process is null)
-            {
-                return null;
-            }
-
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var output = process.StandardOutput.ReadToEndAsync(limit.Token);
-            var error = process.StandardError.ReadToEndAsync(limit.Token);
-            limit.CancelAfter(timeout);
-            try
-            {
-                await process.WaitForExitAsync(limit.Token);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                // Still running after the time allowed: it opened what it was asked to, and stays.
-                return (0, "");
-            }
-
-            // A program it started (Claude Desktop) can keep the output pipes open after it ends: read what is
-            // there for a moment, then go on without the rest.
-            var said = "";
-            try
-            {
-                await Task.WhenAll(output, error).WaitAsync(TimeSpan.FromSeconds(2), ct);
-                said = (output.Result + "\n" + error.Result).Trim();
-            }
-            catch (Exception e) when (e is TimeoutException or OperationCanceledException && !ct.IsCancellationRequested)
-            {
-                limit.Cancel();
-            }
-
-            return (process.ExitCode, said);
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            return null;
-        }
-    }
 }
 
 /// <summary>
 /// Opens Claude Code sessions in Claude Desktop with <c>claude --desktop --resume &lt;id&gt;</c>, from the session's
-/// folder: Claude Desktop comes up with the session, ready to type, whether it ended or not. A session that still
-/// runs in a terminal stays there; and one Claude Desktop can't take is offered a terminal instead.
+/// folder: Claude Desktop comes up with the session, ready to type, whether it ended or not. The command only does
+/// this from a terminal, so the real runner (<see cref="TerminalProcessRunner"/>) gives it a hidden one. A session
+/// that still runs in a terminal stays there; and one Claude Desktop can't take is offered a terminal instead.
 /// </summary>
 public sealed class ClaudeDesktopOpener(IProcessRunner runner, ClaudeCodeLauncher launcher, string command = "claude") : ISessionOpener
 {
@@ -133,6 +84,13 @@ public sealed class ClaudeDesktopOpener(IProcessRunner runner, ClaudeCodeLaunche
         if (run.Value.ExitCode == 0)
         {
             return new OpenResult(true, $"Opened \u201C{session.Title}\u201D in Claude Desktop.");
+        }
+
+        if (run.Value.ExitCode == TerminalProcessRunner.StillRunning)
+        {
+            return new OpenResult(false,
+                "Claude Code didn't finish opening it in Claude Desktop in time. If it isn't there, it can be picked up in a terminal instead.",
+                OffersTerminal: true);
         }
 
         var said = run.Value.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "";

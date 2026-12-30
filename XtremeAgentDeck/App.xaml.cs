@@ -128,7 +128,7 @@ public partial class App : Application
                     // Opening a session in Claude Desktop happens on the desktop that runs it.
                     services.AddSingleton<ISessionOpener>(_ => IsCompanionMode() && !IsLocalHubMode() ? new NoSessionOpener()
                         : IsSampleMode() ? new SampleSessionOpener()
-                        : new ClaudeDesktopOpener(new SystemProcessRunner(), new ClaudeCodeLauncher()));
+                        : new ClaudeDesktopOpener(new TerminalProcessRunner(), new ClaudeCodeLauncher()));
                     services.AddSingleton(sp => sp.GetRequiredService<HostRuntime>().Hub?.Remote ?? new RemoteAccess(
                         engine: null, isSample: false, sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<ISecretStore>(), sp.GetRequiredService<TimeProvider>()));
                     services.AddSingleton<DeckNotifications>();

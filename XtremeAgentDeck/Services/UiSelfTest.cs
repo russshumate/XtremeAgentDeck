@@ -124,6 +124,29 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
+        await Check("Notifications never cover the open details, beside the board or on a phone, and come back when they close", async () =>
+        {
+            await ResizeAsync(1440, 900);
+            InvokeCard("Keep tokens in the system's secure store");
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("ReplyBox") && IsShown("SendReplyButton"), "the details with a reply box");
+            var board = ((BoardViewModel)One<FrameworkElement>("DetailsPanel").DataContext).Model;
+            board.Notices.Stack.Add([
+                new DeckNotification("ui-check-1", NotificationKind.Finished, "A check: first", "Laid out so it never covers the details.", DateTimeOffset.Now),
+                new DeckNotification("ui-check-2", NotificationKind.Failed, "A check: second", "Two of them, to make the stack tall.", DateTimeOffset.Now),
+            ]);
+            await WaitFor(() => Find("NotificationDismissButton").Count() >= 2, "the notifications");
+            await WaitFor(() => !NotificationsCoverDetails(), "the notifications to sit beside the details panel");
+            await Shot("notifications-beside-details");
+            await ResizeAsync(420, 860);
+            await WaitFor(() => IsShown("ReplyBox") && !NotificationsCoverDetails(), "the details page over the notifications at phone width");
+            await Shot("notifications-phone-details");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+            await WaitFor(() => Find("NotificationDismissButton").Count() >= 2, "the notifications to show again");
+            await ResizeAsync(1440, 900);
+            await ClearNotificationsAsync();
+        });
+
         await Check("The Feed column lists open tickets with no session, mail that needs you and teammates' messages, with filters", async () =>
         {
             // Two of the seven sample tickets have sessions on the board (DECK-23 by its branch, DECK-26 by its link);
@@ -246,6 +269,23 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("InboxPanel"), "the inbox to close");
             await WaitFor(() => Find("CardReport").Any(e => e.DataContext is CardView { ReportText: "Ready to ship" }), "its report");
             await Shot("card-started-on-its-own");
+        });
+
+        await Check("The details title keeps a line on its own, with every button in view, beside the board and on a phone", async () =>
+        {
+            // The card the check above started has the most buttons, being finished in a worktree: Pop out, Shelve, Open,
+            // Tidy up and archive, Archive. The window is made wide enough for the details to open beside the board.
+            await ResizeAsync(1440, 900);
+            InvokeCard("Show the daily spend in the header");
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("TidyUpButton") && IsShown("ArchiveButton"), "the details, with their buttons");
+            await WaitFor(DetailsHeaderFits, "the title on one line, and the buttons inside the panel");
+            await Shot("details-header-beside");
+            await ResizeAsync(420, 860);
+            await WaitFor(() => IsShown("DetailsPanel") && DetailsHeaderFits(), "the title on one line at phone width, and the buttons on screen");
+            await Shot("details-header-phone");
+            await ResizeAsync(1440, 900);
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
         await Check("A ticket to summarize is read first, then waits for your go-ahead", async () =>
@@ -1139,6 +1179,86 @@ public sealed class UiSelfTest(Window window, string reportPath)
         return All(root).OfType<Controls.BarChart>().Where(IsVisible).Select(c => Controls.BarChart.Unwrap(c.Chart)).FirstOrDefault(c => c is not null)
             ?? throw new UiCheckFailed($"No chart drawn in \u201C{section}\u201D.");
     }
+
+    /// <summary>
+    /// True when the details title has the width it needs for one line, and every button under it is inside the panel.
+    /// </summary>
+    private bool DetailsHeaderFits()
+    {
+        var title = One<TextBlock>("DetailsTitle");
+        var oneLine = new TextBlock { Text = title.Text, FontSize = title.FontSize, FontWeight = title.FontWeight, FontFamily = title.FontFamily };
+        oneLine.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        if (title.ActualWidth + 1 < oneLine.DesiredSize.Width || title.ActualHeight > oneLine.DesiredSize.Height * 1.5)
+        {
+            throw new UiCheckFailed($"The title has {title.ActualWidth:0}\u00D7{title.ActualHeight:0}; one line needs {oneLine.DesiredSize.Width:0}\u00D7{oneLine.DesiredSize.Height:0}.");
+        }
+
+        var panel = Bounds(One<FrameworkElement>("DetailsPanel"));
+        foreach (var button in All(One<FrameworkElement>("DetailsButtons")).OfType<Button>().Where(b => IsVisible(b) && b.ActualWidth > 0))
+        {
+            var box = Bounds(button);
+            if (box.Left < panel.Left - 1 || box.Right > panel.Right + 1)
+            {
+                throw new UiCheckFailed($"\u201C{AutomationProperties.GetName(button)}\u201D runs out of the details panel.");
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// True when a notification overlaps the open details panel and is drawn over it, which would hide its reply box
+    /// and Reply button.
+    /// </summary>
+    private bool NotificationsCoverDetails()
+    {
+        var panel = One<FrameworkElement>("DetailsPanel");
+        var details = Bounds(panel);
+        return Find("NotificationDismissButton").Select(d => VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(d))).OfType<FrameworkElement>().Any(notification =>
+        {
+            var box = Bounds(notification);
+            return box.Left < details.Right && box.Right > details.Left && box.Top < details.Bottom && box.Bottom > details.Top
+                && DrawnOver(notification, panel);
+        });
+    }
+
+    /// <summary>
+    /// True when the first element is drawn over the second: of the branches of the panel they first share, the one
+    /// with the higher z-index wins, or on a tie the one that comes later.
+    /// </summary>
+    private static bool DrawnOver(DependencyObject over, DependencyObject under)
+    {
+        static List<DependencyObject> Chain(DependencyObject node)
+        {
+            var chain = new List<DependencyObject>();
+            for (var n = node; n is not null; n = VisualTreeHelper.GetParent(n))
+            {
+                chain.Insert(0, n);
+            }
+
+            return chain;
+        }
+
+        var a = Chain(over);
+        var b = Chain(under);
+        var shared = 0;
+        while (shared < a.Count && shared < b.Count && ReferenceEquals(a[shared], b[shared]))
+        {
+            shared++;
+        }
+
+        if (shared == 0 || shared == a.Count || shared == b.Count || a[shared - 1] is not Panel parent)
+        {
+            return shared == b.Count;
+        }
+
+        var (branchA, branchB) = ((UIElement)a[shared], (UIElement)b[shared]);
+        var (zA, zB) = (Canvas.GetZIndex(branchA), Canvas.GetZIndex(branchB));
+        return zA != zB ? zA > zB : parent.Children.IndexOf(branchA) > parent.Children.IndexOf(branchB);
+    }
+
+    private Windows.Foundation.Rect Bounds(FrameworkElement element) =>
+        element.TransformToVisual((UIElement)window.Content!).TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight));
 
     /// <summary>Dismisses the notifications left on screen by earlier checks, so a picture shows what is under them.</summary>
     private async Task ClearNotificationsAsync()
