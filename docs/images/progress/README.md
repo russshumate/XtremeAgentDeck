@@ -176,6 +176,17 @@ Notifications get a dock of their own at the right or the bottom edge of the win
 - `notification-dock-phone-details.png`: on a phone, a card's details page with the notifications folded to a strip under it, never over it.
 - `notification-dock-phone-sheet.png`: the same strip opened as a sheet; the details page makes room above it.
 
+## 2026-12-30-conversation
+
+A session's details now show its conversation like a chat, instead of a list of messages and a timeline of every step. Your prompts are bubbles on the right; the agent's replies are text on the left with their markdown (bold, inline code, code blocks, lists, links); each run of tool calls folds into one quiet line such as "Searched twice, read 3 files" that opens to list the calls, with a failed call kept in view. Each turn has its time, and a screen reader hears each one as who said it and when. The details open at the end of the conversation and follow it as the session goes on, unless you have scrolled up to read. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI checks with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `conversation-beside-board.png`: a working session's details, at the end of its conversation: a run with its failed call in view, a code block, a list and a link.
+- `conversation-tool-run-open.png`: the same run opened, every call listed with what it did, the failed one marked.
+- `conversation-phone.png`: on a phone, the details page opens at the end of the conversation, with the wait as a quiet note.
+- `conversation-other-theme.png`: the conversation beside the board in the dark theme.
+- `conversation-popped-out.png`: the details in a window of their own: your prompt as a bubble, the agent's name and time over its reply, its numbered plan and folded runs.
+- `conversation-show-earlier.png`: a long session opens at its latest 30 turns, with Show earlier turns at the top.
+
 ## 2026-12-30-capacity-strip
 
 A capacity strip in the board header: one dot per agent slot, up to the agent limit, so you can see at a glance whether there is room to start more work. A hollow ring is a free slot, a filled dot an agent at work, a filled square an agent stopped mid-turn on you. Each dot names its slot and session for a screen reader and in its tooltip, and leads to its card; each card holding a slot says which one. A session takes a slot only while its agent is at work or blocked on you, so an idle session whose process stays open takes none, and the strip, the limit and the "more than you allow" warning count the same sessions. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.

@@ -128,6 +128,75 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
+        await Check("A session's conversation reads like a chat: your prompts in bubbles on the right, the agent's words with their markdown, each run of tool calls one line that opens, failures in view, the end in view on open", async () =>
+        {
+            await ClearNotificationsAsync();
+            await ResizeAsync(1440, 900);
+            InvokeCard("Arrow keys move between cards");
+            await WaitFor(() => IsShown("DetailsPanel") && Find("YouBubble").Any() && Find("AgentTurn").Any() && Find("ToolRunButton").Any(), "the conversation");
+            var view = DetailsViews(window).First();
+            await WaitFor(() => EndInView(view), "the end of the conversation in view on open");
+            await Shot("conversation-beside-board");
+
+            // Your prompts sit on the right, the agent's words on the left.
+            var turns = One<ItemsControl>("ConversationTurns");
+            var bubble = Find("YouBubble").First();
+            var words = Find("AgentText").First();
+            Same(Left(bubble, turns) > 40, true, "your prompt away from the left edge");
+            Same(Math.Abs(Left(bubble, turns) + bubble.ActualWidth - turns.ActualWidth) < 2, true, "your prompt against the right edge");
+            Same(Left(words, turns) < 2, true, "the agent's words at the left edge");
+
+            // Markdown: bold, inline code, a code block, a list and a link, not their marks.
+            var texts = All(turns).OfType<TextBlock>().ToList();
+            Same(texts.Any(t => t.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(r => r.Text == "agent-deck" && r.FontWeight.Weight >= 600)), true, "bold words");
+            Same(texts.Any(t => t.Text.Contains("Passed!  - Failed: 0", StringComparison.Ordinal)), true, "a code block");
+            Same(texts.Any(t => t.Inlines.OfType<Microsoft.UI.Xaml.Documents.Hyperlink>().Any()), true, "a link");
+            Same(texts.Any(t => t.Text.Contains("**", StringComparison.Ordinal) || t.Text.Contains("```", StringComparison.Ordinal)), false, "markdown marks left in the text");
+
+            // Tool calls: one line per run, saying what was done; the failed call shows while its run is folded.
+            var summaries = Find("ToolRunSummary").OfType<TextBlock>().Select(t => t.Text).ToList();
+            Same(summaries.Contains("Searched twice, read 3 files"), true, $"the first run summed up ({string.Join("; ", summaries)})");
+            const string Second = "Edited 3 files, ran 2 commands, read 1 file, 1 failed";
+            Same(summaries.Contains(Second), true, "the second run summed up, with its failure");
+            var run = Find("ToolRun").First(r => All(r).OfType<TextBlock>().Any(t => t.Text == Second));
+            Same(StepsIn(run), 1, "only the failed call in view while the run is folded");
+            Same(All(run).OfType<TextBlock>().Any(t => t.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(r => r.Text.Trim() == "Failed")), true, "the failed call marked");
+            var button = All(run).OfType<Button>().First();
+            Same(button.IsTabStop && button.IsEnabled, true, "the run reached by keyboard");
+            Press(button);
+            await WaitFor(() => StepsIn(run) == 6, "every call of the run, opened");
+            Same(AutomationProperties.GetName(button), Second + ". Press to fold them", "the opened run's name");
+            await Shot("conversation-tool-run-open", "ToolRun");
+            Press(button);
+            await WaitFor(() => StepsIn(run) == 1, "the run folded again");
+
+            // Each turn is read as who said it and when; every control has a name.
+            var names = Find("TurnTime").Select(AutomationProperties.GetName).ToList();
+            Same(names.Count >= 2 && names.All(n => n.StartsWith("You, ", StringComparison.Ordinal) || n.StartsWith("Claude Code, ", StringComparison.Ordinal)), true,
+                $"turns named for who and when ({string.Join("; ", names)})");
+            Same(Find("TurnTime").All(t => AutomationProperties.GetHeadingLevel(t) == Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level4), true, "turns as headings to jump between");
+            NoNameless("the conversation");
+
+            // As the session goes on, the end stays in view; scrolled up to read, the view stays put.
+            var count = turns.Items.Count;
+            await TypeReplyAsync("Keep the arrow keys inside the lane.");
+            await WaitFor(() => One<Button>("SendReplyButton").Command is { } send && send.CanExecute(null), "Reply to be ready");
+            Invoke("SendReplyButton");
+            await WaitFor(() => turns.Items.Count == count + 2, "your reply and the answer in the conversation");
+            await WaitFor(() => EndInView(view), "the end still in view after the answer");
+            var scroller = (ScrollViewer)All(view).OfType<FrameworkElement>().First(e => AutomationProperties.GetAutomationId(e) == "DetailsScroller");
+            scroller.ChangeView(null, 0, null, disableAnimation: true);
+            await WaitFor(() => scroller.VerticalOffset < 1 && !view.FollowsEnd, "the view scrolled up to read");
+            await TypeReplyAsync("And on the phone too.");
+            await WaitFor(() => One<Button>("SendReplyButton").Command is { } send && send.CanExecute(null), "Reply to be ready again");
+            Invoke("SendReplyButton");
+            await WaitFor(() => turns.Items.Count == count + 4, "the next answer in the conversation");
+            await Task.Delay(500);
+            Same(scroller.VerticalOffset < 1, true, "the view left where you were reading");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
         await Check("Archiving a session frees its slot", async () =>
         {
             InvokeCard("Publish the relay image");
@@ -176,6 +245,76 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Same(string.Join(", ", off), "", "parts of the strip off a phone-wide screen");
             await Shot("capacity-strip-phone");
             await ResizeAsync(1440, 900);
+        });
+
+        await Check("A long conversation opens at its latest turns, and shows the earlier ones when asked", async () =>
+        {
+            InvokeCard("Keep unchanged cards on screen when the board updates");
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("ShowEarlierButton"), "the latest turns, with Show earlier");
+            var view = DetailsViews(window).First();
+            var conversation = One<Controls.ConversationView>("DetailsConversation");
+            Same(conversation.Count.Shown, Controls.ConversationView.PageSize, "turns built at first");
+            Same(conversation.Count.All > Controls.ConversationView.PageSize, true, "a long conversation");
+            await WaitFor(() => EndInView(view), "the end of the long conversation in view");
+            await Shot("conversation-show-earlier", "ShowEarlierButton");
+            Invoke("ShowEarlierButton");
+            await WaitFor(() => conversation.Count.Shown == conversation.Count.All && !IsShown("ShowEarlierButton"), "every turn, once asked");
+            Same(Find("YouBubble").Count(), 21, "every prompt of the long session");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
+        await Check("The conversation reads the same on a phone: bubbles on the right, the end in view on open", async () =>
+        {
+            await ResizeAsync(420, 860);
+            InvokeCard("Feed panel beside the board");
+            await WaitFor(() => IsShown("DetailsPanel") && Find("YouBubble").Any() && Find("ToolRunButton").Any(), "the conversation at phone width");
+            var view = DetailsViews(window).First();
+            await WaitFor(() => EndInView(view), "the end of the conversation in view on open");
+            var turns = One<ItemsControl>("ConversationTurns");
+            var bubble = Find("YouBubble").Last();
+            Same(Math.Abs(Left(bubble, turns) + bubble.ActualWidth - turns.ActualWidth) < 2, true, "your prompt against the right edge");
+            Same(turns.ActualWidth <= 420, true, "the conversation inside the screen");
+            Same(Find("TurnNote").Any(n => All(n).OfType<TextBlock>().Any(t => t.Text == "Waiting for you")), true, "the wait as a quiet note");
+            NoNameless("the conversation on a phone");
+            await Shot("conversation-phone");
+            await ResizeAsync(1440, 900);
+
+            // In the other theme the bubble takes that theme's colours.
+            if (!SystemDisplay.Current.HighContrast)
+            {
+                var root = (FrameworkElement)window.Content!;
+                var before = root.ActualTheme;
+                await WaitFor(() => Find("YouBubble").Any(), "the conversation beside the board");
+                var colour = ((Microsoft.UI.Xaml.Media.SolidColorBrush)((Border)Find("YouBubble").Last()).Background).Color;
+                Invoke("ThemeToggleButton");
+                await WaitFor(() => root.ActualTheme != before, "the theme to switch");
+                await WaitFor(() => ((Microsoft.UI.Xaml.Media.SolidColorBrush)((Border)Find("YouBubble").Last()).Background).Color != colour, "the bubble in the other theme's colours");
+                await Shot("conversation-other-theme");
+                Invoke("ThemeToggleButton");
+                await WaitFor(() => root.ActualTheme == before, "the theme to switch back");
+            }
+
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
+        await Check("The conversation reads the same in the details' own window, with its end in view", async () =>
+        {
+            var pops = PopOutWindows.Current ?? throw new UiCheckFailed("No pop-out windows on this desktop.");
+            InvokeCard("Publish the relay image");
+            await WaitFor(() => IsShown("DetailsPanel") && One<Button>("PopOutDetailsButton").Command is { } c && c.CanExecute("details"), "the details beside the board");
+            Invoke("PopOutDetailsButton");
+            await WaitFor(() => pops.Open.ContainsKey("details") && !IsShown("DetailsPanel"), "the details in a window of their own");
+            var other = pops.Open["details"];
+            await WaitFor(() => In(other).Any(e => AutomationProperties.GetAutomationId(e) == "YouBubble")
+                && In(other).Any(e => AutomationProperties.GetAutomationId(e) == "ToolRunButton"), "the conversation there");
+            var view = DetailsViews(other).First();
+            await WaitFor(() => EndInView(view), "the end of the conversation in view there");
+            await Shot("conversation-popped-out", root: other.Content);
+            pops.Close("details");
+            await WaitFor(() => !pops.Open.ContainsKey("details"), "the details window to close");
+            await WaitFor(() => pops.Saved.Windows.Count == 0, "the window forgotten");
         });
 
         await Check("A finished session is reviewed in the app, also at phone width: diff, approve and merge, send back", async () =>
@@ -1313,6 +1452,36 @@ public sealed class UiSelfTest(Window window, string reportPath)
             return null;
         }
     }
+
+    // ── A session's conversation ──
+
+    /// <summary>The details views a window shows.</summary>
+    private static List<Controls.SessionDetailsView> DetailsViews(Window on) =>
+        on.Content is null ? [] : [.. All(on.Content).OfType<Controls.SessionDetailsView>().Where(IsVisible)];
+
+    /// <summary>True when the end of the conversation's last turn shows at the bottom of the details.</summary>
+    private static bool EndInView(Controls.SessionDetailsView view)
+    {
+        var scroller = All(view).OfType<ScrollViewer>().FirstOrDefault(s => AutomationProperties.GetAutomationId(s) == "DetailsScroller");
+        var turns = All(view).OfType<ItemsControl>().FirstOrDefault(i => AutomationProperties.GetAutomationId(i) == "ConversationTurns");
+        if (scroller is null || turns is null || turns.Items.Count == 0 || scroller.ActualHeight <= 0
+            || turns.ContainerFromIndex(turns.Items.Count - 1) is not FrameworkElement last || last.ActualHeight <= 0)
+        {
+            return false;
+        }
+
+        // The end of the last turn sits at the bottom of the view: below it, at most a finished session's review.
+        var bottom = last.TransformToVisual(scroller).TransformPoint(new Windows.Foundation.Point(0, last.ActualHeight)).Y;
+        return bottom > scroller.ActualHeight - 80 && bottom <= scroller.ActualHeight + 1;
+    }
+
+    /// <summary>How far an element sits from the left of another.</summary>
+    private static double Left(FrameworkElement element, FrameworkElement of) =>
+        element.TransformToVisual(of).TransformPoint(new Windows.Foundation.Point(0, 0)).X;
+
+    /// <summary>The tool calls in view in a run.</summary>
+    private static int StepsIn(FrameworkElement run) =>
+        All(run).OfType<FrameworkElement>().Count(e => AutomationProperties.GetAutomationId(e) == "ToolStep" && IsVisible(e));
 
     // ── Windows of their own ──
 

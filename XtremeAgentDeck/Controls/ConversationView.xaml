@@ -1,0 +1,149 @@
+<UserControl x:Class="XtremeAgentDeck.Controls.ConversationView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:XtremeAgentDeck.Controls"
+             xmlns:converters="using:XtremeAgentDeck.Converters"
+             IsTabStop="False">
+  <!-- A session's conversation, read like a chat. Set Turns and SessionId; the view keeps its own state. -->
+  <UserControl.Resources>
+    <converters:BoolToVisibilityConverter x:Key="BoolToVisibility" />
+
+    <!-- One tool call of an open run; a failed one is marked, and stays in view while the run is folded. -->
+    <DataTemplate x:Key="StepTemplate">
+      <Grid ColumnDefinitions="18,*" ColumnSpacing="6" Padding="0,2"
+            ToolTipService.ToolTip="{Binding TimeText}"
+            AutomationProperties.Name="{Binding Name}"
+            AutomationProperties.AutomationId="ToolStep">
+        <FontIcon Glyph="{Binding Glyph}" FontSize="12" Margin="0,2,0,0" VerticalAlignment="Top"
+                  Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                  Visibility="{Binding Succeeded, Converter={StaticResource BoolToVisibility}}" />
+        <FontIcon Glyph="{Binding Glyph}" FontSize="12" Margin="0,2,0,0" VerticalAlignment="Top"
+                  Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                  Visibility="{Binding Failed, Converter={StaticResource BoolToVisibility}}" />
+        <TextBlock Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True">
+          <Run Text="{Binding Text}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+          <Run Text="{Binding FailedText}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+        </TextBlock>
+      </Grid>
+    </DataTemplate>
+
+    <!-- The agent's words. -->
+    <DataTemplate x:Key="TextPartTemplate">
+      <controls:MarkdownView Markdown="{Binding Text}" IsMuted="{Binding IsMuted}" AutomationProperties.AutomationId="AgentText" />
+    </DataTemplate>
+
+    <!-- A run of tool calls: one quiet line that opens to list them. -->
+    <DataTemplate x:Key="ToolsPartTemplate">
+      <StackPanel Spacing="2" AutomationProperties.AutomationId="ToolRun">
+        <Button Click="OnToggleRun"
+                HorizontalAlignment="Left" Padding="6,3" Margin="-6,0,0,0"
+                Background="Transparent" BorderThickness="0"
+                ToolTipService.ToolTip="{Binding ToolTip}"
+                AutomationProperties.Name="{Binding Name}"
+                AutomationProperties.ItemStatus="{Binding ExpandState}"
+                AutomationProperties.AutomationId="ToolRunButton">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <FontIcon Glyph="{Binding Chevron}" FontSize="10" VerticalAlignment="Top" Margin="0,3,0,0"
+                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock Grid.Column="1" Text="{Binding Text}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       AutomationProperties.AutomationId="ToolRunSummary" />
+          </Grid>
+        </Button>
+        <ItemsControl ItemsSource="{Binding Steps}" ItemTemplate="{StaticResource StepTemplate}"
+                      Margin="18,0,0,0" IsTabStop="False" AutomationProperties.AutomationId="ToolSteps" />
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- A quiet line inside the agent's turn: a wait, an interruption, a turned-down tool. -->
+    <DataTemplate x:Key="NotePartTemplate">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" AutomationProperties.AutomationId="TurnNote">
+        <FontIcon Glyph="&#xE946;" FontSize="12" VerticalAlignment="Top" Margin="0,2,0,0" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+        <TextBlock Grid.Column="1" Text="{Binding Text}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                   FontStyle="Italic" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+      </Grid>
+    </DataTemplate>
+
+    <controls:PartTemplateSelector x:Key="PartSelector"
+                                   Text="{StaticResource TextPartTemplate}"
+                                   Tools="{StaticResource ToolsPartTemplate}"
+                                   Note="{StaticResource NotePartTemplate}" />
+
+    <!-- Your prompt: a bubble on the right, its time under it. The time is read first, as the turn's heading. -->
+    <DataTemplate x:Key="YouTemplate">
+      <Grid RowDefinitions="Auto,Auto" RowSpacing="2" HorizontalAlignment="Right" Margin="48,0,0,0"
+            AutomationProperties.AutomationId="YouTurn">
+        <TextBlock Grid.Row="1" Text="{Binding TimeText}" HorizontalAlignment="Right"
+                   Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                   ToolTipService.ToolTip="{Binding FullTimeText}"
+                   AutomationProperties.Name="{Binding Name}"
+                   AutomationProperties.HeadingLevel="Level4"
+                   AutomationProperties.AutomationId="TurnTime" />
+        <Border HorizontalAlignment="Right" Padding="12,8" CornerRadius="14,14,4,14" BorderThickness="1"
+                Background="{ThemeResource ChatBubbleBrush}" BorderBrush="{ThemeResource ChatBubbleStrokeBrush}"
+                AutomationProperties.AutomationId="YouBubble">
+          <controls:MarkdownView Markdown="{Binding Text}" IsMuted="{Binding IsMuted}" />
+        </Border>
+      </Grid>
+    </DataTemplate>
+
+    <!-- The agent's turn: its name and time, then its words and runs of tool calls in order. -->
+    <DataTemplate x:Key="AgentTemplate">
+      <StackPanel Spacing="8" Margin="0,0,16,0" AutomationProperties.AutomationId="AgentTurn">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <controls:AgentIcon Agent="{Binding Who}" Width="14" Height="14" VerticalAlignment="Center" />
+          <TextBlock Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"
+                     ToolTipService.ToolTip="{Binding FullTimeText}"
+                     AutomationProperties.Name="{Binding Name}"
+                     AutomationProperties.HeadingLevel="Level4"
+                     AutomationProperties.AutomationId="TurnTime">
+            <Run Text="{Binding Who}" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Run Text="  " />
+            <Run Text="{Binding TimeText}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+          </TextBlock>
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding Parts}" ItemTemplateSelector="{StaticResource PartSelector}" IsTabStop="False">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="8" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+        </ItemsControl>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- A quiet line between turns. -->
+    <DataTemplate x:Key="NoteTemplate">
+      <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                 Style="{StaticResource CaptionTextBlockStyle}" FontStyle="Italic"
+                 Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                 AutomationProperties.AutomationId="NoteTurn" />
+    </DataTemplate>
+
+    <controls:TurnTemplateSelector x:Key="TurnSelector"
+                                   You="{StaticResource YouTemplate}"
+                                   Agent="{StaticResource AgentTemplate}"
+                                   Note="{StaticResource NoteTemplate}" />
+  </UserControl.Resources>
+
+  <StackPanel Spacing="16">
+    <Button x:Name="EarlierButton" Click="OnShowEarlier" HorizontalAlignment="Center" Visibility="Collapsed"
+            AutomationProperties.AutomationId="ShowEarlierButton">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <FontIcon Glyph="&#xE70E;" FontSize="12" />
+        <TextBlock x:Name="EarlierText" />
+      </StackPanel>
+    </Button>
+    <TextBlock x:Name="EmptyText" Text="Nothing has been said in this session yet." Visibility="Collapsed"
+               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+    <ItemsControl x:Name="TurnList" IsTabStop="False" ItemTemplateSelector="{StaticResource TurnSelector}"
+                  AutomationProperties.Name="Conversation"
+                  AutomationProperties.AutomationId="ConversationTurns">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Spacing="18" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+    </ItemsControl>
+  </StackPanel>
+</UserControl>

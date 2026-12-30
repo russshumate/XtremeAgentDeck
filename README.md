@@ -61,7 +61,7 @@ The board at the top, the search and the feed shots show the app at work on its 
 
    ![Needs you cards with Permission, Question and Your turn badges](docs/images/how-1-needs-you.png)
 
-2. Click a card to open its details beside the board: branch, folder, times, the latest messages and a timeline of what the agent did.
+2. Click a card to open its details beside the board: branch, folder, times, and the session's conversation, read like a chat. Your prompts are bubbles on the right, the agent's replies are text with their formatting, and each run of tool calls folds into one line ("Read 3 files, ran 4 commands") that opens to list them, with any failure kept in view. It opens at the latest turn and follows the session as it goes on.
 
    ![A card's details open beside the board](docs/images/how-2-details-beside.png)
 
