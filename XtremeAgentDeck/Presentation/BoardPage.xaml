@@ -1009,17 +1009,9 @@
             <Setter Target="NarrowBoard.Visibility" Value="Visible" />
             <Setter Target="Header.Padding" Value="16,12" />
             <Setter Target="SlotPillsRow.Margin" Value="16,0,16,10" />
-            <Setter Target="SearchBox.(Grid.Row)" Value="1" />
-            <Setter Target="SearchBox.(Grid.Column)" Value="0" />
-            <Setter Target="SearchBox.(Grid.ColumnSpan)" Value="3" />
+            <!-- The search box gets a line of its own, the whole width; the buttons wrap on the line under it. -->
+            <Setter Target="HeaderLayout.StackSearch" Value="True" />
             <Setter Target="SearchBox.Width" Value="NaN" />
-            <Setter Target="SearchBox.Margin" Value="0,10,0,0" />
-            <!-- The buttons get a row of their own, so the title keeps its width. -->
-            <Setter Target="HeaderButtons.(Grid.Row)" Value="2" />
-            <Setter Target="HeaderButtons.(Grid.Column)" Value="0" />
-            <Setter Target="HeaderButtons.(Grid.ColumnSpan)" Value="3" />
-            <Setter Target="HeaderButtons.Margin" Value="0,10,0,0" />
-            <Setter Target="HeaderButtons.HorizontalAlignment" Value="Stretch" />
             <!-- On a phone the feed is a tab of its own instead of a column beside the board. -->
             <Setter Target="WideFeedHost.Visibility" Value="Collapsed" />
             <Setter Target="NarrowFeedHost.Visibility" Value="Visible" />
@@ -1068,13 +1060,11 @@
     <!-- Header: title and counts, search, and the board's buttons. -->
     <!-- The header, and the agent slots' pills under it. -->
     <StackPanel Grid.ColumnSpan="3">
-    <Grid x:Name="Header" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" Padding="24,16,24,12">
-      <!-- The title keeps room for itself; the buttons take the rest and scroll sideways when they don't fit. -->
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="*" MinWidth="220" />
-        <ColumnDefinition Width="Auto" />
-        <ColumnDefinition Width="3*" />
-      </Grid.ColumnDefinitions>
+    <Border x:Name="Header" Padding="24,16,24,12" AutomationProperties.AutomationId="BoardHeader">
+    <!-- Title, search and buttons on one line when they fit. When they don't, the buttons move to a line of their own
+         under the title and wrap there: never cut off, never out of reach. -->
+    <controls:HeaderBar x:Name="HeaderLayout" ColumnSpacing="12" RowSpacing="10" MinTitleWidth="220"
+                        AutomationProperties.AutomationId="HeaderBar">
       <StackPanel Spacing="2" VerticalAlignment="Center">
         <TextBlock Text="XtremeAgentDeck"
                    Style="{StaticResource SubtitleTextBlockStyle}"
@@ -1108,18 +1098,14 @@
                    AutomationProperties.AutomationId="LinkStatus" />
       </StackPanel>
       <TextBox x:Name="SearchBox"
-               Grid.Column="1"
                Width="320"
                VerticalAlignment="Center"
                PlaceholderText="Search sessions and the feed (Ctrl+F or /)"
                Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                AutomationProperties.Name="Search sessions and the feed"
                AutomationProperties.AutomationId="SearchBox" />
-      <!-- The board's buttons: they scroll sideways when the screen is too narrow for all of them. -->
-      <ScrollViewer x:Name="HeaderButtons" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"
-                    HorizontalScrollBarVisibility="Hidden" HorizontalScrollMode="Enabled"
-                    VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
-      <StackPanel Orientation="Horizontal" Spacing="4">
+      <!-- The board's buttons: they wrap onto another row when the line is too narrow for all of them. -->
+      <controls:WrapRow x:Name="HeaderButtons" Spacing="4" AutomationProperties.AutomationId="HeaderButtons">
         <!-- Only when a new version is downloaded; the app never restarts by itself. -->
         <Button Command="{Binding RestartToUpdate}"
                 Style="{StaticResource AccentButtonStyle}"
@@ -1281,9 +1267,9 @@
                 AutomationProperties.AutomationId="ThemeToggleButton">
           <FontIcon Glyph="&#xE793;" FontSize="16" />
         </Button>
-      </StackPanel>
-      </ScrollViewer>
-    </Grid>
+      </controls:WrapRow>
+    </controls:HeaderBar>
+    </Border>
         <!-- The agent slots: one pill per pool (Start, Long, Auto), side by side under the header, wrapping onto another row when they don't fit.
              Outside the header's grid, so they always get the page's width to wrap in.
              Each has its name, one dot per slot (free, running or needs you), what is free and what runs over. -->

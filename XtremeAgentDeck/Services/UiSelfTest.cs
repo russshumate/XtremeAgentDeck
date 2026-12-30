@@ -1335,6 +1335,41 @@ public sealed class UiSelfTest(Window window, string reportPath)
                 || Text("StopAllMessage").StartsWith("The samples stay open", StringComparison.Ordinal), "the click to be answered");
         });
 
+        await Check("The header's buttons stay whole and in reach at every width", async () =>
+        {
+            // Wide enough for everything on one line: the buttons stay beside the title and the search box. How wide
+            // that is depends on which buttons show and what docks beside the header, so ask the header.
+            await ResizeAsync(1440, 900);
+            var bar = One<XtremeAgentDeck.Controls.HeaderBar>("HeaderBar");
+            var root = (FrameworkElement)window.Content!;
+            await WaitFor(() => bar.ActualWidth > 0 && bar.OneLineWidth > 0 && root.XamlRoot is not null, "the header to be laid out");
+            var wide = (int)Math.Ceiling((root.ActualWidth - bar.ActualWidth + bar.OneLineWidth + 24) * root.XamlRoot!.RasterizationScale);
+            await ResizeAsync(wide, 900);
+            await WaitFor(() => !bar.ToolbarOnOwnLine && ToolbarProblem() is null, $"the header's buttons on one line beside the title at {wide} wide");
+            await Shot("header-one-line");
+
+            int[] widths = [1440, 1280, 1100, 960, 820, 740, 640, 480, 380];
+            foreach (var width in widths)
+            {
+                await ResizeAsync(width, 900);
+                string? problem = "not checked";
+                try
+                {
+                    // Wait out the layout: the header settles a frame or two after the window does.
+                    await WaitFor(() => (problem = ToolbarProblem()) is null, $"the header's buttons to settle at {width} wide");
+                }
+                catch (UiCheckFailed)
+                {
+                    throw new UiCheckFailed($"At {width} wide: {problem}");
+                }
+
+                await Shot($"header-{width}");
+            }
+
+            await ResizeAsync(1440, 900);
+            await WaitFor(() => ToolbarProblem() is null, "the header at its usual width");
+        });
+
         await Check("A narrow window stacks the board", async () =>
         {
             await ResizeAsync(420, 860);
@@ -1934,6 +1969,58 @@ public sealed class UiSelfTest(Window window, string reportPath)
         var (zA, zB) = (Canvas.GetZIndex(branchA), Canvas.GetZIndex(branchB));
         return zA != zB ? zA > zB : parent.Children.IndexOf(branchA) > parent.Children.IndexOf(branchB);
     }
+
+    /// <summary>
+    /// What is wrong with the header's buttons, or null when every one shown lies whole inside the window and the
+    /// header, with no other button over it, so a click reaches it.
+    /// </summary>
+    private string? ToolbarProblem()
+    {
+        var root = (UIElement)window.Content!;
+        var rootElement = (FrameworkElement)root;
+        var header = One<FrameworkElement>("BoardHeader");
+        var buttons = One<Panel>("HeaderButtons").Children.OfType<FrameworkElement>().Where(b => b.Visibility == Visibility.Visible).ToList();
+        if (buttons.Count < 5 || header.ActualWidth <= 0)
+        {
+            return $"{buttons.Count} buttons shown, header {header.ActualWidth:0} wide";
+        }
+
+        var page = new Windows.Foundation.Rect(0, 0, rootElement.ActualWidth, rootElement.ActualHeight);
+        var head = Bounds(header);
+        static bool Inside(Windows.Foundation.Rect inner, Windows.Foundation.Rect outer) =>
+            inner.Left >= outer.Left - 0.5 && inner.Right <= outer.Right + 0.5 && inner.Top >= outer.Top - 0.5 && inner.Bottom <= outer.Bottom + 0.5;
+
+        foreach (var button in buttons)
+        {
+            var name = AutomationProperties.GetAutomationId(button);
+            var box = Bounds(button);
+            if (button.ActualWidth <= 0 || button.ActualHeight <= 0)
+            {
+                return $"{name} has no size";
+            }
+
+            if (!Inside(box, page))
+            {
+                return $"{name} at {box} runs outside the window {page}";
+            }
+
+            if (!Inside(box, head))
+            {
+                return $"{name} at {box} runs outside the header {head}";
+            }
+
+            // Nothing in the header covers it: no other button overlaps it.
+            if (buttons.FirstOrDefault(o => !ReferenceEquals(o, button) && Overlaps(Bounds(o), box)) is { } other)
+            {
+                return $"{name} at {box} is overlapped by {AutomationProperties.GetAutomationId(other)} at {Bounds(other)}";
+            }
+        }
+
+        return null;
+    }
+
+    private static bool Overlaps(Windows.Foundation.Rect a, Windows.Foundation.Rect b) =>
+        Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left) > 1 && Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top) > 1;
 
     private Windows.Foundation.Rect Bounds(FrameworkElement element) =>
         element.TransformToVisual((UIElement)window.Content!).TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight));
