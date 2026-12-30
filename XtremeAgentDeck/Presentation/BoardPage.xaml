@@ -1054,7 +1054,7 @@
             <Setter Target="SidePanel.(Grid.ColumnSpan)" Value="3" />
             <Setter Target="SidePanel.(Grid.Row)" Value="0" />
             <Setter Target="SidePanel.(Grid.RowSpan)" Value="3" />
-            <Setter Target="SidePanel.Width" Value="NaN" />
+            <!-- Its width (and its resize handle) follow the layout state in code: see BoardPage.Panels.cs. -->
             <Setter Target="SidePanel.BorderThickness" Value="0" />
             <!-- A page of its own, over the board and its banners. The notification dock keeps its own edge beside it. -->
             <Setter Target="SidePanel.(Canvas.ZIndex)" Value="12" />
@@ -1471,19 +1471,25 @@
 
     <!-- Wide: the Feed, the board's first column. -->
     <!-- The window size hides the host; the Feed button hides the panel inside it. -->
-    <Border x:Name="WideFeedHost"
+    <Grid x:Name="WideFeedHost"
             Grid.Row="1"
             Grid.RowSpan="2">
-      <ContentControl Content="{Binding}"
+      <ContentControl x:Name="WideFeedPanel"
+                      Content="{Binding}"
                       ContentTemplate="{StaticResource FeedPanelTemplate}"
                       Width="320"
-                      Margin="24,0,0,0"
+                      Margin="24,0,8,0"
                       Visibility="{Binding FeedColumnShown, Converter={StaticResource BoolToVisibility}}"
                       AutomationProperties.AutomationId="FeedPanel"
                       HorizontalContentAlignment="Stretch"
                       VerticalContentAlignment="Stretch"
                       IsTabStop="False" />
-    </Border>
+      <!-- Drag the feed's edge to resize it. -->
+      <controls:PanelSplitter x:Name="FeedSplitter" HorizontalAlignment="Right" PanelAfter="False" Visibility="Collapsed"
+                              AutomationProperties.Name="Resize the feed column"
+                              AutomationProperties.AutomationId="FeedSplitter"
+                              ToolTipService.ToolTip="Drag to resize the feed. Double-click for its default size." />
+    </Grid>
 
     <!-- Narrow: Board and Feed tabs. -->
     <Grid x:Name="NarrowTabs"
@@ -1550,6 +1556,11 @@
           BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
           BorderThickness="1,0,0,0"
           Visibility="{Binding IsSidePanelOpen, Converter={StaticResource BoolToVisibility}}">
+    <!-- Drag the panel's edge to resize it; not when it is a page of its own. -->
+    <controls:PanelSplitter x:Name="DetailsSplitter" HorizontalAlignment="Left" Canvas.ZIndex="5" Visibility="Collapsed"
+                            AutomationProperties.Name="Resize the details panel"
+                            AutomationProperties.AutomationId="DetailsSplitter"
+                            ToolTipService.ToolTip="Drag to resize the details. Double-click for their default size." />
     <!-- The open card's details. -->
     <Grid x:Name="DetailsPanel"
           RowDefinitions="Auto,*,Auto"
@@ -2367,12 +2378,12 @@
          the board, the feed and the details make way for it instead of sitting under it. It takes no room without a
          notification, and folds to a strip with a count. On a phone it is a strip at the bottom that opens a sheet. -->
     <Border x:Name="RightDockHost" Grid.RowSpan="4" Grid.Column="3">
-      <Grid Visibility="{Binding NotificationsDockedRight, Converter={StaticResource BoolToVisibility}}"
+      <Grid x:Name="RightDock" Visibility="{Binding NotificationsDockedRight, Converter={StaticResource BoolToVisibility}}"
             Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,0,0,0"
             AutomationProperties.Name="Notifications"
             AutomationProperties.AutomationId="NotificationDockRight">
-        <Grid Width="340" RowDefinitions="Auto,*"
+        <Grid x:Name="RightDockPanel" Width="340" RowDefinitions="Auto,*"
               Visibility="{Binding NotificationsExpanded, Converter={StaticResource BoolToVisibility}}">
           <!-- A new notification lights the dock up for a moment: it draws the eye without covering anything. -->
           <Border x:Name="RightDockFlash" Grid.RowSpan="2" IsHitTestVisible="False" Opacity="0"
@@ -2418,8 +2429,12 @@
               </ItemsControl.ItemsPanel>
             </ItemsControl>
           </ScrollViewer>
+          <controls:PanelSplitter x:Name="RightDockSplitter" Grid.RowSpan="2" HorizontalAlignment="Left" Visibility="Collapsed"
+                                  AutomationProperties.Name="Resize the notifications panel"
+                                  AutomationProperties.AutomationId="NotificationsSplitter"
+                                  ToolTipService.ToolTip="Drag to resize the notifications. Double-click for their default size." />
         </Grid>
-        <Grid Visibility="{Binding NotificationsCollapsed, Converter={StaticResource BoolToVisibility}}">
+        <Grid x:Name="RightDockStrip" Visibility="{Binding NotificationsCollapsed, Converter={StaticResource BoolToVisibility}}">
           <Border x:Name="RightStripFlash" IsHitTestVisible="False" Opacity="0" Background="{ThemeResource AccentFillColorDefaultBrush}" />
           <Button Width="48" VerticalAlignment="Stretch" VerticalContentAlignment="Top" Padding="0,16"
                   Background="Transparent" BorderThickness="0" CornerRadius="0"
@@ -2441,12 +2456,12 @@
     </Border>
 
     <Border x:Name="BottomDockHost" Grid.Row="3" Grid.ColumnSpan="3">
-      <Grid Visibility="{Binding NotificationsDockedBottom, Converter={StaticResource BoolToVisibility}}"
+      <Grid x:Name="BottomDock" Visibility="{Binding NotificationsDockedBottom, Converter={StaticResource BoolToVisibility}}"
             Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
             AutomationProperties.Name="Notifications"
             AutomationProperties.AutomationId="NotificationDockBottom">
-        <Grid RowDefinitions="Auto,*"
+        <Grid x:Name="BottomDockPanel" RowDefinitions="Auto,*" Height="220"
               Visibility="{Binding NotificationsExpanded, Converter={StaticResource BoolToVisibility}}">
           <!-- A new notification lights the dock up for a moment: it draws the eye without covering anything. -->
           <Border x:Name="BottomDockFlash" Grid.RowSpan="2" IsHitTestVisible="False" Opacity="0"
@@ -2480,7 +2495,7 @@
               <FontIcon Glyph="&#xE70D;" FontSize="12" />
             </Button>
           </Grid>
-          <ScrollViewer Grid.Row="1" MaxHeight="240" Padding="12,4,12,12"
+          <ScrollViewer Grid.Row="1" Padding="12,4,12,12"
                         HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
                         VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto">
             <ItemsControl IsTabStop="False"
@@ -2494,8 +2509,12 @@
               </ItemsControl.ItemsPanel>
             </ItemsControl>
           </ScrollViewer>
+          <controls:PanelSplitter x:Name="BottomDockSplitter" Grid.RowSpan="2" IsVertical="False" VerticalAlignment="Top" Visibility="Collapsed"
+                                  AutomationProperties.Name="Resize the notifications panel"
+                                  AutomationProperties.AutomationId="NotificationsSplitter"
+                                  ToolTipService.ToolTip="Drag to resize the notifications. Double-click for their default size." />
         </Grid>
-        <Grid Visibility="{Binding NotificationsCollapsed, Converter={StaticResource BoolToVisibility}}">
+        <Grid x:Name="BottomDockStrip" Visibility="{Binding NotificationsCollapsed, Converter={StaticResource BoolToVisibility}}">
           <Border x:Name="BottomStripFlash" IsHitTestVisible="False" Opacity="0" Background="{ThemeResource AccentFillColorDefaultBrush}" />
           <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16,8"
                   Background="Transparent" BorderThickness="0" CornerRadius="0"

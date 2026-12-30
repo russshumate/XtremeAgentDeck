@@ -1335,6 +1335,185 @@ public sealed class UiSelfTest(Window window, string reportPath)
                 || Text("StopAllMessage").StartsWith("The samples stay open", StringComparison.Ordinal), "the click to be answered");
         });
 
+        await Check("The side panels resize by their inside edges: by dragging and by the keys, within limits, back to the default on a double-click, kept for the next start, and with no handles on a phone", async () =>
+        {
+            await ResizeAsync(1440, 900);
+            await ClearNotificationsAsync();
+            var board = Board();
+            var page = PageOf(One<FrameworkElement>("SearchBox"));
+            var root = (FrameworkElement)window.Content!;
+            await board.Settings.SaveAsync(PanelSizeSettings.Section, new PanelSizeSettings(), CancellationToken.None);
+            await page.ReloadPanelSizesAsync();
+
+            bool Near(double actual, double expected) => Math.Abs(actual - expected) < 1.5;
+            bool BoardKeepsAColumn() => Bounds(One<FrameworkElement>("WideBoard")).Width >= PanelSizes.BoardMinimum - 1;
+            async Task FitsAsync(string when, params string[] ids)
+            {
+                try
+                {
+                    await WaitFor(() => BoardKeepsAColumn() && ids.All(OnScreen), when);
+                }
+                catch (UiCheckFailed)
+                {
+                    throw new UiCheckFailed($"{when}: the window is {root.ActualWidth:0} wide, the board {Bounds(One<FrameworkElement>("WideBoard")).Width:0}, "
+                        + string.Join(", ", ids.Select(id => $"{id} at {Bounds(One<FrameworkElement>(id))}")));
+                }
+            }
+            bool OnScreen(string id) => Bounds(One<FrameworkElement>(id)) is var box && box.Left >= -1 && box.Right <= root.ActualWidth + 1;
+            async Task Kept(Func<PanelSizeSettings, bool> kept, string what)
+            {
+                var until = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+                while (!kept(await board.Settings.LoadAsync(PanelSizeSettings.Section, new PanelSizeSettings(), CancellationToken.None)))
+                {
+                    if (DateTime.UtcNow > until)
+                    {
+                        throw new UiCheckFailed($"Waited 20 s for {what} to be kept in the settings.");
+                    }
+
+                    await Task.Delay(100);
+                }
+            }
+
+            void LikeASplitter(XtremeAgentDeck.Controls.PanelSplitter handle, string name, Microsoft.UI.Input.InputSystemCursorShape cursor)
+            {
+                var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(handle);
+                Same(peer.GetName(), name, "as the handle's name");
+                Same(peer.GetLocalizedControlType(), "splitter", "as what a screen reader calls the handle");
+                Same(peer.IsKeyboardFocusable(), true, "for the handle being reachable with Tab");
+                Same(peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.RangeValue) is Microsoft.UI.Xaml.Automation.Provider.IRangeValueProvider { Value: > 0 }, true,
+                    "for the handle telling its size");
+                Same(handle.IsTabStop, true, "for the handle in the Tab order");
+                Same(handle.CursorShape, cursor, "as the cursor over the handle");
+                handle.Hover(true);
+                Same(handle.GripOpacity is > 0 and < 0.5, true, "for the handle showing faintly under the pointer");
+                handle.Hover(false);
+                Same(handle.GripOpacity, 0d, "for the handle out of sight without the pointer");
+            }
+
+            // The feed column, with no panel open: its handle is on its right edge.
+            await WaitFor(() => IsShown("FeedPanel") && IsShown("FeedSplitter") && Near(One<FrameworkElement>("FeedPanel").ActualWidth, 320), "the feed at its default width, with its handle");
+            var feed = One<XtremeAgentDeck.Controls.PanelSplitter>("FeedSplitter");
+            double FeedWidth() => One<FrameworkElement>("FeedPanel").ActualWidth;
+            LikeASplitter(feed, "Resize the feed column", Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast);
+            feed.BeginDrag();
+            feed.DragTo(40);
+            feed.DragTo(80);
+            feed.EndDrag();
+            await WaitFor(() => Near(FeedWidth(), 400), "the feed dragged 80 wider");
+            await Kept(s => s.Feed == 400, "the feed's width");
+            Same(feed.Focus(FocusState.Keyboard), true, "for the handle taking the keyboard focus");
+            await WaitFor(() => feed.GripOpacity > 0.5, "the focused handle to show");
+            feed.PressKey(Windows.System.VirtualKey.Left);
+            await WaitFor(() => Near(FeedWidth(), 384), "the Left key to narrow the feed a step");
+            feed.PressKey(Windows.System.VirtualKey.Right, shift: true);
+            await WaitFor(() => Near(FeedWidth(), 448), "Shift+Right to widen it a big step");
+            feed.PressKey(Windows.System.VirtualKey.Home);
+            await WaitFor(() => Near(FeedWidth(), PanelSizes.Limits(ResizablePanel.Feed).Minimum), "Home to take it to its smallest");
+            feed.BeginDrag();
+            feed.DragTo(-500);
+            feed.EndDrag();
+            await WaitFor(() => Near(FeedWidth(), PanelSizes.Limits(ResizablePanel.Feed).Minimum), "a drag past the smallest to stop there");
+            feed.BeginDrag();
+            feed.DragTo(5000);
+            feed.EndDrag();
+            await WaitFor(() => Near(FeedWidth(), PanelSizes.Limits(ResizablePanel.Feed).Maximum) && BoardKeepsAColumn(), "a drag past the largest to stop there, the board keeping a column");
+            feed.Reset();
+            await WaitFor(() => Near(FeedWidth(), 320), "a double-click to put the feed back");
+            await Kept(s => s.Feed is null, "the feed's default");
+
+            // The details beside the board: the handle on their left edge; the feed steps aside.
+            InvokeCard("Keep tokens in the system's secure store");
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("DetailsSplitter") && !IsShown("FeedSplitter"), "the details with their handle");
+            var details = One<XtremeAgentDeck.Controls.PanelSplitter>("DetailsSplitter");
+            double DetailsWidth() => One<FrameworkElement>("DetailsPanel").ActualWidth;
+            await WaitFor(() => Near(DetailsWidth(), 440), "the details at their default width");
+            LikeASplitter(details, "Resize the details panel", Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast);
+            details.BeginDrag();
+            details.DragTo(-160);
+            details.EndDrag();
+            await WaitFor(() => Near(DetailsWidth(), 600), "the details dragged 160 wider, to the left");
+            details.PressKey(Windows.System.VirtualKey.Right);
+            await WaitFor(() => Near(DetailsWidth(), 584), "the Right key to narrow them a step");
+            await Kept(s => s.Details == 584, "the details' width");
+            await Shot("panel-resize-details");
+            details.PressKey(Windows.System.VirtualKey.End);
+            await WaitFor(() => details.Value > 600 && Near(DetailsWidth(), details.Value), "End to take them as wide as the board lets them");
+            await FitsAsync("the board to keep a column beside the widest details", "DetailsPanel");
+            details.PressKey(Windows.System.VirtualKey.Enter);
+            await WaitFor(() => Near(DetailsWidth(), 440), "Enter to put them back");
+
+            // The notifications docked at the right: the handle on their left edge, beside the details.
+            var waiting = ((CardView)VisibleCards().First(b => b.DataContext is CardView { Title: "Arrow keys move between cards" }).DataContext).Id;
+            board.Notices.Stack.Add([
+                new DeckNotification("ui-resize-1", NotificationKind.Finished, "A check: resize", "A dock you can make wider.", DateTimeOffset.Now),
+                new DeckNotification("ui-resize-2", NotificationKind.NeedsYou, "A check: waits for you", "With what you can do from it.", DateTimeOffset.Now, waiting),
+            ]);
+            await WaitFor(() => IsShown("NotificationDockRight") && IsShown("NotificationsSplitter"), "the dock at the right, with its handle");
+            var right = One<XtremeAgentDeck.Controls.PanelSplitter>("NotificationsSplitter");
+            double DockWidth() => One<FrameworkElement>("NotificationDockRight").ActualWidth;
+            await WaitFor(() => Near(right.Value, 340) && DockWidth() >= 340, "the dock at its default width");
+            LikeASplitter(right, "Resize the notifications panel", Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast);
+            var dockBefore = DockWidth();
+            right.BeginDrag();
+            right.DragTo(-60);
+            right.EndDrag();
+            await WaitFor(() => Near(DockWidth(), dockBefore + 60) && BoardKeepsAColumn(), "the dock dragged 60 wider");
+            await Kept(s => s.NotificationsRight == 400, "the dock's width");
+            await ExpectNothingCovered("after resizing the dock at the right");
+            await Shot("panel-resize-notifications-right");
+
+            // A smaller window: the panels make way, and nothing runs off the screen.
+            details.SetAndKeep(1000);
+            var scale = root.XamlRoot!.RasterizationScale;
+            await ResizeAsync((int)(1120 * scale), (int)(760 * scale));
+            await WaitFor(() => IsShown("DetailsSplitter"), "the details beside the board in a smaller window");
+            await FitsAsync("the details and the dock to fit a smaller window beside a column of the board", "DetailsPanel", "NotificationDockRight");
+            await ExpectNothingCovered("in a smaller window");
+            await ResizeAsync(1440, 900);
+
+            // Docked at the bottom: the handle on the dock's top edge changes its height.
+            Invoke("NotificationDockFlipButton");
+            await WaitFor(() => IsShown("NotificationDockBottom") && IsShown("NotificationsSplitter"), "the dock at the bottom, with its handle");
+            var bottom = One<XtremeAgentDeck.Controls.PanelSplitter>("NotificationsSplitter");
+            double DockHeight() => One<FrameworkElement>("NotificationDockBottom").ActualHeight;
+            LikeASplitter(bottom, "Resize the notifications panel", Microsoft.UI.Input.InputSystemCursorShape.SizeNorthSouth);
+            var heightBefore = DockHeight();
+            bottom.BeginDrag();
+            bottom.DragTo(-80);
+            bottom.EndDrag();
+            await WaitFor(() => Near(DockHeight(), heightBefore + 80), "the dock dragged 80 taller");
+            bottom.PressKey(Windows.System.VirtualKey.Down);
+            await WaitFor(() => Near(DockHeight(), heightBefore + 64), "the Down key to make it a step shorter");
+            await Kept(s => s.NotificationsBottom == 284, "the dock's height");
+            await ExpectNothingCovered("after resizing the dock at the bottom");
+            await Shot("panel-resize-notifications-bottom");
+            bottom.BeginDrag();
+            bottom.DragTo(-5000);
+            bottom.EndDrag();
+            await WaitFor(() => Bounds(One<FrameworkElement>("WideBoard")).Height > 0 && Bounds(One<FrameworkElement>("NotificationDockBottom")).Bottom <= root.ActualHeight + 1,
+                "the tallest dock to leave the board in view");
+            bottom.Reset();
+            await WaitFor(() => Near(DockHeight(), heightBefore), "a double-click to put its height back");
+            Invoke("NotificationDockFlipButton");
+            await WaitFor(() => IsShown("NotificationDockRight"), "the dock back at the right");
+
+            // The next start reads the kept sizes.
+            await board.Settings.SaveAsync(PanelSizeSettings.Section, new PanelSizeSettings().With(ResizablePanel.Details, 520), CancellationToken.None);
+            await page.ReloadPanelSizesAsync();
+            await WaitFor(() => Near(DetailsWidth(), 520) && Near(right.Value, 340), "the details at the kept width, the dock at its default, as on a new start");
+
+            // On a phone the panels are pages of their own: no handles.
+            await ResizeAsync(420, 860);
+            await WaitFor(() => IsShown("ReplyBox") && !IsShown("DetailsSplitter") && !IsShown("FeedSplitter") && !IsShown("NotificationsSplitter"), "no handles at phone width");
+            await ResizeAsync(1440, 900);
+
+            await board.Settings.SaveAsync(PanelSizeSettings.Section, new PanelSizeSettings(), CancellationToken.None);
+            await page.ReloadPanelSizesAsync();
+            await ClearNotificationsAsync();
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel") && IsShown("FeedSplitter") && Near(FeedWidth(), 320), "the board with the feed at its default again");
+        });
+
         await Check("A narrow window stacks the board", async () =>
         {
             await ResizeAsync(420, 860);
@@ -1708,6 +1887,20 @@ public sealed class UiSelfTest(Window window, string reportPath)
     private string PillWords(string pool, string automationId) =>
         Pills().FirstOrDefault(p => p.DataContext is CapacityStrip { Title: var t } && t == pool) is { } pill
             ? All(pill).OfType<TextBlock>().FirstOrDefault(t => AutomationProperties.GetAutomationId(t) == automationId)?.Text ?? "" : "";
+
+    /// <summary>The board page an element is on.</summary>
+    private static BoardPage PageOf(DependencyObject element)
+    {
+        for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+        {
+            if (node is BoardPage page)
+            {
+                return page;
+            }
+        }
+
+        throw new UiCheckFailed("No board page.");
+    }
 
     /// <summary>The board's model.</summary>
     private BoardModel Board() => ((BoardViewModel)One<FrameworkElement>("SearchBox").DataContext).Model;
