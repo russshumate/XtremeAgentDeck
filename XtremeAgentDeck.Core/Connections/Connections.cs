@@ -85,6 +85,12 @@ public sealed record JiraAccount(string AccountId, string DisplayName);
 public sealed class JiraException(string message, HttpStatusCode? status = null, Exception? inner = null) : Exception(message, inner)
 {
     public HttpStatusCode? Status { get; } = status;
+
+    /// <summary>What Jira said was wrong with each field it refused ("labels" → why), when it said; empty otherwise.</summary>
+    public ImmutableDictionary<string, string> FieldErrors { get; init; } = ImmutableDictionary<string, string>.Empty;
+
+    /// <summary>Jira's own words on a refused request that are not about one field.</summary>
+    public ImmutableList<string> Reasons { get; init; } = [];
 }
 
 /// <summary>
@@ -156,6 +162,17 @@ public sealed partial class JiraClient(HttpClient http)
         using (response)
         {
             var writing = request.Method != HttpMethod.Get;
+            if (response.StatusCode == HttpStatusCode.BadRequest && writing)
+            {
+                var (fields, reasons) = await ReadErrorsAsync(response, ct);
+                var said = string.Join(" ", reasons.Concat(fields.Select(f => $"{f.Key}: {f.Value}")));
+                throw new JiraException(said.Length > 0 ? $"Jira refused it: {said}" : "Jira refused it.", response.StatusCode)
+                {
+                    FieldErrors = fields,
+                    Reasons = reasons,
+                };
+            }
+
             throw new JiraException(response.StatusCode switch
             {
                 HttpStatusCode.Unauthorized => "Jira did not accept the email and API token.",
@@ -166,6 +183,33 @@ public sealed partial class JiraClient(HttpClient http)
                 HttpStatusCode.TooManyRequests => "Jira asked to slow down. Trying again later.",
                 _ => $"Jira answered {(int)response.StatusCode} {response.ReasonPhrase}.",
             }, response.StatusCode);
+        }
+    }
+
+    /// <summary>The "errors" (by field) and "errorMessages" of a refused request; nothing when the answer has none.</summary>
+    private static async Task<(ImmutableDictionary<string, string> Fields, ImmutableList<string> Reasons)> ReadErrorsAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            var root = json.RootElement;
+            var fields = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("errors", out var errors) && errors.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var field in errors.EnumerateObject().Where(f => f.Value.ValueKind == JsonValueKind.String))
+                {
+                    fields[field.Name] = field.Value.GetString() ?? "";
+                }
+            }
+
+            ImmutableList<string> reasons = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("errorMessages", out var messages) && messages.ValueKind == JsonValueKind.Array
+                ? [.. messages.EnumerateArray().Where(m => m.ValueKind == JsonValueKind.String).Select(m => m.GetString() ?? "").Where(m => m.Length > 0)]
+                : [];
+            return (fields.ToImmutable(), reasons);
+        }
+        catch (JsonException)
+        {
+            return (ImmutableDictionary<string, string>.Empty, []);
         }
     }
 

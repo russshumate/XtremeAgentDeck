@@ -43,6 +43,12 @@ public sealed record SessionCard(
     /// <summary>The tickets the session works on, with where each stands; filled in on the board from the feed.</summary>
     public TicketList Tickets { get; init; } = TicketList.Empty;
 
+    /// <summary>
+    /// The tickets made from the session (Create ticket), kept by the host: the card shows them like the tickets it
+    /// finds in its branch or first prompt.
+    /// </summary>
+    public TicketList LinkedTickets { get; init; } = TicketList.Empty;
+
     /// <summary>True when the card shows its tickets.</summary>
     public bool HasTickets => !Tickets.IsEmpty;
 

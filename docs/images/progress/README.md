@@ -261,3 +261,12 @@ Later the same day, the slot rule changed: only an agent at work holds a slot. A
 - `waiting-holds-no-slot.png`: the board with the new rule: Start 1 of 6, "Feed panel beside the board" (stopped on a permission) with no slot and a faint edge, "Arrow keys move between cards" in Start 1 of 6.
 - `folder-pools-board-at-work-only.png`: `Pool-Check-*` saved again under the new rule: "Arrow keys move between cards" in Auto 3 of 3, and Start 0 of 6.
 - `auto-pool-overflow.png`: the Auto size set to one with two Autopilot sessions at work: "+ 1 over" on the Auto pill, a card over the limit, and the warning naming the pool.
+
+## 2026-12-31-ticket-from-card
+
+A session can now become a ticket from its card or its details, with labels, in two or three clicks. The tag button on a card (or Create ticket in the details) opens a short form in the session's details, in place of the conversation, filled in from the session: the summary from its title, the description from its task and the agent's latest summary with its branch and folder, the project from the board's scope (blank means the project reports go to), and the issue type. Labels are typed freely; the ones used lately, the defaults and those on the feed's tickets are offered as one-click suggestions, and "Make these the defaults" sets the labels every new ticket starts with. The host files the ticket with its own connection, so it works the same from a companion, and ties it to the card, which shows it like any other ticket, with its link. No connection, no permission, a refused label or issue type all show in the form in plain words. All shots use the made-up sample sessions (`--sample-sessions`) and the sample ticket source, taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `ticket-form.png`: the form opened from a card, filled in from the session, with two labels typed and Story picked as the issue type.
+- `ticket-form-labels.png`: the same form scrolled to the labels, read back one by one under the box, and the description filled in from the session.
+- `ticket-created.png`: the ticket created: its new key with a link in the form, and the same key on the session's card.
+- `card-shows-new-ticket.png`: the board again, the card showing the new ticket, and the ticket in the Feed, ready to be picked up.

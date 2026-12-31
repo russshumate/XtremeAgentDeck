@@ -159,6 +159,7 @@ public sealed class HostEngine
     // The agent tools' own view of the board, before pauses: what the kill switch and new pauses are judged by.
     private IReadOnlyList<SessionCard> _raw = [];
     private IImmutableDictionary<string, PauseEntry> _pauses = SessionPauses.Empty;
+    private IImmutableDictionary<string, ImmutableList<Feed.TicketRef>> _tickets = SessionTickets.Empty;
 
     // For catching a companion up: the version each card last changed at, and the cards removed lately.
     private readonly Dictionary<string, long> _changedAt = new(StringComparer.Ordinal);
@@ -184,6 +185,49 @@ public sealed class HostEngine
                 return _pauses;
             }
         }
+    }
+
+    /// <summary>
+    /// Files a ticket made from a session with the host's own ticket source, where its token stays. None when the
+    /// host has no source that files tickets.
+    /// </summary>
+    public Func<Feed.IssueReport, CancellationToken, ValueTask<Feed.IssueFiled>>? FileTicket { get; set; }
+
+    /// <summary>
+    /// Where the host keeps the tickets made from sessions, so every device's card shows them. None keeps them in
+    /// memory only.
+    /// </summary>
+    public ITicketLinkStore? TicketLinkStore { get; init; }
+
+    /// <summary>The tickets made from sessions, by session.</summary>
+    public IImmutableDictionary<string, ImmutableList<Feed.TicketRef>> SessionTicketLinks
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _tickets;
+            }
+        }
+    }
+
+    /// <summary>Reads the tickets made from sessions from the store, and shows them on the cards.</summary>
+    public async ValueTask LoadTicketLinksAsync(CancellationToken ct)
+    {
+        if (TicketLinkStore is null)
+        {
+            return;
+        }
+
+        var links = await TicketLinkStore.LoadAsync(ct);
+        IReadOnlyList<SessionCard> raw;
+        lock (_gate)
+        {
+            _tickets = links;
+            raw = _raw;
+        }
+
+        Publish(raw);
     }
 
     /// <summary>Reads the paused sessions from the store, and applies them to the board.</summary>
@@ -394,6 +438,7 @@ public sealed class HostEngine
         try
         {
             await LoadPausesAsync(ct);
+            await LoadTicketLinksAsync(ct);
             await foreach (var cards in _source.WatchAsync(ct))
             {
                 Publish(cards);
@@ -417,6 +462,7 @@ public sealed class HostEngine
             _raw = cards;
             cards = Automation?.Decorate(cards) ?? cards;
             cards = _pauses.Count == 0 ? cards : SessionPauses.Apply(cards, _pauses);
+            cards = _tickets.Count == 0 ? cards : SessionTickets.Apply(cards, _tickets);
             var next = ImmutableDictionary.CreateBuilder<string, CardData>(StringComparer.Ordinal);
             var order = ImmutableList.CreateBuilder<string>();
             var changed = ImmutableList.CreateBuilder<CardData>();
@@ -651,6 +697,7 @@ public sealed class HostEngine
             StartCommand s => $"{s.Task} in {s.Repository}",
             DecideCommand d => d.Message ?? "",
             PauseCommand p => p.Note ?? "",
+            CreateTicketCommand t => result.Key.Length > 0 ? $"{result.Key}: {t.Draft.Title}" : t.Draft.Title,
             _ => "",
         };
         await LogAsync(device, command.Summary, logged, detail, result.Succeeded);
@@ -687,6 +734,7 @@ public sealed class HostEngine
             StopAllCommand => await StopAllAsync(ct),
             PauseCommand pause => await SetPauseAsync(pause.Session, pause.Note, true, ct),
             ResumeCommand resume => await SetPauseAsync(resume.Session, null, false, ct),
+            CreateTicketCommand create => await CreateTicketAsync(create.Session, create.Draft, ct),
             AutomationCommand automation when Automation is { } autopilot => await autopilot.ExecuteAsync(device, automation, ct),
             AutomationCommand => CommandResult.Failed("This host doesn't run triggers."),
             _ => CommandResult.Failed("The host doesn't know that command."),
@@ -727,6 +775,47 @@ public sealed class HostEngine
         }
 
         return CommandResult.Ok(pause ? "Paused. It stays in Paused until you resume it or send it new work." : "Resumed.");
+    }
+
+    /// <summary>
+    /// Files a ticket made from a session, masked like anything that leaves the desktop, then ties it to the session's
+    /// card on every device and keeps the list.
+    /// </summary>
+    private async ValueTask<CommandResult> CreateTicketAsync(string id, TicketDraft? draft, CancellationToken ct)
+    {
+        if (draft is null || string.IsNullOrWhiteSpace(draft.Title))
+        {
+            return CommandResult.Failed("Give the ticket a summary.");
+        }
+
+        if (FileTicket is not { } file)
+        {
+            return CommandResult.Failed("This host has no ticket source to create tickets with. Connect Jira in Settings > Connections.");
+        }
+
+        var report = draft.ToReport(Masker);
+        var filed = await file(report, ct);
+        if (!filed.Succeeded || filed.Key.Length == 0)
+        {
+            return CommandResult.Failed(filed.Message.Length > 0 ? filed.Message : "The ticket wasn't created.");
+        }
+
+        IImmutableDictionary<string, ImmutableList<Feed.TicketRef>> links;
+        IReadOnlyList<SessionCard> raw;
+        lock (_gate)
+        {
+            _tickets = SessionTickets.Link(_tickets, id, new Feed.TicketRef(filed.Key) { Title = report.Title, Url = filed.Url });
+            links = _tickets;
+            raw = _raw;
+        }
+
+        Publish(raw);
+        if (TicketLinkStore is not null)
+        {
+            await TicketLinkStore.SaveAsync(links, ct);
+        }
+
+        return new CommandResult(true, filed.Message, filed.Key, filed.Url);
     }
 
     private async ValueTask<CommandResult> Start(StartCommand start, CancellationToken ct)

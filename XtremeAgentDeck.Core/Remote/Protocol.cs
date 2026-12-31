@@ -38,12 +38,14 @@ public sealed record CardData(
     decimal Cost = 0m,
     Automation.WorkProgress? Progress = null,
     string DesktopSessionId = "",
+    ImmutableList<Feed.TicketRef>? LinkedTickets = null,
     string? Setup = null)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
         card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote,
-        card.Report, card.ReportNote, card.Trigger, card.AwaitsGoAhead, card.Waiting, card.Cost, card.Progress, card.DesktopSessionId, card.Setup.Length > 0 ? card.Setup : null);
+        card.Report, card.ReportNote, card.Trigger, card.AwaitsGoAhead, card.Waiting, card.Cost, card.Progress, card.DesktopSessionId,
+        card.LinkedTickets.IsEmpty ? null : card.LinkedTickets.Items, card.Setup.Length > 0 ? card.Setup : null);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -66,6 +68,7 @@ public sealed record CardData(
         Cost = Cost,
         Progress = Progress,
         DesktopSessionId = DesktopSessionId ?? "",
+        LinkedTickets = LinkedTickets is { IsEmpty: false } linked ? new TicketList(linked) : TicketList.Empty,
         Setup = Setup ?? "",
     };
 }
@@ -213,6 +216,7 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(CleanWorktreesCommand), "clean-worktrees")]
 [JsonDerivedType(typeof(TidyUpCommand), "tidy-up")]
 [JsonDerivedType(typeof(SaveHousekeepingCommand), "save-housekeeping")]
+[JsonDerivedType(typeof(CreateTicketCommand), "create-ticket")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -283,6 +287,16 @@ public sealed record ResumeCommand(string Session) : HostCommand
     public override string Summary => "Resumed";
 }
 
+/// <summary>
+/// Makes a ticket from a session, and ties it to the session's card. The host files it with its own ticket source,
+/// where the token stays.
+/// </summary>
+public sealed record CreateTicketCommand(string Session, TicketDraft Draft) : HostCommand
+{
+    public override string? SessionId => Session;
+    public override string Summary => "Created a ticket";
+}
+
 /// <summary>A command for the host's autopilot: triggers, limits, guardrails and the work it follows.</summary>
 public abstract record AutomationCommand : HostCommand;
 
@@ -350,7 +364,9 @@ public sealed record SaveHousekeepingCommand(Automation.HousekeepingSettings Set
 }
 
 /// <summary>How a command went, in one line for the person who sent it.</summary>
-public sealed record CommandResult(bool Succeeded, string Message)
+/// <param name="Key">What the command made, when it made something with a key, such as a ticket.</param>
+/// <param name="Url">A link to it.</param>
+public sealed record CommandResult(bool Succeeded, string Message, string Key = "", string Url = "")
 {
     public static CommandResult Ok(string message) => new(true, message);
 
