@@ -44,6 +44,7 @@ public sealed class HubHost : IAsyncDisposable
         if (agents is SampleSessionSource samples)
         {
             IsSample = true;
+            Samples = samples;
             control = new SampleAgentControl(samples, time);
             // Make-believe sessions: nothing touches a repository in a demo.
             starter = new SampleSessionStarter(samples, time);
@@ -160,6 +161,9 @@ public sealed class HubHost : IAsyncDisposable
 
     /// <summary>True when the sessions are the made-up samples.</summary>
     public bool IsSample { get; }
+
+    /// <summary>The sample sessions, when the host runs them (demos and the UI checks); null otherwise.</summary>
+    public SampleSessionSource? Samples { get; }
 
     /// <summary>
     /// This machine's Claude Code sessions, with the history the settings ask for.

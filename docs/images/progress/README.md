@@ -307,3 +307,14 @@ The card of the session you have open in Claude Desktop gets a border, so with m
 - `open-card-border-light.png`: the same in the light theme, with a near-black border.
 - `open-card-border-moved.png`: "Settings page with Connections" selected instead: the border has moved to its card in Working.
 - `open-card-border-high-contrast.png`: high contrast, where the thicker border marks the card.
+
+## 2026-12-31-notification-replies
+
+A "needs you" notification offers **Go ahead** and **Stop here** only when the reply can actually reach the session. The host now works that out for every card and sends it to every companion with the card: a reply reaches a session the Deck's hooks hold for an answer, or one at work (it gets the reply at its next stop), or a session started in a terminal that has ended (the reply picks it up again there, as before). A session waiting in its own window can't be reached. Neither can a session that belongs to Claude Desktop (started there, or open there now) unless the hooks hold it: its notification says to answer it in Claude Desktop and offers **Open in Claude Desktop** and **Open the card** instead, and its details swap the reply box for the same button. No reply, from any route, picks a Claude Desktop session up in a terminal any more, so the same conversation is never open in two places. The notification shows the whole question, scrolling when it is long, where it used to show the card's one line, cut short. It goes as soon as its session no longer waits for an answer or the process it waited in ends, and a button press checks again on the device and on the host, so an old notification sends nothing. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`. The "before" shots come from the previous main with only a shot-taking check added; the "Screenshots for the README" sample stands for an ended session started in Claude Desktop.
+
+- `notification-replies-before-desktop.png`: before: the ended Claude Desktop session's notification offers Go ahead and Stop here, which would have picked it up in a terminal.
+- `notification-replies-before-details-desktop.png`: before: its details offer a reply box that does the same.
+- `notification-replies-before-question.png`: before: the question as the card's one line, cut at 130 characters.
+- `notification-replies-after-desktop.png`: after: no quick reply; it says to answer it in Claude Desktop, with Open in Claude Desktop and Open the card.
+- `notification-replies-after-details-desktop.png`: after: its details say the same, with Open in Claude Desktop where the reply box was.
+- `notification-replies-after-deliverable.png`: after: a session the hooks hold for an answer offers Go ahead and Stop here under the whole question, which scrolls.

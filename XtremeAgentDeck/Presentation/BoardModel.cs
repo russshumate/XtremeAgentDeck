@@ -879,14 +879,30 @@ public partial record BoardModel(
     public async ValueTask NotificationStopHere(string sessionId, CancellationToken ct) =>
         await QuickReply(sessionId, "Stop here for now, and sum up where things stand.", ct);
 
+    /// <summary>
+    /// Sends a quick reply, only while its notification still offers one: the session still waits for an answer a reply
+    /// can reach. The host checks the same again, so an old notification sends nothing.
+    /// </summary>
     private async ValueTask QuickReply(string sessionId, string text, CancellationToken ct)
     {
-        var result = await Runtime.Link.SendAsync(new ReplyCommand(sessionId, text), ct);
-        await StopAllMessage.UpdateAsync(_ => result.Message, ct);
-        if (result.Succeeded)
+        if (Notices.Stack.NeedsYouAbout(sessionId) is not { CanReply: true } notification)
         {
-            Notices.Stack.Dismiss($"needs:{sessionId}");
+            await StopAllMessage.UpdateAsync(_ => "That notification is out of date, so nothing was sent.", ct);
+            Notices.Stack.Keep(n => !(n.IsAboutOneSession && n.SessionId == sessionId));
+            return;
         }
+
+        var result = await Runtime.Link.SendAsync(new ReplyCommand(sessionId, text, ForProcess: notification.ProcessId), ct);
+        await StopAllMessage.UpdateAsync(_ => result.Message, ct);
+        // Sent, or out of date: either way the notification has nothing more to offer.
+        Notices.Stack.Keep(n => n.Key != notification.Key);
+    }
+
+    /// <summary>Opens the session a notification is about in Claude Desktop, where it is answered.</summary>
+    public async ValueTask NotificationOpenInDesktop(string sessionId, CancellationToken ct)
+    {
+        Notices.Stack.Keep(n => n.SessionId != sessionId);
+        await OpenInDesktop(sessionId, ct);
     }
 
     /// <summary>Opens the card a notification is about.</summary>
@@ -1415,6 +1431,22 @@ public partial record BoardModel(
 
     /// <summary>How the last action on a session went.</summary>
     public IState<string> ActionMessage => State<string>.Value(this, () => "");
+
+    /// <summary>
+    /// True when the open session can only be answered in Claude Desktop: it belongs there and a reply from here can't
+    /// reach it. The reply box makes way for Open in Claude Desktop, so a reply never picks it up in a terminal.
+    /// </summary>
+    public IFeed<bool> AnswersInDesktopOnly =>
+        Feed.Combine(Marked, OpenCardId).Select(x => x.Item1.FirstOrDefault(c => c.Id == x.Item2)?.AnswersInDesktopOnly == true);
+
+    /// <summary>True when the reply box shows: you can act, and a reply from here can reach the open session or pick it up again.</summary>
+    public IFeed<bool> ShowsReplyBar => Feed.Combine(CanAct, AnswersInDesktopOnly).Select(x => x.Item1 && !x.Item2);
+
+    /// <summary>True when the details say to answer the open session in Claude Desktop instead.</summary>
+    public IFeed<bool> ShowsAnswerInDesktop => Feed.Combine(CanAct, AnswersInDesktopOnly).Select(x => x.Item1 && x.Item2);
+
+    /// <summary>Opens the open card's session in Claude Desktop, to answer it there.</summary>
+    public async ValueTask AnswerInDesktop(CancellationToken ct) => await OpenOpenCardInDesktop(ct);
 
     /// <summary>Sends the reply to the open session's agent, on the desktop.</summary>
     public async ValueTask SendReply(CancellationToken ct)

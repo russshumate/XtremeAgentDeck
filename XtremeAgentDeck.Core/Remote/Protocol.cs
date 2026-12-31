@@ -41,7 +41,9 @@ public sealed record CardData(
     ImmutableList<Feed.TicketRef>? LinkedTickets = null,
     string? Setup = null,
     bool AsksToArchive = false,
-    string? OpenIn = null)
+    string? OpenIn = null,
+    ReplyReach Reach = ReplyReach.None,
+    string? Question = null)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
@@ -50,7 +52,10 @@ public sealed record CardData(
         card.LinkedTickets.IsEmpty ? null : card.LinkedTickets.Items, card.Setup.Length > 0 ? card.Setup : null,
         card.AsksToArchive,
         // Only the one card open in an agent's app says so: the others leave it out of what travels.
-        card.IsOpenInApp ? card.OpenIn : null);
+        card.IsOpenInApp ? card.OpenIn : null,
+        card.Reach,
+        // The whole question travels only while the session waits for you.
+        card.Question.Length > 0 && card.Status == SessionStatus.NeedsYou ? card.Question : null);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -77,6 +82,8 @@ public sealed record CardData(
         Setup = Setup ?? "",
         AsksToArchive = AsksToArchive,
         OpenIn = OpenIn ?? "",
+        Reach = Reach,
+        Question = Question ?? "",
     };
 }
 
@@ -237,7 +244,12 @@ public abstract record HostCommand
 }
 
 /// <summary>Answers a session that is waiting for you: its question, or its finished turn.</summary>
-public sealed record ReplyCommand(string Session, string Text) : HostCommand
+/// <param name="ForProcess">
+/// Set when the reply answers a notification: the session's process when the notification came (0 for none). The host
+/// then sends it only while the session still waits for an answer the reply can reach, from that same process, so an
+/// old notification sends nothing.
+/// </param>
+public sealed record ReplyCommand(string Session, string Text, int? ForProcess = null) : HostCommand
 {
     public override string? SessionId => Session;
     public override string Summary => "Replied";

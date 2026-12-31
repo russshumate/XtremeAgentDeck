@@ -80,6 +80,12 @@ public interface IAgentControl
     /// <summary>True when replies and approvals can reach the agents.</summary>
     bool CanAnswer { get; }
 
+    /// <summary>
+    /// Whether a reply can reach the session now. A quick reply is offered only when it can; the host checks again
+    /// before it sends one that answers a notification.
+    /// </summary>
+    ReplyReach ReachOf(SessionCard session) => CanAnswer ? ReplyReach.Delivers : ReplyReach.None;
+
     ValueTask<CommandResult> SetAwayAsync(bool on, CancellationToken ct);
 
     /// <summary>The decisions waiting: permission prompts and other stops only you can decide.</summary>
@@ -311,6 +317,8 @@ public sealed class HostEngine
         {
             Broadcast(Status());
             Broadcast(ApprovalsNow());
+            // Whether a reply reaches a session can change with it (a session the hooks hold for an answer).
+            Republish();
         };
     }
 
@@ -515,6 +523,7 @@ public sealed class HostEngine
             cards = _pauses.Count == 0 ? cards : SessionPauses.Apply(cards, _pauses);
             cards = _tickets.Count == 0 ? cards : SessionTickets.Apply(cards, _tickets);
             cards = OpenInApp.Apply(cards, _selected);
+            cards = [.. cards.Select(c => c with { Reach = _agents.ReachOf(c) })];
             var next = ImmutableDictionary.CreateBuilder<string, CardData>(StringComparer.Ordinal);
             var order = ImmutableList.CreateBuilder<string>();
             var changed = ImmutableList.CreateBuilder<CardData>();
@@ -777,6 +786,7 @@ public sealed class HostEngine
         return command switch
         {
             ReplyCommand reply when string.IsNullOrWhiteSpace(reply.Text) => CommandResult.Failed("Write a reply first."),
+            ReplyCommand { ForProcess: { } process } when OutOfDate(session!, process) is { } why => CommandResult.Failed(why),
             ReplyCommand reply => await _agents.ReplyAsync(session!, reply.Text.Trim(), ct),
             SteerCommand steer when string.IsNullOrWhiteSpace(steer.Text) => CommandResult.Failed("Say what the agent should do instead."),
             SteerCommand steer => await _agents.SteerAsync(session!, steer.Text.Trim(), ct),
@@ -794,6 +804,21 @@ public sealed class HostEngine
             _ => CommandResult.Failed("The host doesn't know that command."),
         };
     }
+
+    /// <summary>
+    /// Why a reply from a notification, seen while the session ran as <paramref name="process"/> (0 for none), would no
+    /// longer answer it; null while it would. Nothing is sent then.
+    /// </summary>
+    private string? OutOfDate(SessionCard session, int process) =>
+        session.Status != SessionStatus.NeedsYou || session.Wait is not (WaitKind.Question or WaitKind.TurnEnded)
+            ? "It doesn't wait for an answer any more, so nothing was sent."
+        : session.ProcessId != process
+            ? "Its session ended or started again since that notification, so nothing was sent."
+        : _agents.ReachOf(session) == ReplyReach.None
+            ? session.BelongsToDesktop
+                ? "A reply from here can't reach it now: answer it in Claude Desktop. Nothing was sent."
+                : "A reply from here can't reach it now: answer it where it runs. Nothing was sent."
+            : null;
 
     /// <summary>The kill switch: every running agent stops, and triggers pause until you resume them.</summary>
     private async ValueTask<CommandResult> StopAllAsync(CancellationToken ct)
