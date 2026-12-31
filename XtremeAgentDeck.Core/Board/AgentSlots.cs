@@ -141,13 +141,16 @@ public sealed record CapacityStrip(ImmutableList<SlotDot> Dots, ImmutableList<Se
     public ImmutableList<SessionCard> Mark(IEnumerable<SessionCard> cards) => new SlotPools(this, EmptyOf(SlotPool.Long), EmptyOf(SlotPool.Auto)).Mark(cards);
 }
 
-/// <summary>The three pools' pills, Start, Long and Auto. Built with <see cref="AgentSlots.AssignPools"/>.</summary>
+/// <summary>The three pools' pills, shown Auto, Start, Long. Built with <see cref="AgentSlots.AssignPools"/>.</summary>
 public sealed record SlotPools(CapacityStrip Start, CapacityStrip Long, CapacityStrip Auto)
 {
     public static readonly SlotPools Empty = new(CapacityStrip.EmptyOf(SlotPool.Start), CapacityStrip.EmptyOf(SlotPool.Long), CapacityStrip.EmptyOf(SlotPool.Auto));
 
+    /// <summary>The order the pools are shown and named in everywhere: the Autopilot's work first, then yours.</summary>
+    public static readonly ImmutableArray<SlotPool> Order = [SlotPool.Auto, SlotPool.Start, SlotPool.Long];
+
     /// <summary>The pills in the order the header shows them.</summary>
-    public ImmutableList<CapacityStrip> All => [Start, Long, Auto];
+    public ImmutableList<CapacityStrip> All => [.. Order.Select(Of)];
 
     /// <summary>One pool's pill.</summary>
     public CapacityStrip Of(SlotPool pool) => pool switch
@@ -160,7 +163,7 @@ public sealed record SlotPools(CapacityStrip Start, CapacityStrip Long, Capacity
     /// <summary>How many sessions hold a slot in any pool, the overflow included.</summary>
     public int Running => All.Sum(p => p.Running);
 
-    /// <summary>The pills' name together, for a screen reader: "Agent slots: Start 4 of 6, Long 2 of 4, Auto 3 of 3 + 1 over".</summary>
+    /// <summary>The pills' name together, for a screen reader: "Agent slots: Auto 3 of 3 + 1 over, Start 4 of 6, Long 2 of 4".</summary>
     public string Name => "Agent slots: " + string.Join(", ", All.Select(p => $"{p.Pool} {p.Text}"));
 
     /// <summary>True when any pool runs over its size.</summary>

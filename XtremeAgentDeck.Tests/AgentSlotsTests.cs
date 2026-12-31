@@ -154,7 +154,7 @@ public class AgentSlotsTests
         engine.Publish([.. Enumerable.Range(1, 19).Select(i => Card($"s{i}", SessionStatus.NeedsYou) with { Wait = WaitKind.TurnEnded, ProcessId = 100 + i })]);
 
         autopilot.RunningCount().Should().Be(0);
-        autopilot.State().SlotsText.Should().StartWith("Start 0 of 3 · Long 0 of 5 · Auto 0 of 3");
+        autopilot.State().SlotsText.Should().StartWith("Auto 0 of 3 · Start 0 of 3 · Long 0 of 5");
         Housekeeping.Warnings(-1, new HousekeepingSettings(), [new(SlotPool.Start, autopilot.RunningCount(SlotPool.Start), 3)]).Should().BeEmpty();
         engine.Running().Should().HaveCount(19, "the kill switch still stops every live process");
 
@@ -213,12 +213,12 @@ public class AgentSlotsTests
         var pools = AgentSlots.AssignPools(cards, Sizes);
 
         pools.All.Select(p => (p.Pool, p.Text, p.FreeText)).Should().Equal(
-            (SlotPool.Start, "1 of 2", "1 free"), (SlotPool.Long, "1 of 2", "1 free"), (SlotPool.Auto, "2 of 3", "1 free"));
+            (SlotPool.Auto, "2 of 3", "1 free"), (SlotPool.Start, "1 of 2", "1 free"), (SlotPool.Long, "1 of 2", "1 free"));
         pools.Auto.Dots.Select(d => d.Name).Should().Equal(
             "Auto slot 1 of 3: running, Task b", "Auto slot 2 of 3: needs you, Task d", "Auto slot 3 of 3: free");
         pools.Long.Dots[0].Name.Should().Be("Long slot 1 of 2: running, Task c");
         pools.Running.Should().Be(4);
-        pools.Name.Should().Be("Agent slots: Start 1 of 2, Long 1 of 2, Auto 2 of 3");
+        pools.Name.Should().Be("Agent slots: Auto 2 of 3, Start 1 of 2, Long 1 of 2");
         pools.Auto.Title.Should().Be("Auto");
 
         var marked = pools.Mark(cards);
@@ -351,7 +351,7 @@ public class AgentSlotsTests
         autopilot.RunningCount(SlotPool.Long).Should().Be(1);
         autopilot.RunningCount().Should().Be(3);
         var state = autopilot.State();
-        state.SlotsText.Should().StartWith("Start 1 of 1 · Long 1 of 2 · Auto 1 of 2");
+        state.SlotsText.Should().StartWith("Auto 1 of 2 · Start 1 of 1 · Long 1 of 2");
         state.Housekeeping.Warnings.Should().BeEmpty();
     }
 

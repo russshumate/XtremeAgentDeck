@@ -41,7 +41,7 @@ public class LimitsTests
         queued.Title.Should().Be("Show delivery dates");
         queued.Trigger.Should().Be("Started on its own from SHOP-42");
         autopilot.Memory.Journal.Last().Line.Should().Be("SHOP-42: Queued: waiting for a free Auto slot (1 of 1 Auto slots taken).");
-        autopilot.State().SlotsText.Should().Be("Start 0 of 1 · Long 0 of 1 · Auto 1 of 1 · 1 waiting for a free slot · 0 of 2 builds and test runs");
+        autopilot.State().SlotsText.Should().Be("Auto 1 of 1 · Start 0 of 1 · Long 0 of 1 · 1 waiting for a free slot · 0 of 2 builds and test runs");
 
         // The first agent shows on the board, at work: still no room.
         var first = starter.Folders[0];

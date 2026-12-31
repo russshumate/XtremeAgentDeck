@@ -91,14 +91,14 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
 
-        await Check("The agent slots show three pools, Start, Long and Auto, each pill matching the sessions that hold its slots", async () =>
+        await Check("The agent slots show three pools, Auto, Start and Long, each pill matching the sessions that hold its slots", async () =>
         {
             // The samples: Start 4 of 6 (three of them stopped on you), Long 2 of 4 (the two on the Shelf), Auto 2 of 3
             // (the two the Autopilot started).
             await ResizeAsync(1440, 900);
             await WaitFor(() => PillFree("Start") == "2 free" && PillFree("Long") == "2 free" && PillFree("Auto") == "1 free"
                 && Dots("Start").Count == 6 && Dots("Long").Count == 4 && Dots("Auto").Count == 3, "three pills: Start 4 of 6, Long 2 of 4, Auto 2 of 3");
-            Same(string.Join(", ", Pills().Select(p => ((CapacityStrip)p.DataContext).Title)), "Start, Long, Auto", "the pills in order");
+            Same(string.Join(", ", Pills().Select(p => ((CapacityStrip)p.DataContext).Title)), "Auto, Start, Long", "the pills in order");
             var holders = VisibleCards().Select(b => (CardView)b.DataContext).Where(c => c.Status == SessionStatus.Working || c.IsUrgent).ToList();
             Same(Dots("Start").Count(d => d.IsEnabled), holders.Count(c => !c.HasTrigger), "taken Start slots, against the cards you started at work or blocked on you");
             Same(Dots("Auto").Count(d => d.IsEnabled), holders.Count(c => c.HasTrigger), "taken Auto slots, against the cards the Autopilot started");
@@ -106,7 +106,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
                 holders.Count(c => c.IsUrgent && !c.HasTrigger), "filled squares, against the cards that need you");
             Expect(Text("ShelfText"), "Shelf (2)");
             Same(Dots("Long").Count(d => d.IsEnabled), 2, "taken Long slots, against the two sessions on the Shelf");
-            Same(AutomationProperties.GetName(One<FrameworkElement>("CapacityStrip")), "Agent slots: Start 4 of 6, Long 2 of 4, Auto 2 of 3", "the pills' name");
+            Same(AutomationProperties.GetName(One<FrameworkElement>("CapacityStrip")), "Agent slots: Auto 2 of 3, Start 4 of 6, Long 2 of 4", "the pills' name");
             Same(AutomationProperties.GetName(Pill("Auto")), "Auto slots: 2 of 3 in use, 1 free", "the Auto pill's name");
             await WaitFor(() => DotName("Start", 0) == "Start slot 1 of 6: needs you, Feed panel beside the board", "the first Start dot's name: " + "Start slot 1 of 6: needs you, Feed panel beside the board");
             await WaitFor(() => DotName("Start", 3) == "Start slot 4 of 6: running, Arrow keys move between cards", "the fourth Start dot's name: " + "Start slot 4 of 6: running, Arrow keys move between cards");
@@ -300,7 +300,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot");
             await TypeLimitAsync("MaxStartBox", "3");
             Invoke("SaveLimitsButton");
-            await WaitFor(() => Text("SlotsText").StartsWith("Start 4 of 3 · Long 2 of 4 · Auto 2 of 3", StringComparison.Ordinal), "the Start size to be three");
+            await WaitFor(() => Text("SlotsText").StartsWith("Auto 2 of 3 · Start 4 of 3 · Long 2 of 4", StringComparison.Ordinal), "the Start size to be three");
             Invoke("AutopilotBackButton");
             await WaitFor(() => Dots("Start").Count == 3 && PillOver("Start") == "+ 1 over", "three Start dots and one over");
             await WaitFor(() => IsShown("HousekeepingWarning") && Text("HousekeepingWarning") == "4 sessions you started are running, more than the 3 Start slots you allow. New work you start waits for a free slot until fewer run.",
@@ -316,7 +316,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot again");
             await TypeLimitAsync("MaxStartBox", "6");
             Invoke("SaveLimitsButton");
-            await WaitFor(() => Text("SlotsText").StartsWith("Start 4 of 6", StringComparison.Ordinal), "the Start size to be six again");
+            await WaitFor(() => Text("SlotsText").Contains("Start 4 of 6", StringComparison.Ordinal), "the Start size to be six again");
             Invoke("AutopilotBackButton");
             await WaitFor(() => PillFree("Start") == "2 free" && !IsShown("CapacityOverflow"), "the Start pill back to six slots");
         });
@@ -1954,7 +1954,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
     private void Invoke(string automationId) => Press(One<ButtonBase>(automationId));
 
-    /// <summary>The pools' pills, in order: Start, Long, Auto.</summary>
+    /// <summary>The pools' pills, in order: Auto, Start, Long.</summary>
     private List<FrameworkElement> Pills() => [.. Find("CapacityPill")];
 
     /// <summary>One pool's pill.</summary>

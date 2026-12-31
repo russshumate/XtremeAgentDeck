@@ -81,7 +81,7 @@ public sealed record AutopilotState
     {
         get
         {
-            var parts = new List<string>(Enum.GetValues<SlotPool>().Select(p => $"{p} {RunningIn(p)} of {Limits.SizeOf(p)}"));
+            var parts = new List<string>(SlotPools.Order.Select(p => $"{p} {RunningIn(p)} of {Limits.SizeOf(p)}"));
             if (!Queue.IsEmpty)
             {
                 parts.Add($"{Queue.Count} waiting for a free slot");
@@ -755,7 +755,7 @@ public sealed class Autopilot : IHostAutomation
 
     /// <summary>How full each pool is, for the "more than you allow" warning.</summary>
     private IEnumerable<PoolUse> PoolUses(LimitSettings limits) =>
-        [.. Enum.GetValues<SlotPool>().Select(p => new PoolUse(p, RunningCount(p), limits.SizeOf(p)))];
+        [.. SlotPools.Order.Select(p => new PoolUse(p, RunningCount(p), limits.SizeOf(p)))];
 
     /// <summary>True when the pool the work goes in has a free slot.</summary>
     private bool HasRoomFor(QueuedWork work) => RunningCount(PoolOf(work)) < Limits.SizeOf(PoolOf(work));
