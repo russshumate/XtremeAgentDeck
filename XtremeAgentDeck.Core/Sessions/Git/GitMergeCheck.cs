@@ -8,6 +8,15 @@ public interface IMergeCheck
     /// <summary>True when <paramref name="branch"/>, in the repository that holds <paramref name="folder"/>, is merged.</summary>
     bool IsMerged(string folder, string branch);
 
+    /// <summary>
+    /// True when <paramref name="branch"/> is merged and there is evidence that it held work of its own, so a branch
+    /// that was only just made doesn't count. False when that can't be told.
+    /// </summary>
+    bool HasMergedWork(string folder, string branch) => false;
+
+    /// <summary>Drops what is remembered about <paramref name="folder"/> from before a moment, so it is asked again.</summary>
+    void Forget(string folder, DateTimeOffset before) { }
+
     /// <summary>True when the working tree in <paramref name="folder"/> has changes nobody committed, new files included.</summary>
     bool HasUncommittedChanges(string folder) => false;
 
@@ -17,7 +26,7 @@ public interface IMergeCheck
 
 /// <summary>
 /// Asks git, read-only, whether a branch is merged into the repository's main branch: either its
-/// commits are all in main (locally or on origin), or its upstream branch is gone (deleted after a
+/// commits are all in main (locally or on any remote), or its upstream branch is gone (deleted after a
 /// pull request was merged, then pruned by a fetch). It also says whether a folder has uncommitted
 /// changes and whether a branch is ahead of its upstream. Answers are cached per repository (and per
 /// folder for changes), so many sessions in one repository cost a few git calls between refreshes.
@@ -34,8 +43,12 @@ public sealed class GitMergeCheck : IMergeCheck
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, Branches Branches)> _branches = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, bool Dirty)> _changes = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>One repository's branches that are merged, and those with commits not yet pushed.</summary>
-    private sealed record Branches(IReadOnlySet<string> Merged, IReadOnlySet<string> Ahead);
+    /// <summary>One repository's branches that are merged, those with commits not yet pushed, and those whose upstream is gone.</summary>
+    private sealed record Branches(IReadOnlySet<string> Merged, IReadOnlySet<string> Ahead, IReadOnlySet<string> Gone)
+    {
+        /// <summary>Whether a branch holds commits made on it, for the branches asked about.</summary>
+        public ConcurrentDictionary<string, bool> OwnWork { get; } = new(StringComparer.Ordinal);
+    }
 
     /// <param name="time">The clock that ages the cache.</param>
     /// <param name="maxAge">How long one repository's answer is kept.</param>
@@ -49,6 +62,47 @@ public sealed class GitMergeCheck : IMergeCheck
 
     public bool IsMerged(string folder, string branch) =>
         BranchesOf(folder, branch)?.Merged.Contains(branch) == true;
+
+    public bool HasMergedWork(string folder, string branch) =>
+        BranchesOf(folder, branch) is { } branches && branches.Merged.Contains(branch)
+        && (branches.Gone.Contains(branch) || branches.OwnWork.GetOrAdd(branch, b => HoldsOwnCommit(folder, b)));
+
+    public void Forget(string folder, DateTimeOffset before)
+    {
+        if (_changes.TryGetValue(folder, out var changes) && changes.At < before)
+        {
+            _changes.TryRemove(folder, out _);
+        }
+
+        if (_repoOfFolder.TryGetValue(folder, out var repo) && repo is not null
+            && _branches.TryGetValue(repo, out var branches) && branches.At < before)
+        {
+            _branches.TryRemove(repo, out _);
+        }
+    }
+
+    /// <summary>
+    /// True when the branch still holds a commit that was made on it. Where its tip is can't tell: a new branch and one
+    /// merged by a fast-forward look the same. The branch's reflog can: it names each commit made on the branch, and each
+    /// rebase that put commits on top of where it was moved to. With no reflog (made in another clone, or expired) the
+    /// answer is false.
+    /// </summary>
+    private bool HoldsOwnCommit(string folder, string branch)
+    {
+        var log = _git(folder, ["reflog", "show", "--format=%H%x09%gs", $"refs/heads/{branch}"]);
+        return log is not null && Lines(log)
+            .Select(l => l.Split('\t', 2))
+            .Where(e => e.Length == 2 && IsOwnWork(e[0], e[1]))
+            .Take(20)
+            // A commit that was amended away or reset is no longer part of the branch.
+            .Any(e => _git(folder, ["merge-base", "--is-ancestor", e[0], $"refs/heads/{branch}"]) is not null);
+    }
+
+    private static bool IsOwnWork(string commit, string entry) =>
+        entry.StartsWith("commit:", StringComparison.Ordinal)
+        || entry.StartsWith("commit (", StringComparison.Ordinal)
+        // "rebase (finish): refs/heads/x onto <commit>": ending where it was moved to means it had nothing of its own.
+        || (entry.StartsWith("rebase (finish):", StringComparison.Ordinal) && !entry.EndsWith(commit, StringComparison.Ordinal));
 
     public bool HasUnpushedCommits(string folder, string branch) =>
         BranchesOf(folder, branch)?.Ahead.Contains(branch) == true;
@@ -105,16 +159,22 @@ public sealed class GitMergeCheck : IMergeCheck
     {
         var merged = new HashSet<string>(StringComparer.Ordinal);
         var ahead = new HashSet<string>(StringComparer.Ordinal);
-        var branches = _git(folder, ["for-each-ref", "--format=%(refname)\t%(upstream:track)", "refs/heads", "refs/remotes/origin"]);
+        var gone = new HashSet<string>(StringComparer.Ordinal);
+
+        // Main on any remote counts, whatever the remote is called. Its exact name is asked for, so that a remote branch
+        // such as "feat/main" is never taken for one.
+        var remotes = Lines(_git(folder, ["remote"]) ?? "origin");
+        var remoteMains = remotes.SelectMany(r => MainNames.Select(m => $"refs/remotes/{r}/{m}")).ToHashSet(StringComparer.Ordinal);
+        var branches = _git(folder, ["for-each-ref", "--format=%(refname)\t%(upstream:track)", "refs/heads", .. remoteMains]);
         if (branches is null)
         {
-            return new Branches(merged, ahead);
+            return new Branches(merged, ahead, gone);
         }
 
         var refs = Lines(branches).Select(l => l.Split('\t')).ToList();
         var mains = refs
             .Select(r => r[0])
-            .Where(r => MainNames.Any(m => r == $"refs/heads/{m}" || r == $"refs/remotes/origin/{m}"))
+            .Where(r => remoteMains.Contains(r) || MainNames.Any(m => r == $"refs/heads/{m}"))
             .ToList();
 
         foreach (var main in mains)
@@ -137,6 +197,7 @@ public sealed class GitMergeCheck : IMergeCheck
             if (r[1].Contains("gone", StringComparison.Ordinal))
             {
                 merged.Add(name);
+                gone.Add(name);
             }
             else if (r[1].Contains("ahead", StringComparison.Ordinal))
             {
@@ -146,7 +207,7 @@ public sealed class GitMergeCheck : IMergeCheck
 
         // A main branch is never "merged" work.
         merged.ExceptWith(MainNames);
-        return new Branches(merged, ahead);
+        return new Branches(merged, ahead, gone);
     }
 
     private static IEnumerable<string> Lines(string text) =>

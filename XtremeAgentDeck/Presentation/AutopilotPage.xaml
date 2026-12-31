@@ -154,17 +154,17 @@
                          AutomationProperties.AutomationId="MaxAutoBox" />
               </Grid>
               <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                <TextBox Header="Folders that count as Auto" PlaceholderText="auto-*, bot-*"
+                <TextBox Header="Folders that count as Auto" PlaceholderText="bot-*, nightly-*"
                          Text="{Binding AutoFolders, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          AutomationProperties.Name="Folders that count as Auto: folder-name patterns, separated by commas"
                          AutomationProperties.AutomationId="AutoFoldersBox" />
-                <TextBox Grid.Column="1" Header="Folders that count as Long" PlaceholderText="long-*"
+                <TextBox Grid.Column="1" Header="Folders that count as Long" PlaceholderText="watch-*"
                          Text="{Binding LongFolders, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          AutomationProperties.Name="Folders that count as Long: folder-name patterns, separated by commas"
                          AutomationProperties.AutomationId="LongFoldersBox" />
               </Grid>
-              <TextBlock Style="{StaticResource Explain}"
-                         Text="A session started outside the Deck counts as Start. Give folder-name patterns here, separated by commas, to count it as Auto or Long instead: * stands for any characters, and case doesn't matter. They match the session's folder name or its worktree name. A session on the Shelf stays Long, and one the Autopilot started stays Auto." />
+              <TextBlock Style="{StaticResource Explain}" AutomationProperties.AutomationId="FolderPoolsText"
+                         Text="Folders and worktrees named auto-N, long-N or start-N count automatically, with nothing to set here: a worktree named auto-3 takes Auto slot 3. Any other session started outside the Deck counts as Start. Give folder-name patterns here, separated by commas, to count it as Auto or Long instead: * stands for any characters, and case doesn't matter. They match the session's folder name or its worktree name. A session on the Shelf stays Long, and one the Autopilot started stays Auto." />
               <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
                 <TextBox Header="Builds and test runs at once" Text="{Binding MaxHeavyJobs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          InputScope="Number" AutomationProperties.AutomationId="MaxHeavyJobsBox" />

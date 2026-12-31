@@ -34,6 +34,9 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Text("BoardSummary").Contains("needs you"), "the board summary");
             await WaitFor(() => VisibleCards().Count == 12, "the twelve sample cards");
             Expect(Text("BoardSummary"), "4 needs you", "3 working", "2 ready to review", "3 ready to archive");
+            var asks = VisibleCards().Select(b => (CardView)b.DataContext).Single(c => c.Title == "Publish the roadmap page");
+            Same((asks.Status, asks.HasWait), (SessionStatus.ReadyToArchive, false),
+                "a shipped session that only asks to be archived: ready to archive, with no question");
         });
 
         await Check("Five columns, with their counts", () =>
@@ -94,14 +97,15 @@ public sealed class UiSelfTest(Window window, string reportPath)
         await Check("The agent slots show three pools, Auto, Start and Long, each pill matching the sessions that hold its slots", async () =>
         {
             // The samples: Start 1 of 6 (the three stopped on you hold none), Long 2 of 4 (the two on the Shelf), Auto 2 of 3
-            // (the two the Autopilot started).
+            // (one the Autopilot started, and one in a worktree named auto-2).
             await ResizeAsync(1440, 900);
             await WaitFor(() => PillFree("Start") == "5 free" && PillFree("Long") == "2 free" && PillFree("Auto") == "1 free"
                 && Dots("Start").Count == 6 && Dots("Long").Count == 4 && Dots("Auto").Count == 3, "three pills: Start 1 of 6, Long 2 of 4, Auto 2 of 3");
             Same(string.Join(", ", Pills().Select(p => ((CapacityStrip)p.DataContext).Title)), "Auto, Start, Long", "the pills in order");
             var holders = VisibleCards().Select(b => (CardView)b.DataContext).Where(c => c.Status == SessionStatus.Working).ToList();
-            Same(Dots("Start").Count(d => d.IsEnabled), holders.Count(c => !c.HasTrigger), "taken Start slots, against the cards you started at work");
-            Same(Dots("Auto").Count(d => d.IsEnabled), holders.Count(c => c.HasTrigger), "taken Auto slots, against the cards the Autopilot started");
+            Same(Dots("Start").Count(d => d.IsEnabled), holders.Count(c => c.SlotKind == "Start"), "taken Start slots, against the Start cards at work");
+            Same(Dots("Auto").Count(d => d.IsEnabled), holders.Count(c => c.SlotKind == "Auto"), "taken Auto slots, against the Auto cards at work");
+            Same(holders.Count(c => c.SlotKind == "Auto"), 2, "Auto cards at work: the one the Autopilot started and the one in an auto-2 worktree");
             Same(VisibleCards().Select(b => (CardView)b.DataContext).Count(c => c.IsUrgent && c.ShowsSlot), 0, "cards stopped on you that still show a slot");
             Expect(Text("ShelfText"), "Shelf (2)");
             Same(Dots("Long").Count(d => d.IsEnabled), 2, "taken Long slots, against the two sessions on the Shelf");
@@ -110,7 +114,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => DotName("Start", 0) == "Start slot 1 of 6: running, Arrow keys move between cards", "the first Start dot's name: " + "Start slot 1 of 6: running, Arrow keys move between cards");
             await WaitFor(() => DotName("Start", 1) == "Start slot 2 of 6: free", "the second Start dot free: the sessions stopped on you hold none");
             await WaitFor(() => DotName("Start", 5) == "Start slot 6 of 6: free", "a free dot's name: " + "Start slot 6 of 6: free");
-            await WaitFor(() => DotName("Auto", 1) == "Auto slot 2 of 3: running, Settings page with Connections", "the second Auto dot's name: " + "Auto slot 2 of 3: running, Settings page with Connections");
+            await WaitFor(() => DotName("Auto", 0) == "Auto slot 1 of 3: running, Settings page with Connections", "the first Auto dot's name: " + "Auto slot 1 of 3: running, Settings page with Connections");
+            await WaitFor(() => DotName("Auto", 1) == "Auto slot 2 of 3: running, Pair a phone with the host", "the second Auto dot's name: " + "Auto slot 2 of 3: running, Pair a phone with the host");
             await WaitFor(() => DotName("Long", 0) == "Long slot 1 of 4: running, Keep the docs in step with main", "the first Long dot's name: " + "Long slot 1 of 4: running, Keep the docs in step with main");
             await WaitFor(() => !DotTaken("Start", 5), "a free dot leads nowhere");
             Same(IsShown("CapacityOverflow"), false, "an overflow while every pool has room");
@@ -162,8 +167,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Same(((CardView)waiting.DataContext).SlotText, "", "a slot on Publish the relay image, stopped on your permission");
             Same(((CardView)waiting.DataContext).SlotKind, SessionCard.NoSlot, "the edge of a card stopped on you");
             var auto = VisibleCards().First(b => b.DataContext is CardView { Title: "Pair a phone with the host" });
-            Same(((CardView)auto.DataContext).SlotText, "Auto 1 of 3", "the slot on Pair a phone with the host");
-            Expect(AutomationProperties.GetName(auto), "Auto slot 1 of 3");
+            Same(((CardView)auto.DataContext).SlotText, "Auto 2 of 3", "the slot on Pair a phone with the host, in its auto-2 worktree");
+            Expect(AutomationProperties.GetName(auto), "Auto slot 2 of 3");
             Same(VisibleCards().Where(b => b.DataContext is CardView { Status: SessionStatus.ReadyToReview or SessionStatus.ReadyToArchive })
                 .Any(b => ((CardView)b.DataContext).ShowsSlot), false, "a finished card showing a slot");
         });
@@ -210,6 +215,32 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Same(free.IsEnabled, false, "a free dot enabled");
             Same(Board().SlotActionsFor((SlotDot)free.DataContext).Count, 0, "actions offered for a free dot");
             await StopAllMessageClearedAsync();
+        });
+
+        await Check("A session in a worktree named auto-2 takes Auto slot 2 with nothing set: the second dot, and its card says Auto 2 of 3", async () =>
+        {
+            // "Pair a phone with the host" was started outside the Deck, in a worktree named auto-2, as a scheduled task's is.
+            const string title = "Pair a phone with the host";
+            CardView? Pairing() => VisibleCards().Select(b => b.DataContext).OfType<CardView>().FirstOrDefault(c => c.Title == title);
+            await WaitFor(() => Pairing() is { SlotText: "Auto 2 of 3", SlotKind: "Auto" }, "its card to say Auto 2 of 3");
+            Same(Pairing()!.HasTrigger, false, "a trigger on the session in the auto-2 worktree: the Autopilot didn't start it");
+            await WaitFor(() => DotName("Auto", 1) == "Auto slot 2 of 3: running, " + title, "the second Auto dot to be its: " + "Auto slot 2 of 3: running, " + title);
+            Same(Dots("Auto").Count(d => AutomationProperties.GetName(d).EndsWith(", " + title, StringComparison.Ordinal)), 1, "its dots in the Auto pill");
+            Same(Dots("Start").Any(d => AutomationProperties.GetName(d).EndsWith(", " + title, StringComparison.Ordinal)), false, "its dot in the Start pill");
+            await WaitFor(() => Find("CardEdge").OfType<Controls.PoolAccent>().Any(e => e.DataContext is CardView { Title: title } && e.Pool == "Auto"), "its card's edge in Auto's colour");
+            One<TextBox>("SearchBox").Text = "Pair a phone";
+            await WaitFor(() => VisibleCards().Count == 1 && Pairing() is { SlotText: "Auto 2 of 3" }, "the board narrowed to its card");
+            await Shot("numbered-slots-board", "CapacityStrip");
+            One<TextBox>("SearchBox").Text = "";
+            await WaitFor(() => VisibleCards().Count == 12, "the whole board again");
+
+            // The Limits say so beside the pattern boxes, which stay empty.
+            await OpenPageAsync("AutopilotButton", "SaveLimitsButton", "Autopilot");
+            await WaitFor(() => One<TextBox>("MaxAutoBox").Text == "3" && One<TextBox>("AutoFoldersBox").Text == "" && One<TextBox>("LongFoldersBox").Text == "", "the limits, with no folder patterns");
+            Expect(Text("FolderPoolsText"), "auto-N, long-N or start-N count automatically", "auto-3 takes Auto slot 3");
+            await Shot("numbered-slots-limits", "MaxStartBox");
+            await GoBackAsync("AutopilotBackButton", () => !Find("SaveLimitsButton").Any(IsVisible) && Pills().Count == 3, "the board again");
+            await WaitFor(() => Pairing() is { SlotText: "Auto 2 of 3" }, "its card still in Auto slot 2");
         });
 
         await Check("A folder pattern in Limits moves a session started outside the Deck from Start to Auto, on its card and in the pills", async () =>
@@ -596,7 +627,20 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Text("NotificationCount") == "3" && IsShown("NotificationNewBadge"), "the count, marked new");
             await ExpectNothingCovered("folded at the bottom");
             await Shot("notification-dock-folded-bottom");
-            var saved = await board.Settings.LoadAsync(NotificationDockSettings.Section, new NotificationDockSettings(), CancellationToken.None);
+            // The dock saves in the background; on a slow machine the save can land after the strip shows.
+            var saved = new NotificationDockSettings();
+            var until = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            while (DateTime.UtcNow < until)
+            {
+                saved = await board.Settings.LoadAsync(NotificationDockSettings.Section, new NotificationDockSettings(), CancellationToken.None);
+                if (saved.Edge == NotificationDockSettings.Bottom && !saved.Expanded)
+                {
+                    break;
+                }
+
+                await Task.Delay(100);
+            }
+
             Same((saved.Edge, saved.Expanded), (NotificationDockSettings.Bottom, false), "dock edge and state kept in the settings");
 
             Invoke("NotificationDockExpandButton");
@@ -1381,11 +1425,12 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("A ticket is made from a session's card in a few clicks, with the labels chosen, and the card shows it", async () =>
         {
-            const string session = "Publish the roadmap page";
+            // A card of its own: the roadmap card asks to be archived, and a ticket filed on it would move it.
+            const string session = "Screenshots for the README";
             await WaitFor(() => Find("CardTicketButton").OfType<Button>().Any(b => b.DataContext is CardView { Title: session }), "the card's Create ticket button");
             Press(Find("CardTicketButton").OfType<Button>().First(b => b.DataContext is CardView { Title: session }));
             await WaitFor(() => IsShown("TicketForm") && One<TextBox>("TicketTitleBox").Text == session, "the ticket form, filled in from the session");
-            await WaitFor(() => One<TextBox>("TicketDescriptionBox").Text.Contains("Branch: docs/roadmap", StringComparison.Ordinal), "the session's branch in the description");
+            await WaitFor(() => One<TextBox>("TicketDescriptionBox").Text.Contains("Branch: docs/readme-screenshots", StringComparison.Ordinal), "the session's branch in the description");
             Same(One<TextBox>("TicketTypeBox").Text, TicketDraft.DefaultIssueType, "as the issue type to start with");
 
             One<TextBox>("TicketLabelsBox").Text = "needs-review, docs";
