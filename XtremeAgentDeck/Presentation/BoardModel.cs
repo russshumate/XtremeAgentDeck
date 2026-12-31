@@ -602,6 +602,28 @@ public partial record BoardModel(
         await OpenCard(sessionId, ct);
     }
 
+    /// <summary>The menu of a slot dot: what can be done with the session holding it; nothing for a free dot.</summary>
+    public ImmutableList<SlotAction> SlotActionsFor(SlotDot dot) => SlotActions.For(dot, Opener);
+
+    /// <summary>Runs a slot dot's menu item. Each <see cref="SlotActionKind"/> has its case here.</summary>
+    public async ValueTask RunSlotAction(SlotAction action, CancellationToken ct)
+    {
+        if (!action.IsEnabled)
+        {
+            return;
+        }
+
+        switch (action.Kind)
+        {
+            case SlotActionKind.OpenInDeck:
+                await OpenSlot(action.SessionId, ct);
+                break;
+            case SlotActionKind.OpenInAgent:
+                await OpenInDesktop(action.SessionId, ct);
+                break;
+        }
+    }
+
     /// <summary>The sessions on the board: archived ones only while they are shown.</summary>
     /// <remarks>Sessions on the Shelf never show on the board.</remarks>
     private IFeed<IImmutableList<SessionCard>> Visible =>

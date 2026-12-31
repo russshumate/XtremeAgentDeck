@@ -1484,13 +1484,13 @@
                         <Button Padding="2" MinWidth="0" MinHeight="0"
                                 Background="Transparent" BorderThickness="0"
                                 IsEnabled="{Binding IsTaken}"
-                                Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenSlot}"
-                                CommandParameter="{Binding SessionId}"
+                                Click="OnSlotDotClick"
                                 AutomationProperties.Name="{Binding Name}"
                                 AutomationProperties.AutomationId="CapacityDot"
                                 ToolTipService.ToolTip="{Binding Name}">
                           <Grid Width="11" Height="11">
-                            <!-- Free: an empty ring. Running: a filled dot. A session stopped on you holds no slot. -->
+                            <!-- A held dot opens a menu of what can be done with its session (built in OnSlotDotClick); a free one does nothing.
+                                 Free: an empty ring. Running: a filled dot. A session stopped on you holds no slot. -->
                             <Ellipse Visibility="{Binding IsFree, Converter={StaticResource BoolToVisibility}}"
                                      Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.5" />
                             <!-- Filled in the pool's colour, the same as its card's edge. -->
