@@ -246,3 +246,9 @@ A session started outside the Deck used to count against the Start pool, whateve
 
 - `folder-pools-limits.png`: Limits with `Pool-Check-*` saved as a folder that counts as Auto; the saved message names it.
 - `folder-pools-board.png`: the board right after: "Arrow keys move between cards" shows "Auto 3 of 3" with the Auto edge, the Auto pill is full and Start has one more free slot.
+
+Later the same day, the slot rule changed: only an agent at work holds a slot. A session stopped mid-turn on your permission or question holds none, so its card no longer shows "Start N of M" and its edge is faint until it works again; the header's dots are now only free (a ring) or running (a filled dot), and a pill's spoken name and tooltip say free means no agent is at work in it now. With the sample sessions that makes Start 1 of 6. The shots above stay as they were taken; these show the new rule.
+
+- `waiting-holds-no-slot.png`: the board with the new rule: Start 1 of 6, "Feed panel beside the board" (stopped on a permission) with no slot and a faint edge, "Arrow keys move between cards" in Start 1 of 6.
+- `folder-pools-board-at-work-only.png`: `Pool-Check-*` saved again under the new rule: "Arrow keys move between cards" in Auto 3 of 3, and Start 0 of 6.
+- `auto-pool-overflow.png`: the Auto size set to one with two Autopilot sessions at work: "+ 1 over" on the Auto pill, a card over the limit, and the warning naming the pool.

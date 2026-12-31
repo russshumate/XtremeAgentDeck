@@ -11,9 +11,6 @@ public enum SlotState
 
     /// <summary>An agent is at work in it.</summary>
     Running,
-
-    /// <summary>Its agent stopped mid-turn on a permission prompt or a question.</summary>
-    NeedsYou,
 }
 
 /// <summary>
@@ -38,8 +35,8 @@ public enum SlotPool
 /// <param name="Pool">The pool it belongs to.</param>
 public sealed record SlotDot(int Number, int Max, SessionCard? Card, SlotPool Pool = SlotPool.Start)
 {
-    /// <summary>Free, running or needs you.</summary>
-    public SlotState State => Card is null ? SlotState.Free : AgentSlots.IsBlockedOnYou(Card) ? SlotState.NeedsYou : SlotState.Running;
+    /// <summary>Free or running: only an agent at work holds a slot.</summary>
+    public SlotState State => Card is null ? SlotState.Free : SlotState.Running;
 
     public bool IsFree => State == SlotState.Free;
 
@@ -47,8 +44,6 @@ public sealed record SlotDot(int Number, int Max, SessionCard? Card, SlotPool Po
     public bool IsTaken => Card is not null;
 
     public bool IsRunning => State == SlotState.Running;
-
-    public bool NeedsYou => State == SlotState.NeedsYou;
 
     /// <summary>The pool's colour key, the same as its cards' edges: "Start", "Long", "Auto".</summary>
     public string SlotKind => Pool.ToString();
@@ -60,7 +55,6 @@ public sealed record SlotDot(int Number, int Max, SessionCard? Card, SlotPool Po
     public string Name => State switch
     {
         SlotState.Free => $"{Pool} slot {Number} of {Max}: free",
-        SlotState.NeedsYou => $"{Pool} slot {Number} of {Max}: needs you, {Card!.Title}",
         _ => $"{Pool} slot {Number} of {Max}: running, {Card!.Title}",
     };
 }
@@ -105,12 +99,12 @@ public sealed record CapacityStrip(ImmutableList<SlotDot> Dots, ImmutableList<Se
     /// <summary>The overflow after them: "+ 3 over"; blank when none run over.</summary>
     public string OverflowText => HasOverflow ? $"+ {Over.Count} over" : "";
 
-    /// <summary>The pill's name for a screen reader.</summary>
+    /// <summary>The pill's name for a screen reader and its tooltip. Free means no agent is at work in the slot now.</summary>
     public string Name => HasOverflow
         ? $"{Pool} slots: all {Max} in use, and {Over.Count} more running over the limit"
         : FreeCount == 0
             ? $"{Pool} slots: all {Max} in use{WaitsText}"
-            : $"{Pool} slots: {Used} of {Max} in use, {FreeCount} free";
+            : $"{Pool} slots: {Used} of {Max} in use, {FreeCount} free (no agent at work in them now)";
 
     private string WaitsText => Pool switch
     {
@@ -198,19 +192,16 @@ public sealed record SlotPools(CapacityStrip Start, CapacityStrip Long, Capacity
 
 /// <summary>
 /// The one rule for what takes an agent slot, and which pool it is in, used by the limits, the "more than you allow"
-/// warning and the header's pills alike. A session holds a slot while its agent is at work, or stopped mid-turn on a permission prompt
-/// or a question. A session whose turn has ended holds none, even when its agent tool keeps the process open for the
-/// next prompt; neither does work waiting for a free slot, a session you paused, or one you archived.
+/// warning and the header's pills alike. A session holds a slot only while its agent is at work. One stopped mid-turn on
+/// you, on a permission prompt or a question, holds none: its slot frees up until you answer and it works again. Neither
+/// does a session whose turn has ended, even when its agent tool keeps the process open for the next prompt, work
+/// waiting for a free slot, a session you paused, or one you archived.
 /// </summary>
 public static class AgentSlots
 {
-    /// <summary>True when the session takes one of the agent slots.</summary>
+    /// <summary>True when the session takes one of the agent slots: its agent is at work.</summary>
     public static bool HoldsSlot(SessionCard card) =>
-        !card.IsArchived && !card.IsQueued && !card.IsPaused
-        && (card.Status == SessionStatus.Working || IsBlockedOnYou(card));
-
-    /// <summary>True when the agent stopped mid-turn on you: a permission prompt or a question.</summary>
-    public static bool IsBlockedOnYou(SessionCard card) => card.Wait is WaitKind.Permission or WaitKind.Question;
+        !card.IsArchived && !card.IsQueued && !card.IsPaused && card.Status == SessionStatus.Working && !card.IsUrgent;
 
     /// <summary>
     /// The pool a session counts against, by these rules in order. On the Shelf: Long, whoever started it. Started by

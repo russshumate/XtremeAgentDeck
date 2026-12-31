@@ -280,8 +280,8 @@ public sealed class HostEngine
 
     /// <summary>
     /// The sessions whose agent runs now: any with a live process, and any at work or blocked on you. What the kill
-    /// switch stops. Wider than what the agent limit counts (<see cref="Board.AgentSlots.HoldsSlot"/>): an idle
-    /// session whose process stays open is stopped too, but takes no slot.
+    /// switch stops. Wider than what the agent limit counts (<see cref="Board.AgentSlots.HoldsSlot"/>): one blocked on
+    /// you, or an idle session whose process stays open, is stopped too, but takes no slot.
     /// </summary>
     public IReadOnlyList<SessionCard> Running() =>
         [.. RawCards().Where(c => c.ProcessId > 0 || c.Status == SessionStatus.Working || c.Wait is WaitKind.Permission or WaitKind.Question)];

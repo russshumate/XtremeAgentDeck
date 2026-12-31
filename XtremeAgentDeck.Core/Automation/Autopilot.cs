@@ -729,8 +729,8 @@ public sealed class Autopilot : IHostAutomation
     private IReadOnlySet<string> _shelvedIds = new HashSet<string>();
 
     /// <summary>
-    /// The agents running now in every pool, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (at work, or stopped
-    /// mid-turn on you; never an idle session whose process stays open), plus the ones just started that don't show on
+    /// The agents running now in every pool, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (at work; never one
+    /// stopped mid-turn on you, nor an idle session whose process stays open), plus the ones just started that don't show on
     /// the board yet.
     /// </summary>
     public int RunningCount() => Enum.GetValues<SlotPool>().Sum(RunningCount);
