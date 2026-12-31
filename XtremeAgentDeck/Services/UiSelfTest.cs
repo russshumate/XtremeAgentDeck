@@ -1370,11 +1370,12 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("A ticket is made from a session's card in a few clicks, with the labels chosen, and the card shows it", async () =>
         {
-            const string session = "Publish the roadmap page";
+            // A card of its own: the roadmap card asks to be archived, and a ticket filed on it would move it.
+            const string session = "Screenshots for the README";
             await WaitFor(() => Find("CardTicketButton").OfType<Button>().Any(b => b.DataContext is CardView { Title: session }), "the card's Create ticket button");
             Press(Find("CardTicketButton").OfType<Button>().First(b => b.DataContext is CardView { Title: session }));
             await WaitFor(() => IsShown("TicketForm") && One<TextBox>("TicketTitleBox").Text == session, "the ticket form, filled in from the session");
-            await WaitFor(() => One<TextBox>("TicketDescriptionBox").Text.Contains("Branch: docs/roadmap", StringComparison.Ordinal), "the session's branch in the description");
+            await WaitFor(() => One<TextBox>("TicketDescriptionBox").Text.Contains("Branch: docs/readme-screenshots", StringComparison.Ordinal), "the session's branch in the description");
             Same(One<TextBox>("TicketTypeBox").Text, TicketDraft.DefaultIssueType, "as the issue type to start with");
 
             One<TextBox>("TicketLabelsBox").Text = "needs-review, docs";
