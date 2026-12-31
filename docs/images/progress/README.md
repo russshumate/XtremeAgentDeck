@@ -277,3 +277,12 @@ A session started outside the Deck in a folder or worktree named `auto-N`, `long
 
 - `numbered-slots-board.png`: the sample board searched for "Pair a phone", with no folder patterns set: that session, in its `auto-2` worktree, shows "Auto 2 of 3" with the Auto edge, and the Auto pill has its first two dots taken (the first is "Settings page with Connections", started by the Autopilot).
 - `numbered-slots-limits.png`: Autopilot → Limits with both pattern boxes empty (their placeholders now suggest `bot-*` and `watch-*`), and the text below them saying folders named `auto-N`, `long-N` or `start-N` count automatically.
+
+## 2026-12-31-slot-menu
+
+A slot dot in the header's pills (Auto, Start, Long) now opens a small menu instead of going straight to the session's details: **Open in the Deck** opens its details beside the board, as the dot did before, and **Open in its agent** opens it in the agent tool it runs in, such as Claude Desktop, the same way the card's open button does. When the agent can't take the session (it runs in a terminal, or this is a companion away from the desktop that runs it), that item is greyed out and says why. The menu is built from one list of slot actions, so more can be added. A click, a tap, Enter or Space opens it; the arrow keys move through it and Escape closes it, giving the focus back to the dot. Free dots do nothing. All shots use the made-up sample sessions (`--sample-sessions`), driven from the keyboard.
+
+- `01-enter-on-a-dot-opens-its-menu.png`: Enter on the first Start dot opens its menu under it, with both choices.
+- `02-open-in-its-agent-sample-reports.png`: Open in its agent, picked with Down and Enter: the sample opener reports at the bottom right that it opened the session (and runs nothing).
+- `03-open-in-the-deck-details.png`: Open in the Deck, picked with Enter: the session's details open beside the board.
+- `04-phone-menu.png`: the same menu opened from a Long dot on a phone-wide window (opened through the dot's click, the path a tap takes).

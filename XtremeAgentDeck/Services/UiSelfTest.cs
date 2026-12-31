@@ -173,22 +173,48 @@ public sealed class UiSelfTest(Window window, string reportPath)
                 .Any(b => ((CardView)b.DataContext).ShowsSlot), false, "a finished card showing a slot");
         });
 
-        await Check("A dot leads to its card, on the board or on the Shelf", async () =>
+        await Check("A dot opens a menu: open its session in the Deck, or in its agent; a free dot does nothing", async () =>
         {
             await WaitFor(() => DotTaken("Start", 0), "the first Start dot taken");
             var dot = Dots("Start")[0];
             Same(dot.IsTabStop && dot.IsEnabled, true, "the dot reachable with Tab");
-            Press(dot);
+            Same(dot.Command is null, true, "a command on the dot: it opens its menu instead");
+
+            // Open in the Deck: the details panel opens, as the dot did before it had a menu.
+            await OpenSlotMenuAsync(dot);
+            var items = SlotMenuItems();
+            Same(string.Join(", ", items.Select(i => i.Text)), "Open in the Deck, Open in its agent", "the menu's items");
+            Same(string.Join(", ", items.Select(i => AutomationProperties.GetName(i))), "Open in the Deck, Open in its agent", "the items' names for a screen reader");
+            Same(items.All(i => i.IsEnabled), true, "both choices open to the sample opener");
+            await Shot("slot-menu", "CapacityStrip");
+            await PickSlotMenuItemAsync("SlotActionOpenInDeck");
             await WaitFor(() => IsShown("DetailsPanel"), "the details to open");
             Same(await Board().OpenCardId, "s4", "the card open, against the dot's session (Arrow keys move between cards)");
             Invoke("CloseDetailsButton");
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+
+            // Open in its agent: the sample opener says it opened it, and runs nothing.
+            await StopAllMessageClearedAsync();
+            await OpenSlotMenuAsync(Dots("Start")[0]);
+            await PickSlotMenuItemAsync("SlotActionOpenInAgent");
+            await WaitFor(() => Text("StopAllMessage").StartsWith("Opened \u201CArrow keys move between cards\u201D in Claude Desktop", StringComparison.Ordinal),
+                "the sample opener to report it opened the session");
+            Same(IsShown("DetailsPanel"), false, "the details opening when the agent took it");
+
+            // A dot on the Shelf's pool works the same.
             await WaitFor(() => DotTaken("Long", 0), "the first Long dot taken");
-            Press(Dots("Long")[0]);
+            await OpenSlotMenuAsync(Dots("Long")[0]);
+            await PickSlotMenuItemAsync("SlotActionOpenInDeck");
             await WaitFor(() => IsShown("DetailsPanel"), "the details of a session on the Shelf to open");
             Same(await Board().OpenCardId, "s14", "the card open, against the Long dot's session (Keep the docs in step with main)");
             Invoke("CloseDetailsButton");
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close again");
+
+            // A free dot: disabled, with nothing to offer.
+            var free = Dots("Start")[5];
+            Same(free.IsEnabled, false, "a free dot enabled");
+            Same(Board().SlotActionsFor((SlotDot)free.DataContext).Count, 0, "actions offered for a free dot");
+            await StopAllMessageClearedAsync();
         });
 
         await Check("A session in a worktree named auto-2 takes Auto slot 2 with nothing set: the second dot, and its card says Auto 2 of 3", async () =>
@@ -354,7 +380,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => DotName("Long", 2) == "Long slot 3 of 4: running, Arrow keys move between cards", "its new Long dot: " + "Long slot 3 of 4: running, Arrow keys move between cards");
             Expect(Text("ShelfText"), "Shelf (3)");
             await Shot("slot-pools-shelved", "CapacityStrip");
-            Press(Dots("Long")[2]);
+            await OpenSlotMenuAsync(Dots("Long")[2]);
+            await PickSlotMenuItemAsync("SlotActionOpenInDeck");
             await WaitFor(() => IsShown("DetailsPanel") && IsShown("UnshelveButton"), "its details, with Put back");
             await WaitFor(() => One<Button>("UnshelveButton") is { Command: { } back } b && back.CanExecute(b.CommandParameter), "Put back to be ready");
             Invoke("UnshelveButton");
@@ -2202,6 +2229,48 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
             return false;
         }, what);
+    }
+
+    /// <summary>The items of the slot dot's menu while it is open; none when it is closed.</summary>
+    private List<MenuFlyoutItem> SlotMenuItems() =>
+        [.. VisualTreeHelper.GetOpenPopupsForXamlRoot(window.Content!.XamlRoot).SelectMany(p => p.Child is { } c ? All(c) : [])
+            .OfType<MenuFlyoutItem>().Where(i => AutomationProperties.GetAutomationId(i).StartsWith("SlotAction", StringComparison.Ordinal))];
+
+    /// <summary>Clicks a slot dot and waits for its menu. A press a slow machine loses is pressed again every 3 s.</summary>
+    private async Task OpenSlotMenuAsync(Button dot)
+    {
+        var pressed = DateTime.MinValue;
+        await WaitFor(() =>
+        {
+            if (SlotMenuItems().Count > 0)
+            {
+                return true;
+            }
+
+            if (DateTime.UtcNow - pressed > TimeSpan.FromSeconds(3))
+            {
+                pressed = DateTime.UtcNow;
+                Press(dot);
+            }
+
+            return false;
+        }, "the slot dot's menu");
+    }
+
+    /// <summary>Picks an item of the open slot dot's menu, as a click would, and waits for the menu to close.</summary>
+    private async Task PickSlotMenuItemAsync(string automationId)
+    {
+        await WaitFor(() => SlotMenuItems().Any(i => AutomationProperties.GetAutomationId(i) == automationId && i.IsEnabled), automationId + " in the menu");
+        var item = SlotMenuItems().First(i => AutomationProperties.GetAutomationId(i) == automationId);
+        new Microsoft.UI.Xaml.Automation.Peers.MenuFlyoutItemAutomationPeer(item).Invoke();
+        await WaitFor(() => SlotMenuItems().Count == 0, "the menu to close after " + automationId);
+    }
+
+    /// <summary>Clears the message line, so a check sees its own message arrive.</summary>
+    private async Task StopAllMessageClearedAsync()
+    {
+        await Board().StopAllMessage.UpdateAsync(_ => "", CancellationToken.None);
+        await WaitFor(() => !IsShown("StopAllMessage") || Text("StopAllMessage").Length == 0, "the message line clear");
     }
 
     /// <summary>The pools' pills, in order: Auto, Start, Long.</summary>
