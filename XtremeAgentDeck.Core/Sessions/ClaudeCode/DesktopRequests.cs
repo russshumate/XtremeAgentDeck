@@ -57,8 +57,12 @@ public static class DesktopRequests
     /// <param name="cards">The host's cards, with what Claude Desktop says about each (<see cref="SessionCard.Desktop"/>).</param>
     /// <param name="archive">The board's archive.</param>
     /// <param name="ticketTitle">A ticket's summary by its key, when the feed knows it.</param>
+    /// <param name="archiveInDesktop">
+    /// True when archiving on the board archives in Claude Desktop too (a setting, off by default). Off, only renames are asked.
+    /// </param>
     public static ImmutableList<DesktopRequest> Plan(
-        IEnumerable<SessionCard> cards, IImmutableDictionary<string, DateTimeOffset> archive, Func<string, string?>? ticketTitle = null)
+        IEnumerable<SessionCard> cards, IImmutableDictionary<string, DateTimeOffset> archive, Func<string, string?>? ticketTitle = null,
+        bool archiveInDesktop = true)
     {
         var requests = ImmutableList.CreateBuilder<DesktopRequest>();
         var marked = FolderPools.Mark(SessionArchive.Mark(cards, archive), null);
@@ -70,7 +74,11 @@ public static class DesktopRequests
             }
 
             var here = SessionArchive.IsArchivedHere(card, archive);
-            if (here && !desktop.IsArchived)
+            if (!archiveInDesktop)
+            {
+                // Archiving stays the board's own.
+            }
+            else if (here && !desktop.IsArchived)
             {
                 requests.Add(new DesktopRequest(DesktopRequest.Archive, desktop.Id, card.Id, $"Archived on the board: \u201C{card.Title}\u201D."));
             }
@@ -79,16 +87,83 @@ public static class DesktopRequests
                 requests.Add(new DesktopRequest(DesktopRequest.Unarchive, desktop.Id, card.Id, $"Put back on the board: \u201C{card.Title}\u201D."));
             }
 
-            if (!desktop.NamedByPerson && SlotNames.Wanted(card, ticketTitle) is { } name && name != desktop.Title)
+        }
+
+        // One name per slot: the session holding it gets its working name; once it is free, the session that held it
+        // last goes back to the plain name, if the board had named it for the slot. Older sessions there are left alone,
+        // so several runs of one scheduled task never pull its name back and forth.
+        foreach (var slot in marked.Where(c => c.Desktop is not null && c.HasFolderSlot).GroupBy(c => c.FolderSlotName, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var holder = slot.Where(c => !c.IsArchived).OrderByDescending(c => c.LastActivity).FirstOrDefault();
+            var card = holder ?? slot.OrderByDescending(c => c.LastActivity).First();
+            var desktop = card.Desktop!;
+            if (desktop.NamedByPerson || SlotNames.Wanted(card, ticketTitle) is not { } name || name == desktop.Title)
             {
-                requests.Add(new DesktopRequest(DesktopRequest.Rename, desktop.Id, card.Id,
-                    card.IsArchived ? $"Slot {card.FolderSlotName} is free again." : $"Works in slot {card.FolderSlotName}.",
-                    name, desktop.ScheduledTask.Length > 0 ? desktop.ScheduledTask : null));
+                continue;
             }
+
+            if (holder is null && !SlotNames.IsSlotName(desktop.Title, card.FolderSlotName))
+            {
+                continue; // Free, and not named for the slot by the board: nothing to put back.
+            }
+
+            requests.Add(new DesktopRequest(DesktopRequest.Rename, desktop.Id, card.Id,
+                holder is null ? $"Slot {card.FolderSlotName} is free again." : $"Works in slot {card.FolderSlotName}.",
+                name, desktop.ScheduledTask.Length > 0 ? desktop.ScheduledTask : null));
         }
 
         return requests.ToImmutable();
     }
+
+    /// <summary>
+    /// The list as written for the helper: requests it reported done lately are left off while Claude Desktop's records
+    /// catch up, so a request is done once; one still not shown done after <see cref="DesktopHelperFiles.DoneFor"/> comes back.
+    /// </summary>
+    public static ImmutableList<DesktopRequest> WithoutDone(ImmutableList<DesktopRequest> requests, IEnumerable<DesktopHelperResult> results, DateTimeOffset now)
+    {
+        var done = results.Where(r => r.Done && now - r.At < DesktopHelperFiles.DoneFor).ToList();
+        return [.. requests.Where(q => !done.Any(r => r.Answers(q)))];
+    }
+
+    /// <summary>
+    /// What each card waiting on Claude Desktop should say, by Claude Code's session id: that the helper works on it,
+    /// that no helper is running, or why Claude Desktop refused. Only archive and put back show on a card.
+    /// </summary>
+    public static ImmutableDictionary<string, string> Asks(
+        IEnumerable<DesktopRequest> requests, IEnumerable<DesktopHelperResult> results, bool listening)
+    {
+        var said = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
+        var latest = results.ToList();
+        foreach (var request in requests.Where(r => r.Action is DesktopRequest.Archive or DesktopRequest.Unarchive))
+        {
+            var archive = request.Action == DesktopRequest.Archive;
+            var refused = latest.LastOrDefault(r => !r.Done && r.Answers(request));
+            said[request.CliSession] = refused is not null
+                ? $"Claude Desktop didn't {(archive ? "archive" : "put back")} it: {refused.Reason}"
+                : listening
+                    ? (archive ? ArchivingNote : PuttingBackNote)
+                    : archive ? "Not archived in Claude Desktop: no helper is running." : "Still archived in Claude Desktop: no helper is running.";
+        }
+
+        return said.ToImmutable();
+    }
+
+    /// <summary>What a card says while the helper archives its session.</summary>
+    public const string ArchivingNote = "Archiving in Claude Desktop\u2026";
+
+    /// <summary>What a card says while the helper puts its session back.</summary>
+    public const string PuttingBackNote = "Putting back in Claude Desktop\u2026";
+}
+
+/// <summary>How a request is written on one line for the helper.</summary>
+public static class DesktopRequestJson
+{
+    public static JsonSerializerOptions Options { get; } = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 }
 
 /// <summary>Writes the requests where a helper session finds them; rewritten only when they change.</summary>

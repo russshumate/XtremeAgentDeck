@@ -60,6 +60,10 @@ public static class SlotNames
         return Working(pool, card.FolderSlot, key, summary);
     }
 
+    /// <summary>True when the name is the board's working name for that slot: "start-2 · …".</summary>
+    public static bool IsSlotName(string? name, string slot) =>
+        slot.Length > 0 && (name ?? "").StartsWith(slot + " \u00B7 ", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The summary without the key it may already start with, nor a name this board gave it before.</summary>
     private static string Clean(string? summary, string? key)
     {

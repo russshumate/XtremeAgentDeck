@@ -197,7 +197,14 @@ public sealed class HubHost : IAsyncDisposable
         _selecting = Task.Run(() => FollowSelectionAsync(_stop.Token));
         if (!IsSample)
         {
-            _asking = Task.Run(() => AskDesktopAsync(DesktopRequestFile.ForCurrentUser(_time), _stop.Token));
+            _asking = Task.Run(() => AskDesktopAsync(DesktopHelperFiles.ForCurrentUser(_time), _stop.Token));
+        }
+        else
+        {
+            // The samples have no Claude Desktop: the helper is shown as not running, with how to start one, naming the
+            // program plainly rather than where this copy happens to be.
+            Autopilot.SetDesktopHelper(new DesktopHelperState(Prompt: DesktopHelperFiles.PromptFor("\"XtremeAgentDeck\"", null)),
+                System.Collections.Immutable.ImmutableDictionary<string, string>.Empty);
         }
         if (localDoor is null)
         {
@@ -237,28 +244,40 @@ public sealed class HubHost : IAsyncDisposable
         }
     }
 
-    /// <summary>How often the board's wishes for Claude Desktop are looked at again.</summary>
-    public static TimeSpan AskDesktopEvery { get; } = TimeSpan.FromSeconds(15);
+    /// <summary>How often the board's wishes for Claude Desktop, and its helper's heartbeat, are looked at again.</summary>
+    public static TimeSpan AskDesktopEvery { get; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>What to ask a Claude Code session in Claude Desktop, to make it this computer's helper.</summary>
+    public static string DesktopHelperPrompt() =>
+        DesktopHelperFiles.PromptFor(DesktopHelperFiles.CommandForThisProgram(), AppData.IsCustom ? AppData.Folder : null);
 
     /// <summary>
-    /// Keeps the list of what the board wants Claude Desktop to do (archive, put back, rename) up to date, for a helper
-    /// session to act on with Claude's own actions (<see cref="DesktopRequests"/>). The board never edits Claude
-    /// Desktop's files, and its own archive works without the helper.
+    /// Keeps the list of what the board wants Claude Desktop to do (archive, put back, rename) up to date for the helper
+    /// session, which does it with Claude's own actions (<see cref="DesktopRequests"/>), and tells the cards and the
+    /// Autopilot whether a helper listens and how it went. The board never edits Claude Desktop's files, and its own
+    /// archive works without the helper. Archiving in Claude Desktop happens only when the setting for it is on.
     /// </summary>
-    private async Task AskDesktopAsync(DesktopRequestFile file, CancellationToken ct)
+    private async Task AskDesktopAsync(DesktopHelperFiles files, CancellationToken ct)
     {
+        var file = new DesktopRequestFile(files.RequestsPath, _time);
+        var prompt = DesktopHelperPrompt();
         while (!ct.IsCancellationRequested)
         {
             try
             {
                 var archive = await _sources.Archive.LoadAsync(ct);
                 var tickets = _feed.Snapshot().Tickets;
-                var requests = DesktopRequests.Plan(Engine.Cards, archive, key => tickets.TryGetValue(key, out var t) ? t.Title : null);
+                var planned = DesktopRequests.Plan(Engine.Cards, archive, key => tickets.TryGetValue(key, out var t) ? t.Title : null,
+                    archiveInDesktop: Autopilot.HousekeepingSettings.ArchiveInDesktop);
+                var results = files.Results();
+                var requests = DesktopRequests.WithoutDone(planned, results, _time.GetUtcNow());
                 if (file.Write(requests) && requests.Count > 0)
                 {
                     _log($"{requests.Count} request(s) for Claude Desktop are waiting in {file.Path}.");
                 }
 
+                var state = files.State(requests.Count, prompt);
+                Autopilot.SetDesktopHelper(state, DesktopRequests.Asks(planned, results, state.Listening));
                 await Task.Delay(AskDesktopEvery, _time, ct);
             }
             catch (OperationCanceledException)

@@ -39,13 +39,14 @@ public static class SessionArchive
         card.IsArchived || archivedIds.Contains(card.Id) || (card.IsArchivedInDesktop && !archivedIds.Contains(PutBackKey(card.Id)));
 
     /// <summary>
-    /// What the board waits for Claude Desktop to do about the card: archive it (archived here, not there yet) or put it
-    /// back (put back here, still archived there). Blank when they agree or Claude Desktop doesn't know the session.
+    /// What the board waits for Claude Desktop to do about the card, as the host says it (<see cref="SessionCard.DesktopAsk"/>):
+    /// shown while the card is archived here and not there, or put back here and still archived there. Blank when they
+    /// agree, when Claude Desktop doesn't know the session, or when archiving stays the board's own.
     /// </summary>
     public static string DesktopNoteOf(SessionCard card, IImmutableDictionary<string, DateTimeOffset> archive) =>
-        card.Desktop is not { } desktop ? ""
-        : IsArchivedHere(card, archive) && !desktop.IsArchived ? "Archiving in Claude Desktop\u2026"
-        : desktop.IsArchived && !IsArchived(card, archive) ? "Putting back in Claude Desktop\u2026"
+        card.Desktop is not { } desktop || card.DesktopAsk.Length == 0 ? ""
+        : IsArchivedHere(card, archive) && !desktop.IsArchived ? card.DesktopAsk
+        : desktop.IsArchived && !IsArchived(card, archive) ? card.DesktopAsk
         : "";
 
     /// <summary>Marks every card that is archived, and what it waits for Claude Desktop to do.</summary>

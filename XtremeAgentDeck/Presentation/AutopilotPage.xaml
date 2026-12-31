@@ -277,6 +277,36 @@
           </Border>
         </StackPanel>
 
+        <!-- Claude Desktop: archiving there too, through a helper session, and whether one listens. -->
+        <StackPanel Spacing="8" AutomationProperties.AutomationId="DesktopHelperSection">
+          <TextBlock Text="Claude Desktop" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Style="{StaticResource Explain}"
+                     Text="A session archived in Claude Desktop leaves the board on its own. The other way needs a helper: a Claude Code session in Claude Desktop that archives, puts back and renames sessions with Claude's own tools when the board asks. While nothing is asked it waits in the background and uses no agent usage. The board's own Archive works without it." />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="12">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <FontIcon Glyph="&#xE73E;" FontSize="14" Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                          Visibility="{Binding DesktopHelperListening, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="{Binding DesktopHelperText}" TextWrapping="Wrap" AutomationProperties.AutomationId="DesktopHelperText" />
+              </StackPanel>
+              <CheckBox Content="Archiving a card archives its session in Claude Desktop too, and putting it back puts it back there"
+                        IsChecked="{Binding ArchiveInDesktop, Mode=TwoWay}" AutomationProperties.AutomationId="ArchiveInDesktopBox" />
+              <TextBlock Style="{StaticResource Explain}" Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                         AutomationProperties.AutomationId="ArchiveInDesktopWarning"
+                         Text="Archiving in Claude Desktop can remove the session's worktree, files git ignores included, and can archive its finished side sessions too. Whether each archive asks you first is Claude Desktop's own setting: the board never changes it." />
+              <TextBlock Text="To start the helper, copy its instructions and paste them as the first message of a new Claude Code session in Claude Desktop, then leave that session open."
+                         Style="{StaticResource Explain}" />
+              <TextBlock Text="{Binding DesktopHelperPrompt}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                         AutomationProperties.AutomationId="DesktopHelperPrompt" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding CopyHelperPrompt}" Content="Copy the helper's instructions" AutomationProperties.AutomationId="CopyHelperPromptButton" />
+                <Button Command="{Binding SaveDesktopHelper}" Content="Save" AutomationProperties.AutomationId="SaveDesktopHelperButton"
+                        AutomationProperties.Name="Save the Claude Desktop setting" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
         <!-- What the autopilot did lately. -->
         <StackPanel Spacing="8" AutomationProperties.AutomationId="RecentSection">
           <TextBlock Text="What it did" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />

@@ -153,9 +153,11 @@ public class DesktopSlotsTests
     [Test]
     public void Archived_on_the_board_waits_for_Claude_Desktop_and_says_Archiving()
     {
-        var card = In("a", "/code/shop", SessionStatus.ReadyToArchive) with { Desktop = Record() };
+        // The host says what the card waits on: here, that the helper archives it.
+        var card = In("a", "/code/shop", SessionStatus.ReadyToArchive) with { Desktop = Record(), DesktopAsk = DesktopRequests.ArchivingNote };
         var archive = SessionArchive.Archive(SessionArchive.Empty, "a", Now);
 
+        SessionArchive.Mark([card with { DesktopAsk = "" }], archive).Single().DesktopNote.Should().BeEmpty("no request: archiving stays the board's own");
         var marked = SessionArchive.Mark([card], archive).Single();
 
         marked.IsArchived.Should().BeTrue("the board's own archive works without Claude Desktop");
@@ -173,7 +175,7 @@ public class DesktopSlotsTests
     [Test]
     public void Put_back_on_the_board_stays_on_it_until_Claude_Desktop_archives_it_again()
     {
-        var card = In("a", "/code/shop", SessionStatus.ReadyToArchive) with { Desktop = Record(archived: true) };
+        var card = In("a", "/code/shop", SessionStatus.ReadyToArchive) with { Desktop = Record(archived: true), DesktopAsk = DesktopRequests.PuttingBackNote };
         var archive = SessionArchive.Restore(SessionArchive.Empty, "a", Now);
 
         var marked = SessionArchive.Mark([card], archive).Single();
