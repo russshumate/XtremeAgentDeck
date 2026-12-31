@@ -184,8 +184,13 @@ public sealed record SessionCard(
     /// <summary>True when the card shows its slot, or that it runs over the limit.</summary>
     public bool ShowsSlot => Slot > 0 || IsOverLimit;
 
-    /// <summary>The slot as the card shows it: "Auto 2 of 10", or "Over the limit" (its spoken name says which pool).</summary>
-    public string SlotText => Slot > 0 ? $"{Pool} {Slot} of {SlotMax}" : IsOverLimit ? "Over the limit" : "";
+    /// <summary>
+    /// The slot as the card shows it: "Auto 2 of 10", "Start 1 of 16 · waiting" for a numbered folder's session that
+    /// holds its slot while it isn't at work, or "Over the limit" (its spoken name says which pool).
+    /// </summary>
+    public string SlotText => Slot > 0 ? $"{Pool} {Slot} of {SlotMax}{HeldSuffix(" · ")}" : IsOverLimit ? "Over the limit" : "";
+
+    private string HeldSuffix(string separator) => AgentSlots.HeldWord(this) is { Length: > 0 } word ? separator + word : "";
 
     /// <summary>
     /// The colour key of the card's edge: its pool ("Start", "Long", "Auto") while it holds a slot or runs over its
@@ -197,7 +202,7 @@ public sealed record SessionCard(
     public const string NoSlot = "None";
 
     /// <summary>The slot as a screen reader says it: "Auto slot 2 of 10", or "over the Auto limit".</summary>
-    public string SlotSpoken => Slot > 0 ? $"{Pool} slot {Slot} of {SlotMax}" : IsOverLimit ? $"over the {Pool} limit" : "";
+    public string SlotSpoken => Slot > 0 ? $"{Pool} slot {Slot} of {SlotMax}{HeldSuffix(", held, ")}" : IsOverLimit ? $"over the {Pool} limit" : "";
 
     /// <summary>True when the session read and summarized new work, and waits for your go-ahead to start on it.</summary>
     public bool AwaitsGoAhead { get; init; }

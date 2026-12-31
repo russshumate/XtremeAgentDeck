@@ -797,9 +797,9 @@ public sealed class Autopilot : IHostAutomation
     private IReadOnlySet<string> _shelvedIds = new HashSet<string>();
 
     /// <summary>
-    /// The agents running now in every pool, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (at work; never one
-    /// stopped mid-turn on you, nor an idle session whose process stays open), plus the ones just started that don't show on
-    /// the board yet.
+    /// The slots held now in every pool, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (a numbered folder's
+    /// session until it is archived; any other only while at work), plus the ones just started that don't show on the
+    /// board yet.
     /// </summary>
     public int RunningCount() => Enum.GetValues<SlotPool>().Sum(RunningCount);
 
@@ -810,9 +810,9 @@ public sealed class Autopilot : IHostAutomation
         var archived = Volatile.Read(ref _archivedIds);
         var shelved = Volatile.Read(ref _shelvedIds);
         var limits = Volatile.Read(ref _limits);
-        var running = FolderPools.Mark(_engine.Cards
+        var running = AgentSlots.Count(FolderPools.Mark(_engine.Cards
             .Select(c => c with { IsArchived = c.IsArchived || archived.Contains(c.Id), IsShelved = c.IsShelved || shelved.Contains(c.Id) }), limits)
-            .Count(c => AgentSlots.HoldsSlot(c) && AgentSlots.PoolOf(c) == pool && !c.Id.StartsWith(PreparingPrefix, StringComparison.Ordinal));
+            .Where(c => !c.Id.StartsWith(PreparingPrefix, StringComparison.Ordinal)), pool);
         var onBoard = _engine.Cards.Where(c => c.Folder.Length > 0).Select(c => SameFolder(c.Folder)).ToHashSet();
         var cutoff = Time.GetUtcNow() - LaunchGrace;
         lock (_gate)

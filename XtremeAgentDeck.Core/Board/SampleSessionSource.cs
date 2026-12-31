@@ -83,6 +83,12 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
     /// <summary>The worktree of the sample session "Pair a phone with the host", named so it takes Auto slot 2 with nothing set.</summary>
     public const string SampleNumberedWorktree = "auto-2";
 
+    /// <summary>
+    /// The worktree of the sample session "Encrypt messages end to end", named so it holds Start slot 4 while it waits
+    /// for its review: a numbered folder keeps its slot until its session is archived.
+    /// </summary>
+    public const string SampleHeldWorktree = "start-4";
+
     private IReadOnlyList<SessionCard> Made()
     {
         var now = time.GetUtcNow();
@@ -148,6 +154,9 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
 
         // One runs in a worktree named auto-2, as a scheduled task's would: it takes Auto slot 2 by its name alone.
         sessions = [.. sessions.Select(s => s.Id == "s6" ? s with { Folder = Path.Combine("~", "code", s.Project, ".claude", "worktrees", SampleNumberedWorktree) } : s)];
+
+        // One waits for its review in a worktree named start-4: no agent works in it, but it holds Start slot 4 until it is archived.
+        sessions = [.. sessions.Select(s => s.Id == "s8" ? s with { Folder = Path.Combine("~", "code", s.Project, ".claude", "worktrees", SampleHeldWorktree) } : s)];
 
         // Long-lasting sessions, kept on the Shelf (see Shelved): they watch something for weeks.
         IReadOnlyList<SessionCard> lasting =
