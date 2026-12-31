@@ -307,3 +307,10 @@ The card of the session you have open in Claude Desktop gets a border, so with m
 - `open-card-border-light.png`: the same in the light theme, with a near-black border.
 - `open-card-border-moved.png`: "Settings page with Connections" selected instead: the border has moved to its card in Working.
 - `open-card-border-high-contrast.png`: high contrast, where the thicker border marks the card.
+
+## 2026-12-31-numbered-slot-holds
+
+A session in a folder or worktree named `start-N`, `auto-N` or `long-N` now holds slot N of that pool until its session is archived. That holds while it works, while it waits on you or on someone else, when it is paused or put on the Shelf, and after its process has ended: the folder is still there, so the slot stays taken. Any other session still holds a slot only while its agent works. Several sessions open in the same numbered folder share its one slot. A card that holds its slot without working says why after the slot: "Start 4 of 6 · waiting", "· paused" or "· archive to free". Both shots use the made-up sample sessions (`--sample-sessions`), where "Encrypt messages end to end" waits for its review in a `start-4` worktree, taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `01-before-start-4-free-while-its-session-waits.png`: before. The Start pill shows 1 of 6 (5 free): the session in `start-4` isn't working, so its slot showed as free.
+- `02-after-start-4-held-until-archived.png`: after. Start shows 2 of 6 (4 free): dot 1 is the session at work, and dot 4 is held by the session waiting in `start-4`.
