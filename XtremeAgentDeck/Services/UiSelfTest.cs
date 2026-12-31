@@ -910,11 +910,11 @@ public sealed class UiSelfTest(Window window, string reportPath)
         {
             Invoke("SettingsButton");
             await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings to be ready");
-            string[] sections = ["WelcomeSection", "ConnectionsSection", "BoardSection", "DisplaySection", "AgentsSection", "AutopilotSection", "DevicesSection", "NotificationsSection", "PrivacySection", "AboutSection"];
+            string[] sections = ["WelcomeSection", "ConnectionsSection", "BoardSection", "DisplaySection", "AgentsSection", "RepositoriesSection", "AutopilotSection", "DevicesSection", "NotificationsSection", "PrivacySection", "AboutSection"];
             await WaitFor(() => sections.All(IsShown), "every section");
             var tops = sections.Select(id => One<FrameworkElement>(id).TransformToVisual(window.Content!).TransformPoint(default).Y).ToList();
             Same(tops.SequenceEqual(tops.Order()), true, "sections in order");
-            Same(One<Panel>("SettingsJumps").Children.Count, 9, "links to the sections");
+            Same(One<Panel>("SettingsJumps").Children.Count, 10, "links to the sections");
             await WaitFor(() => One<ItemsControl>("AutopilotLines").Items.Count == 3, "the Autopilot in three lines");
             Expect(Text("AgentToolText"), "Claude Code found on this desktop");
             await Shot("settings-sections");
@@ -941,6 +941,73 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<Button>("AutopilotBackButton").Command is { } c && c.CanExecute(null), "Autopilot, from Settings");
             Invoke("AutopilotBackButton");
             await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings again");
+            Invoke("SettingsBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+        });
+
+        await Check("A repository's instructions and setup steps are saved in Settings, and are there again when Settings opens anew", async () =>
+        {
+            var board = Board();
+            var folder = OperatingSystem.IsWindows() ? @"C:\code\sample-shop" : "/code/sample-shop";
+            const string steps = "dotnet restore\ndotnet build";
+            IEnumerable<RepositoryRow> Rows() => One<ItemsControl>("RepositoryRows").Items.OfType<RepositoryRow>();
+            static string Plain(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
+
+            // A card whose worktree setup went wrong says so, in words a screen reader says too; the others say nothing.
+            One<TextBox>("SearchBox").Text = "Pair a phone";
+            await WaitFor(() => VisibleCards().Count == 1, "the board narrowed to one card");
+            await WaitFor(() => Find("CardSetupProblem").Count() == 1
+                && Find("CardSetupProblem").All(e => AutomationProperties.GetName(e).Contains("(npm ci) exited with 1", StringComparison.Ordinal)), "the card saying its setup failed");
+            await Shot("card-setup-failed", "CardSetupProblem");
+            One<TextBox>("SearchBox").Text = "";
+            await WaitFor(() => VisibleCards().Count > 1, "the whole board again");
+            Same(Find("CardSetupProblem").Count(e => AutomationProperties.GetName(e).Length == 0), 0, "cards with nothing wrong showing a setup problem");
+
+            Invoke("SettingsButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings to be ready");
+            await WaitFor(() => IsShown("RepoFolderBox") && Text("RepoPreview").StartsWith("Pick a repository", StringComparison.Ordinal), "the Repositories section, empty");
+            await WaitFor(() => Rows().Any(), "the repositories the Deck knows");
+            One<FrameworkElement>("RepositoriesSection").StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+            One<TextBox>("RepoFolderBox").Text = folder;
+            One<TextBox>("RepoInstructionsBox").Text = "docs/agent-rules.md";
+            One<TextBox>("RepoSetupStepsBox").Text = steps;
+            One<TextBox>("RepoFirstPortBox").Text = "5100";
+            await WaitFor(() => Text("RepoPreview") == $"{folder}: Instructions: docs/agent-rules.md \u00B7 2 setup steps \u00B7 ports from 5100, 10 each", "the form to read as typed");
+            await WaitFor(() => One<Button>("SaveRepositoryButton").Command is { } save && save.CanExecute(null), "Save to be ready");
+            Invoke("SaveRepositoryButton");
+            await WaitFor(() => Text("RepositoryMessage").StartsWith("Saved.", StringComparison.Ordinal), "the settings to be saved");
+            await WaitFor(() => Rows().Any(r => r.Folder == folder && r.Summary.StartsWith("Instructions: docs/agent-rules.md", StringComparison.Ordinal)), "the repository in the list, with what is set");
+            var saved = (await board.Settings.LoadAsync(RepositorySettings.Section, new RepositorySettings(), CancellationToken.None)).For(folder);
+            Same((saved?.InstructionsFile, string.Join("|", saved?.SetupSteps ?? []), saved?.FirstPort), ("docs/agent-rules.md", "dotnet restore|dotnet build", 5100), "the repository's settings in the settings");
+            if (board.Settings is JsonFileSettingsStore file)
+            {
+                // What a restart reads: the file itself, through a store of its own.
+                var reread = (await new JsonFileSettingsStore(file.Path).LoadAsync(RepositorySettings.Section, new RepositorySettings(), CancellationToken.None)).For(folder);
+                Same(reread?.InstructionsFile, "docs/agent-rules.md", "the instructions file in the settings file");
+            }
+
+            await Task.Delay(300); // let the list and the message settle before the picture
+            await Shot("repository-settings", "RepositoriesSection");
+            await Shot("repository-settings-setup", "RepoSetupStepsBox");
+
+            // Settings opened anew reads them back, and Edit fills the form with them.
+            Invoke("SettingsBackButton");
+            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+            Invoke("SettingsButton");
+            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings to be ready again");
+            await WaitFor(() => Rows().Any(r => r.Folder == folder && r.Summary.Contains("2 setup steps", StringComparison.Ordinal)), "the saved repository, listed again");
+            await WaitFor(() => Find("EditRepositoryButton").OfType<Button>().Any(b => b.CommandParameter as string == folder && b.Command is { } e && e.CanExecute(folder)), "its Edit button to be ready");
+            Press(Find("EditRepositoryButton").OfType<Button>().First(b => b.CommandParameter as string == folder));
+            await WaitFor(() => One<TextBox>("RepoInstructionsBox").Text == "docs/agent-rules.md" && Plain(One<TextBox>("RepoSetupStepsBox").Text) == steps
+                && One<TextBox>("RepoFirstPortBox").Text == "5100" && One<TextBox>("RepoFolderBox").Text == folder, "the saved settings back in the form");
+            One<FrameworkElement>("RepositoriesSection").StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+            await Shot("repository-settings-again", "RepositoriesSection");
+
+            // Taken away again, so every other check sees the Deck as it always did.
+            await WaitFor(() => One<Button>("RemoveRepositoryButton").Command is { } remove && remove.CanExecute(null), "Remove to be ready");
+            Invoke("RemoveRepositoryButton");
+            await WaitFor(() => Text("RepositoryMessage").StartsWith("Removed.", StringComparison.Ordinal), "the settings to be removed");
+            Same((await board.Settings.LoadAsync(RepositorySettings.Section, new RepositorySettings(), CancellationToken.None)).For(folder) is null, true, "the repository's settings gone");
             Invoke("SettingsBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
         });

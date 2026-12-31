@@ -239,6 +239,8 @@ public sealed class CardView(SessionCard card) : ObservableObject
 
     public bool HasTrigger => Card.HasTrigger;
     public string Trigger => Card.Trigger;
+    public bool HasSetupProblem => Card.HasSetupProblem;
+    public string Setup => Card.Setup;
 
     /// <summary>Takes the session's latest state. Returns true when anything on the card changed.</summary>
     public bool Update(SessionCard card)

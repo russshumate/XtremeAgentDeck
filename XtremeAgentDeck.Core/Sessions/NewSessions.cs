@@ -1,7 +1,9 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 using XtremeAgentDeck.Core.Sessions.Git;
+using XtremeAgentDeck.Core.Settings;
 
 namespace XtremeAgentDeck.Core.Sessions;
 
@@ -16,6 +18,15 @@ public sealed record NewSessionRequest(string Repository, string Task, string? B
 
     /// <summary>True when the agent may only read: it can't change files until you say go ahead (a summary first).</summary>
     public bool ReadOnly { get; init; }
+
+    /// <summary>
+    /// A file, as a path inside the repository, that must be in the new worktree for the agent to start, such as the
+    /// repository's instructions for unattended work. When it is missing, nothing starts and no worktree is left behind.
+    /// </summary>
+    public string? RequiredFile { get; init; }
+
+    /// <summary>Told how setting up the new worktree goes, one line at a time, while it does.</summary>
+    public Action<string>? OnProgress { get; init; }
 }
 
 /// <summary>What to do when a new session's branch already exists.</summary>
@@ -50,6 +61,15 @@ public sealed record NewSessionResult(bool Succeeded, string Message, string? Fo
 {
     /// <summary>The branch that already exists, when that is why nothing started.</summary>
     public string? ExistingBranch { get; init; }
+
+    /// <summary>What went wrong while the worktree was made ready, one line each; the work started all the same.</summary>
+    public ImmutableList<string> Warnings { get; init; } = [];
+
+    /// <summary>The worktree's own development ports, when the repository gives them.</summary>
+    public WorktreePorts? Ports { get; init; }
+
+    /// <summary>True when the worktree was made for this start, so it is new and needs setting up.</summary>
+    public bool IsNewWorktree { get; init; }
 
     public static NewSessionResult Failed(string message) => new(false, message);
 }
@@ -104,34 +124,75 @@ public static partial class Worktrees
         && !branch.EndsWith('/') && !branch.EndsWith(".lock", StringComparison.Ordinal) && !branch.Contains("//", StringComparison.Ordinal);
 
     /// <summary>
-    /// Creates <paramref name="branch"/> from the repository's current commit, with a worktree for it under
-    /// ".claude/worktrees" in the repository, where Claude Code keeps its own worktrees. When the branch
-    /// already exists (here or on origin) nothing is made unless <paramref name="newName"/> asks for the
-    /// first free "-2", "-3"… variant: the result names the existing branch instead, so you can choose.
+    /// Creates <paramref name="branch"/> with a worktree for it under ".claude/worktrees" in the repository, where
+    /// Claude Code keeps its own worktrees. It starts from the latest main branch: the remote is fetched first, and
+    /// the branch starts from the remote's main branch (<see cref="StartPoint.Of"/>). When the fetch fails it starts
+    /// from what was fetched last, and the result says so; a repository with no remote starts from its current
+    /// commit. When the branch already exists (here or on the remote) nothing is made unless <paramref name="newName"/>
+    /// asks for the first free "-2", "-3"… variant: the result names the existing branch instead, so you can choose.
     /// </summary>
-    public static NewSessionResult Create(string repository, string branch, bool newName = false)
+    public static NewSessionResult Create(string repository, string branch, bool newName = false, RepositorySetup? setup = null)
     {
         if (RootOf(repository) is not { } root)
         {
             return Unreachable(repository);
         }
 
-        if (!newName && (BranchExists(root, branch) || RemoteBranchExists(root, branch)))
+        var start = StartPoint.Of(root, setup);
+        bool Taken(string name) => BranchExists(root, name) || (start.Remote is { } remote && RemoteBranchExists(root, name, remote));
+        if (!newName && Taken(branch))
         {
             return NewSessionResult.Failed($"The branch {branch} already exists. Start on it, or ask for a new branch.") with { ExistingBranch = branch };
         }
 
+        var (from, warning) = Latest(root, start);
         var name = branch;
-        for (var n = 2; BranchExists(root, name) || RemoteBranchExists(root, name) || Directory.Exists(FolderFor(root, name)); n++)
+        for (var n = 2; Taken(name) || Directory.Exists(FolderFor(root, name)); n++)
         {
             name = $"{branch}-{n}";
         }
 
         var folder = FolderFor(root, name);
-        var add = GitRunner.Run(root, ["worktree", "add", "-b", name, folder], TimeSpan.FromSeconds(60));
+        // No tracking: the new branch is the work's own, not a copy of main to push back to it.
+        var add = GitRunner.Run(root, ["worktree", "add", "--no-track", "-b", name, folder, .. from is null ? Array.Empty<string>() : [from]], TimeSpan.FromSeconds(120));
+        var made = from is null ? "" : $" from {from.Replace("refs/remotes/", "").Replace("refs/heads/", "")}";
         return add is { Succeeded: true }
-            ? new NewSessionResult(true, $"Created {name} in {folder}", folder, name)
+            ? new NewSessionResult(true, $"Created {name}{made} in {folder}", folder, name)
+            {
+                IsNewWorktree = true,
+                Warnings = warning is null ? [] : [warning],
+            }
             : NewSessionResult.Failed($"Couldn't create the worktree: {Why(add)}");
+    }
+
+    /// <summary>
+    /// Fetches the start point's branch and says where new work starts: the remote's branch, as fetched. When the fetch
+    /// fails, what was fetched last, with a warning; null (the current commit) for a repository with no remote.
+    /// </summary>
+    private static (string? From, string? Warning) Latest(string root, StartPoint start)
+    {
+        if (start.Remote is not { } remote)
+        {
+            return (start.Branch is { } local && BranchExists(root, local) ? $"refs/heads/{local}" : null, null);
+        }
+
+        string[] args = start.Branch is { } b ? ["fetch", "--quiet", remote, b] : ["fetch", "--quiet", remote];
+        var fetch = GitRunner.Run(root, args, TimeSpan.FromSeconds(90));
+        var branch = start.Branch ?? StartPoint.DefaultBranchOf(root, remote);
+        var fetched = branch is not null && RemoteBranchExists(root, branch, remote) ? $"refs/remotes/{remote}/{branch}" : null;
+        string? warning = null;
+        if (fetch is not { Succeeded: true })
+        {
+            warning = fetched is null
+                ? $"Couldn't fetch {remote} ({Why(fetch)}), so the work starts from the main checkout's current commit."
+                : $"Couldn't fetch {remote} ({Why(fetch)}), so the work starts from {remote}/{branch} as last fetched.";
+        }
+        else if (fetched is null)
+        {
+            warning = $"{remote} has no branch {branch ?? "to start from"}, so the work starts from the main checkout's current commit.";
+        }
+
+        return (fetched, warning);
     }
 
     /// <summary>
@@ -172,7 +233,7 @@ public static partial class Worktrees
 
         var add = GitRunner.Run(root, args, TimeSpan.FromSeconds(60));
         return add is { Succeeded: true }
-            ? new NewSessionResult(true, $"Checked out {branch} in {folder}", folder, branch)
+            ? new NewSessionResult(true, $"Checked out {branch} in {folder}", folder, branch) { IsNewWorktree = true }
             : NewSessionResult.Failed($"Couldn't check out {branch}: {Why(add)}");
     }
 
@@ -214,8 +275,35 @@ public static partial class Worktrees
             .ToList();
     }
 
+    /// <summary>True when the file, a path inside the worktree, is there; a path that leads outside it never is.</summary>
+    public static bool HasFile(string folder, string relative)
+    {
+        var root = Path.GetFullPath(folder);
+        var full = Path.GetFullPath(Path.Combine(root, relative.Trim().TrimStart('/', '\\')));
+        var inside = full.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        return inside && File.Exists(full);
+    }
+
+    /// <summary>Removes a worktree made for a start that didn't happen, and its branch; true when it went.</summary>
+    public static bool Remove(string repository, string folder, string branch)
+    {
+        if (RootOf(repository) is not { } root)
+        {
+            return false;
+        }
+
+        var removed = GitRunner.Run(root, ["worktree", "remove", "--force", folder], TimeSpan.FromSeconds(60)) is { Succeeded: true };
+        if (removed)
+        {
+            GitRunner.Run(root, ["branch", "-D", branch], TimeSpan.FromSeconds(20));
+        }
+
+        return removed;
+    }
+
     /// <summary>The main checkout of the repository that holds the folder; null when it isn't in one.</summary>
-    private static string? RootOf(string repository)
+    public static string? RootOf(string repository)
     {
         if (string.IsNullOrWhiteSpace(repository) || !Directory.Exists(repository))
         {
@@ -284,8 +372,8 @@ public static partial class Worktrees
     private static bool BranchExists(string root, string branch) =>
         GitRunner.Run(root, ["rev-parse", "--verify", "--quiet", $"refs/heads/{branch}"]) is { Succeeded: true };
 
-    private static bool RemoteBranchExists(string root, string branch) =>
-        GitRunner.Run(root, ["rev-parse", "--verify", "--quiet", $"refs/remotes/origin/{branch}"]) is { Succeeded: true };
+    private static bool RemoteBranchExists(string root, string branch, string remote = "origin") =>
+        GitRunner.Run(root, ["rev-parse", "--verify", "--quiet", $"refs/remotes/{remote}/{branch}"]) is { Succeeded: true };
 
     [GeneratedRegex("[^a-z0-9]+")]
     private static partial Regex NotSlug();
@@ -295,14 +383,20 @@ public static partial class Worktrees
 }
 
 /// <summary>Starts a session: makes its branch and worktree, then starts the agent there.</summary>
-public sealed class SessionStarter(IAgentLauncher launcher, bool isSupported = true) : ISessionStarter
+public sealed class SessionStarter(IAgentLauncher launcher, bool isSupported = true, ISettingsStore? settings = null) : ISessionStarter
 {
     public bool IsSupported => isSupported;
 
     public ValueTask<NewSessionResult> StartAsync(NewSessionRequest request, CancellationToken ct) =>
-        new(Task.Run(() => Start(request), ct));
+        new(Task.Run(async () => Start(request, await SetupOf(request.Repository, ct)), ct));
 
-    private NewSessionResult Start(NewSessionRequest request)
+    /// <summary>The settings of the repository the work starts in; null when it has none.</summary>
+    private async Task<RepositorySetup?> SetupOf(string repository, CancellationToken ct) =>
+        settings is null || string.IsNullOrWhiteSpace(repository)
+            ? null
+            : (await settings.LoadAsync(RepositorySettings.Section, new RepositorySettings(), ct)).For(Worktrees.RootOf(repository.Trim()) ?? repository.Trim());
+
+    private NewSessionResult Start(NewSessionRequest request, RepositorySetup? setup)
     {
         if (!IsSupported)
         {
@@ -320,23 +414,97 @@ public sealed class SessionStarter(IAgentLauncher launcher, bool isSupported = t
         }
 
         var branch = string.IsNullOrWhiteSpace(request.Branch) ? Worktrees.BranchFor(request.Task) : request.Branch.Trim();
+        if (request.Use != BranchUse.Existing && setup is not null)
+        {
+            // A name the Deck made gets the repository's own prefix; an existing branch keeps its name.
+            branch = setup.BranchName(branch);
+        }
+
         if (!Worktrees.IsValidBranch(branch))
         {
             return NewSessionResult.Failed($"\u201C{branch}\u201D isn't a valid branch name.");
         }
 
+        request.OnProgress?.Invoke("Making the worktree");
         var made = request.Use == BranchUse.Existing
             ? Worktrees.Attach(request.Repository.Trim(), branch)
-            : Worktrees.Create(request.Repository.Trim(), branch, newName: request.Use == BranchUse.NewName);
+            : Worktrees.Create(request.Repository.Trim(), branch, newName: request.Use == BranchUse.NewName, setup);
         if (!made.Succeeded)
         {
             return made;
         }
 
+        var folder = made.Folder!;
+        var root = Worktrees.RootOf(folder) ?? request.Repository.Trim();
+        var log = new StringBuilder();
+        var warnings = made.Warnings;
+        foreach (var warning in warnings)
+        {
+            log.AppendLine(warning);
+        }
+
+        if (made.IsNewWorktree && setup is not null)
+        {
+            warnings = warnings.AddRange(WorktreeSetup.CopyFiles(root, folder, setup, log));
+        }
+
+        if (request.RequiredFile is { Length: > 0 } required && !Worktrees.HasFile(folder, required))
+        {
+            // Nothing happened in it yet, so a worktree made for this start goes again.
+            var removed = made.IsNewWorktree && request.Use != BranchUse.Existing && Worktrees.Remove(root, folder, made.Branch!);
+            return NewSessionResult.Failed($"{required} isn't in {(removed ? "the new worktree" : folder)}, so the agent didn't start. "
+                + "It holds the repository's rules for unattended work: commit it to the repository, or change the repository's instructions file in Settings.");
+        }
+
+        WorktreePorts? ports = null;
+        if (made.IsNewWorktree && setup is not null)
+        {
+            ports = WorktreePorts.Assign(root, folder, setup);
+            if (ports is not null)
+            {
+                log.AppendLine($"Development ports: {ports.Text}.");
+            }
+
+            // A failed step leaves the worktree as it is: nothing is lost, and the agent can pick it up from there.
+            warnings = warnings.AddRange(WorktreeSetup.RunSteps(folder, setup, ports, request.OnProgress, log));
+        }
+
+        var logFile = WorktreeSetup.Keep(folder, log.ToString());
+        if (!warnings.IsEmpty && logFile.Length > 0)
+        {
+            warnings = warnings.Add($"The setup log is {logFile}.");
+        }
+
+        made = made with { Warnings = warnings, Ports = ports };
+        request.OnProgress?.Invoke("Starting the agent");
+        var prompt = PromptWith(request.Task.Trim(), ports, warnings);
+
         // The worktree stays even if the agent won't start, so nothing is lost; say where it is.
-        return launcher.Launch(made.Folder!, request.Task.Trim(), request.ReadOnly) is { } error
-            ? made with { Succeeded = false, Message = $"Created {made.Branch} in {made.Folder}, but the agent didn't start: {error}" }
-            : made with { Message = $"Started on {made.Branch} in {made.Folder}" };
+        var setupNote = warnings.IsEmpty ? "" : $" Setup: {warnings[0]}";
+        return launcher.Launch(folder, prompt, request.ReadOnly) is { } error
+            ? made with { Succeeded = false, Message = $"Created {made.Branch} in {folder}, but the agent didn't start: {error}" }
+            : made with { Message = $"Started on {made.Branch} in {folder}.{setupNote}" };
+    }
+
+    /// <summary>
+    /// The agent's first prompt: the task, then what it needs to know about its worktree, when there is anything: its
+    /// own ports, and what went wrong while it was set up.
+    /// </summary>
+    public static string PromptWith(string task, WorktreePorts? ports, IReadOnlyList<string> warnings)
+    {
+        var notes = new List<string>();
+        if (ports is not null)
+        {
+            notes.Add($"This worktree's own development ports are {ports.Text} ({WorktreePorts.PortVariable} and {WorktreePorts.PortsVariable} hold them in its setup steps): "
+                + "use them when you run the app, so it can run next to other worktrees.");
+        }
+
+        if (warnings.Count > 0)
+        {
+            notes.Add("Setting up this worktree didn't fully work: " + string.Join(" ", warnings) + " Fix or work around that first, and say so in your report.");
+        }
+
+        return notes.Count == 0 ? task : $"{task}\n\nAbout this worktree: {string.Join(" ", notes)}";
     }
 }
 

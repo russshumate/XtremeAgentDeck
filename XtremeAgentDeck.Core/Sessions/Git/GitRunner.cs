@@ -35,6 +35,8 @@ public static class GitRunner
 
             // Never take git's optional locks (index refreshes) just to look.
             info.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+            // A fetch that would ask for a password fails instead of waiting for an answer no one gives.
+            info.Environment["GIT_TERMINAL_PROMPT"] = "0";
 
             using var process = Process.Start(info);
             if (process is null)
