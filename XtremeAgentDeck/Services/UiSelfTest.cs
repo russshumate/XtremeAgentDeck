@@ -157,6 +157,63 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("slot-pools-card-edges");
         });
 
+        await Check("The session open in Claude Desktop gets a border on its card, which moves when another is selected and goes when none is", async () =>
+        {
+            // The samples have no Claude Desktop: the check says which session it has selected, as its window title would.
+            var selection = Hub().Selection as ManualSelectedSession ?? throw new UiCheckFailed("The samples' host has no selection to set.");
+            SelectedSession Selected(string title) => new(ClaudeDesktopSelection.AppName, SessionRules.AgentName, title);
+            try
+            {
+                await WaitFor(() => VisibleCards().Count == 12 && !IsShown("CardOpenMark"), "no card marked while nothing is selected");
+
+                selection.Select(Selected("Feed panel beside the board"));
+                await WaitFor(() => OpenMarked() == "Feed panel beside the board", "the border on Feed panel beside the board");
+                Same(Find("CardOpenMark").Count(), 1, "cards with the border");
+                var card = VisibleCards().First(b => b.DataContext is CardView { Title: "Feed panel beside the board" });
+                Expect(AutomationProperties.GetName(card), "open in Claude Desktop");
+                var mark = (Border)Find("CardOpenMark").Single();
+                Same(mark.BorderThickness.Left >= 2, true, $"a border thick enough to show by its shape, not colour alone ({mark.BorderThickness.Left})");
+                if (!SystemDisplay.Current.HighContrast && mark.BorderBrush is SolidColorBrush border)
+                {
+                    string[] others = ["StatusNeedsYouBrush", "StatusWorkingBrush", "StatusPausedBrush", "StatusReadyToReviewBrush", "StatusReadyToArchiveBrush", "SlotStartBrush", "SlotLongBrush", "SlotAutoBrush"];
+                    var dictionary = (ResourceDictionary)Application.Current.Resources.ThemeDictionaries[((FrameworkElement)window.Content!).ActualTheme == ElementTheme.Dark ? "Dark" : "Light"];
+                    Same(others.Any(k => ((SolidColorBrush)dictionary[k]).Color == border.Color), false, "a border coloured like a status or a pool");
+                }
+
+                await Shot("open-card-border-first", "CardOpenMark");
+
+                // The other theme: the border shows there too, in its own colour.
+                if (!SystemDisplay.Current.HighContrast)
+                {
+                    var root = (FrameworkElement)window.Content!;
+                    var before = root.ActualTheme;
+                    Invoke("ThemeToggleButton");
+                    await WaitFor(() => root.ActualTheme != before, "the theme to switch");
+                    await WaitFor(() => OpenMarked() == "Feed panel beside the board", "the border in the other theme");
+                    var other = ((Border)Find("CardOpenMark").Single()).BorderBrush as SolidColorBrush;
+                    var theme = root.ActualTheme == ElementTheme.Dark ? "Dark" : "Light";
+                    var expected = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.ThemeDictionaries[theme])["OpenInAppBrush"];
+                    Same(other?.Color == expected.Color, true, $"the {theme} theme's border colour");
+                    await Shot("open-card-border-" + theme.ToLowerInvariant(), "CardOpenMark");
+                    Invoke("ThemeToggleButton");
+                    await WaitFor(() => root.ActualTheme == before, "the theme to switch back");
+                }
+
+                selection.Select(Selected("Settings page with Connections"));
+                await WaitFor(() => OpenMarked() == "Settings page with Connections", "the border to move to Settings page with Connections");
+                Same(Find("CardOpenMark").Count(), 1, "cards with the border after the move");
+                await WaitFor(() => !AutomationProperties.GetName(card).Contains("open in Claude Desktop", StringComparison.Ordinal), "the first card to stop saying it is open");
+                await Shot("open-card-border-moved", "CardOpenMark");
+
+                selection.Select(null);
+                await WaitFor(() => !IsShown("CardOpenMark"), "no border once nothing is selected");
+            }
+            finally
+            {
+                selection.Select(null);
+            }
+        });
+
         await Check("Every card holding a slot shows its pool and which one, and says it to a screen reader", async () =>
         {
             await WaitFor(() => Find("CardSlot").Count() == 3, "three cards showing their slot: the three at work");
@@ -2721,6 +2778,15 @@ public sealed class UiSelfTest(Window window, string reportPath)
             new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(plain).Invoke();
         }
     }
+
+    /// <summary>The host in this app: the samples' own.</summary>
+    private HubHost Hub() =>
+        All((FrameworkElement)window.Content!).OfType<FrameworkElement>().Select(e => e.DataContext).OfType<BoardViewModel>().FirstOrDefault()?.Model.Runtime.Hub
+        ?? throw new UiCheckFailed("No host in this app.");
+
+    /// <summary>The titles of the cards with the Claude Desktop border, joined; blank for none.</summary>
+    private string OpenMarked() =>
+        string.Join(", ", Find("CardOpenMark").Select(m => m.DataContext).OfType<CardView>().Select(c => c.Title));
 
     // A card is one button; the Open and Archive buttons laid over it share its data, so they are left out.
     private List<Button> VisibleCards() =>

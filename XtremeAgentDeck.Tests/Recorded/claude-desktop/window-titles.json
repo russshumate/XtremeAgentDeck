@@ -1,0 +1,12 @@
+{
+  "about": "Claude Desktop's main window titles as Windows reports them, with the session each one names (null for none). The shapes were seen on Windows with Claude Desktop 1.x; the titles are made up.",
+  "titles": [
+    { "title": "Delivery dates - Claude", "session": "Delivery dates" },
+    { "title": "Move open sessions with merged work to archive - Claude", "session": "Move open sessions with merged work to archive" },
+    { "title": "Fix the login: keep tokens - in the store - Claude", "session": "Fix the login: keep tokens - in the store" },
+    { "title": "Claude \u00b7 Session board", "session": null },
+    { "title": "Claude", "session": null },
+    { "title": " - Claude", "session": null },
+    { "title": "", "session": null }
+  ]
+}

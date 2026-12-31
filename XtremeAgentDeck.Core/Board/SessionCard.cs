@@ -64,6 +64,18 @@ public sealed record SessionCard(
     /// </summary>
     public string DesktopSessionId { get; init; } = "";
 
+    /// <summary>
+    /// The agent tool's app that has this session selected now, the one you are looking at there ("Claude Desktop");
+    /// blank otherwise. One card at most has it (see <see cref="OpenInApp"/>).
+    /// </summary>
+    public string OpenIn { get; init; } = "";
+
+    /// <summary>True when the card is the session you have open in its agent tool's app.</summary>
+    public bool IsOpenInApp => OpenIn.Length > 0;
+
+    /// <summary>The mark in words: "Open in Claude Desktop"; blank when it isn't.</summary>
+    public string OpenInText => IsOpenInApp ? "Open in " + OpenIn : "";
+
     /// <summary>The version of the agent tool that wrote the session, when it says ("2.1.358").</summary>
     public string ToolVersion { get; init; } = "";
 

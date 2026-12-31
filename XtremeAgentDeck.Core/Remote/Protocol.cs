@@ -40,14 +40,17 @@ public sealed record CardData(
     string DesktopSessionId = "",
     ImmutableList<Feed.TicketRef>? LinkedTickets = null,
     string? Setup = null,
-    bool AsksToArchive = false)
+    bool AsksToArchive = false,
+    string? OpenIn = null)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
         card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote,
         card.Report, card.ReportNote, card.Trigger, card.AwaitsGoAhead, card.Waiting, card.Cost, card.Progress, card.DesktopSessionId,
         card.LinkedTickets.IsEmpty ? null : card.LinkedTickets.Items, card.Setup.Length > 0 ? card.Setup : null,
-        card.AsksToArchive);
+        card.AsksToArchive,
+        // Only the one card open in an agent's app says so: the others leave it out of what travels.
+        card.IsOpenInApp ? card.OpenIn : null);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -73,6 +76,7 @@ public sealed record CardData(
         LinkedTickets = LinkedTickets is { IsEmpty: false } linked ? new TicketList(linked) : TicketList.Empty,
         Setup = Setup ?? "",
         AsksToArchive = AsksToArchive,
+        OpenIn = OpenIn ?? "",
     };
 }
 

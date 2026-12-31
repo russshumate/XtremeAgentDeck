@@ -38,6 +38,8 @@
           <SolidColorBrush x:Key="ChartPickedBrush" Color="#1A005FB8" />
           <!-- The mark under the current section in Settings' menu. -->
           <SolidColorBrush x:Key="SectionMarkBrush" Color="#005FB8" />
+          <!-- The border round the card of the session you have open in Claude Desktop: apart from every status and pool colour. -->
+          <SolidColorBrush x:Key="OpenInAppBrush" Color="#1B1B1B" />
           <!-- Your prompts in a session's conversation: a soft tint, apart from the agent's plain text. -->
           <SolidColorBrush x:Key="ChatBubbleBrush" Color="#E6F0FA" />
           <SolidColorBrush x:Key="ChatBubbleStrokeBrush" Color="#C5DBF2" />
@@ -63,6 +65,7 @@
           <SolidColorBrush x:Key="ChartTextBrush" Color="#C5C5C5" />
           <SolidColorBrush x:Key="ChartPickedBrush" Color="#2660CDFF" />
           <SolidColorBrush x:Key="SectionMarkBrush" Color="#60CDFF" />
+          <SolidColorBrush x:Key="OpenInAppBrush" Color="#FFFFFF" />
           <SolidColorBrush x:Key="ChatBubbleBrush" Color="#22354A" />
           <SolidColorBrush x:Key="ChatBubbleStrokeBrush" Color="#33506E" />
         </ResourceDictionary>
@@ -88,6 +91,7 @@
           <SolidColorBrush x:Key="ChartTextBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
           <SolidColorBrush x:Key="ChartPickedBrush" Color="Transparent" />
           <SolidColorBrush x:Key="SectionMarkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+          <SolidColorBrush x:Key="OpenInAppBrush" Color="{ThemeResource SystemColorHighlightColor}" />
           <SolidColorBrush x:Key="ChatBubbleBrush" Color="{ThemeResource SystemColorWindowColor}" />
           <SolidColorBrush x:Key="ChatBubbleStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
         </ResourceDictionary>

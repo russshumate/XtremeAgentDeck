@@ -298,3 +298,12 @@ New work often starts as an idea rather than a ticket. The Feed's header now has
 - `feed-new-ticket-started.png`: the board right after: a session for the new ticket in Working, in a Start slot, its card linked to the ticket.
 - `feed-new-ticket-phone.png`: the Feed tab at phone width with the form open from the same button.
 - `feed-new-ticket-popped-out.png`: the popped-out feed, with New ticket in its header.
+
+## 2026-12-31-open-card-border
+
+The card of the session you have open in Claude Desktop gets a border, so with many cards on the board you can see at a glance which one you are working in. The host reads which session Claude Desktop has selected from its window's title, every second and a half on Windows (elsewhere it does nothing), and marks that one card; the mark travels to every companion with the card. Select another session and the border moves to its card; close Claude Desktop or leave no session selected and it goes. The border is more than twice as thick as a card's usual edge, so it shows by its shape and not by colour alone: near-black in the light theme, white in the dark one, and the system's highlight colour in high contrast. A screen reader says "open in Claude Desktop" in the card's name. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`; the check stands in for Claude Desktop by setting the selection on the sample host.
+
+- `open-card-border-dark.png`: "Feed panel beside the board" selected: its card in Needs you has the white border.
+- `open-card-border-light.png`: the same in the light theme, with a near-black border.
+- `open-card-border-moved.png`: "Settings page with Connections" selected instead: the border has moved to its card in Working.
+- `open-card-border-high-contrast.png`: high contrast, where the thicker border marks the card.
