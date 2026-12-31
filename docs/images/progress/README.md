@@ -307,3 +307,10 @@ The card of the session you have open in Claude Desktop gets a border, so with m
 - `open-card-border-light.png`: the same in the light theme, with a near-black border.
 - `open-card-border-moved.png`: "Settings page with Connections" selected instead: the border has moved to its card in Working.
 - `open-card-border-high-contrast.png`: high contrast, where the thicker border marks the card.
+
+## 2026-12-31-background-work
+
+A Claude Code session often ends its turn while work of its own runs on in the background, such as a test run or a build. Its agent picks up again by itself when that work reports back. The board used to count any ended turn as waiting for you, so such sessions filled Needs you, sent "waits for you" notifications and joined "N sessions need you". Now the board reads the session's transcript, where Claude Code records the start of each background task and the notice that reports it finished. While work started in the turn that just ended still runs, the session sits in Working with a detail line such as "Running in the background: tests". It keeps its agent slot and raises no notification. It goes to Needs you once that work has finished and the agent has stopped, or at once when it asks you something. Companions see the same state, because it travels with the card. Both shots use the made-up sample sessions (`--sample-sessions`) and were taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `01-working-in-the-background.png`: "Arrow keys move between cards" in Working, holding Start slot 1, its detail "Running in the background: tests", with no notification.
+- `02-finished-needs-you.png`: the same session once its tests have reported back and the agent has stopped. It is in Needs you, and its "waits for you" notification is in the dock.

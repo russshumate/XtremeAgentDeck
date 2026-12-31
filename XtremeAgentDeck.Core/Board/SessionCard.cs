@@ -136,6 +136,15 @@ public sealed record SessionCard(
     /// <summary>What the session waits for that isn't you: a free agent slot, or a turn for its build.</summary>
     public WaitingFor Waiting { get; init; }
 
+    /// <summary>
+    /// What the session runs in the background while its agent waits for it, such as "tests"; blank when nothing does.
+    /// Such a session is at work: its agent picks up again by itself when that work reports back.
+    /// </summary>
+    public string Background { get; init; } = "";
+
+    /// <summary>True when the session's agent waits for its own background work, not for you.</summary>
+    public bool IsInBackground => Status == SessionStatus.Working && Background.Length > 0;
+
     /// <summary>True when the work hasn't started yet: it waits for a free agent slot.</summary>
     public bool IsQueued => Waiting == WaitingFor.FreeSlot;
 

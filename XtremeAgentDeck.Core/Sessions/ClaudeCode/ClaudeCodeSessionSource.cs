@@ -184,6 +184,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
     private SessionCard ToCard(LiveSession? live, TranscriptSummary transcript, DateTimeOffset now)
     {
         var folder = transcript.Folder ?? live?.Folder ?? "";
+        transcript = SessionRules.WithLiveBackground(live, transcript);
         if (transcript.Problem is { } problem)
         {
             // Say so, rather than guess: a running one is still at work, an ended one needs a look.
@@ -243,6 +244,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             Origin = transcript.Entrypoint ?? "",
             DesktopSessionId = ClaudeDesktopOpener.DesktopSessionIdOf(live),
             Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
+            Background = status == SessionStatus.Working ? SessionRules.BackgroundOf(transcript.BackgroundTasks) : "",
             AsksToArchive = asksToArchive,
             Report = report.Report,
             ReportNote = report.Note,
@@ -282,7 +284,10 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
                 return null;
             }
 
-            return new LiveSession(pidValue, sessionId, Text(o, "cwd"), Text(o, "name"), Text(o, "status"), Text(o, "entrypoint"), Text(o, "hostSessionId"));
+            var startedAt = o.TryGetProperty("startedAt", out var started) && started.TryGetInt64(out var ms) && ms > 0
+                ? DateTimeOffset.FromUnixTimeMilliseconds(ms)
+                : (DateTimeOffset?)null;
+            return new LiveSession(pidValue, sessionId, Text(o, "cwd"), Text(o, "name"), Text(o, "status"), Text(o, "entrypoint"), Text(o, "hostSessionId"), startedAt);
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {

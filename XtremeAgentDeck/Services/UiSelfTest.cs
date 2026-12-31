@@ -47,6 +47,52 @@ public sealed class UiSelfTest(Window window, string reportPath)
             return Task.CompletedTask;
         });
 
+        await Check("A session whose turn ended while its own tests run in the background is Working, says so, keeps its slot and raises no notification; once the run ends and the agent stops, it needs you", async () =>
+        {
+            const string Title = "Arrow keys move between cards";
+            var samples = SampleSessions();
+            await ClearNotificationsAsync();
+            CardView Arrow() => VisibleCards().Select(b => (CardView)b.DataContext).Single(c => c.Title == Title);
+            bool Notified() => Notices().Any(n => n.SessionId == "s4");
+
+            await WaitFor(() => Arrow().Status == SessionStatus.Working, "the session in Working");
+            Same(Arrow().Detail, "Running in the background: tests", "the card's detail line");
+            Same(Arrow().Card.Background, "tests", "what it runs in the background");
+            Same(DotName("Start", 0), "Start slot 1 of 6: running, " + Title, "the session keeping its slot");
+
+            // Its agent writes again (the board updates) while the run goes on: still at work, and nothing tells you it waits.
+            samples.Change("s4", c => c with { LastActivity = DateTimeOffset.Now });
+            await WaitFor(() => Arrow().Card.LastActivity > DateTimeOffset.Now.AddSeconds(-30), "the card to update");
+            await Task.Delay(1500);
+            Same(Notified(), false, "a notification for a session waiting only on its own background work");
+            Same(Arrow().Status, SessionStatus.Working, "the session after the update");
+            await Shot("background-work-working");
+
+            // The run reports back and the agent stops without picking up again: now it waits for you, and says so.
+            samples.Change("s4", c => c with
+            {
+                Status = SessionStatus.NeedsYou,
+                Wait = WaitKind.TurnEnded,
+                Background = "",
+                Detail = "All 195 tests passed. The arrow keys move between cards in every lane.",
+                LastActivity = DateTimeOffset.Now,
+            });
+            await WaitFor(() => Arrow().Status == SessionStatus.NeedsYou, "the session in Needs you");
+            await WaitFor(Notified, "a waits-for-you notification once the background run has ended");
+            await Shot("background-work-finished");
+
+            // Back as it was, for the checks after this one.
+            samples.Change("s4", c => c with
+            {
+                Status = SessionStatus.Working,
+                Wait = WaitKind.None,
+                Background = "tests",
+                Detail = "Running in the background: tests",
+            });
+            await WaitFor(() => Arrow().Status == SessionStatus.Working && Arrow().Card.IsInBackground, "the session back at work");
+            await ClearNotificationsAsync();
+        });
+
         await Check("Lanes fold and unfold", async () =>
         {
             Invoke("FoldAllButton");
@@ -2783,6 +2829,16 @@ public sealed class UiSelfTest(Window window, string reportPath)
     private HubHost Hub() =>
         All((FrameworkElement)window.Content!).OfType<FrameworkElement>().Select(e => e.DataContext).OfType<BoardViewModel>().FirstOrDefault()?.Model.Runtime.Hub
         ?? throw new UiCheckFailed("No host in this app.");
+
+    /// <summary>The sample sessions this app shows, to move one on as its agent would.</summary>
+    private SampleSessionSource SampleSessions() =>
+        Hub().Samples
+        ?? throw new UiCheckFailed("The app doesn't show the sample sessions.");
+
+    /// <summary>The notifications on screen now.</summary>
+    private IReadOnlyList<DeckNotification> Notices() =>
+        All((FrameworkElement)window.Content!).OfType<FrameworkElement>().Select(e => e.DataContext).OfType<BoardViewModel>().FirstOrDefault()?.Model.Notices.Stack.Shown
+        ?? [];
 
     /// <summary>The titles of the cards with the Claude Desktop border, joined; blank for none.</summary>
     private string OpenMarked() =>

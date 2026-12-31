@@ -103,7 +103,12 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
                 SessionStatus.NeedsYou, "The screenshots are in docs/images, ready for a look.", Ago(5)) { Wait = WaitKind.TurnEnded },
 
             new("s4", "Arrow keys move between cards", Deck, "agent/deck-17-keyboard", "Claude Code",
-                SessionStatus.Working, "Running the tests (142 of 195)", Ago(1)),
+                SessionStatus.Working, "Running in the background: tests", Ago(1))
+            {
+                // Its turn ended while its test run goes on in the background: it is at work, not waiting for you, and
+                // its agent picks up again by itself when the run reports back.
+                Background = "tests",
+            },
             new("s5", "Settings page with Connections", Deck, "agent/deck-21-settings", "Claude Code",
                 SessionStatus.Working, "Trying the connection: JIRA_TOKEN=" + "ATA" + "TT" + "demo-not-a-real-token-0000", Ago(3))
             {

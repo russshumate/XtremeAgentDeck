@@ -41,7 +41,8 @@ public sealed record CardData(
     ImmutableList<Feed.TicketRef>? LinkedTickets = null,
     string? Setup = null,
     bool AsksToArchive = false,
-    string? OpenIn = null)
+    string? OpenIn = null,
+    string? Background = null)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
@@ -50,7 +51,8 @@ public sealed record CardData(
         card.LinkedTickets.IsEmpty ? null : card.LinkedTickets.Items, card.Setup.Length > 0 ? card.Setup : null,
         card.AsksToArchive,
         // Only the one card open in an agent's app says so: the others leave it out of what travels.
-        card.IsOpenInApp ? card.OpenIn : null);
+        card.IsOpenInApp ? card.OpenIn : null,
+        card.IsInBackground ? card.Background : null);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -77,6 +79,7 @@ public sealed record CardData(
         Setup = Setup ?? "",
         AsksToArchive = AsksToArchive,
         OpenIn = OpenIn ?? "",
+        Background = Background ?? "",
     };
 }
 

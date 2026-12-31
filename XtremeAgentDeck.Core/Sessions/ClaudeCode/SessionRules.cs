@@ -6,8 +6,9 @@ namespace XtremeAgentDeck.Core.Sessions.ClaudeCode;
 /// <summary>A Claude Code process that is running now, from its entry in the sessions folder.</summary>
 /// <param name="Entrypoint">What runs the process, such as "claude-desktop" or "cli".</param>
 /// <param name="HostSessionId">The app's own id for the session, when an app hosts it (Claude Desktop's "local_…").</param>
+/// <param name="StartedAt">When the process started; background work from an earlier process of the session died with it.</param>
 public sealed record LiveSession(int Pid, string SessionId, string? Folder, string? Name, string? Status,
-    string? Entrypoint = null, string? HostSessionId = null);
+    string? Entrypoint = null, string? HostSessionId = null, DateTimeOffset? StartedAt = null);
 
 /// <summary>How a Claude Code session becomes a card: its column, title, project and detail line.</summary>
 public static partial class SessionRules
@@ -129,6 +130,8 @@ public static partial class SessionRules
     /// <item>Any status other than busy or idle (Claude Code waiting on you): a permission prompt, or a question when the pending call asks one.</item>
     /// <item>Idle with a tool call still waiting for its result: held at a permission prompt.</item>
     /// <item>Idle after a reply that ends in a question: a question.</item>
+    /// <item>Idle with work of its own still running in the background (<see cref="TranscriptSummary.BackgroundTasks"/>):
+    /// not waiting, since the agent picks up again by itself when that work reports back.</item>
     /// <item>Idle otherwise: the turn ended.</item>
     /// </list>
     /// An ended session (<paramref name="live"/> null) waits for nothing.
@@ -156,9 +159,77 @@ public static partial class SessionRules
             return WaitKind.Permission;
         }
 
-        return EndsInQuestion(transcript.LastToolName is null ? transcript.LastAssistantText : null)
-            ? WaitKind.Question
-            : WaitKind.TurnEnded;
+        if (EndsInQuestion(transcript.LastToolName is null ? transcript.LastAssistantText : null))
+        {
+            return WaitKind.Question;
+        }
+
+        return transcript.BackgroundTasks.IsEmpty ? WaitKind.TurnEnded : WaitKind.None;
+    }
+
+    /// <summary>
+    /// The transcript with only the background work that can still bring the agent back on its own:
+    /// <list type="bullet">
+    /// <item>the session's process runs (an ended process took its background work with it),</item>
+    /// <item>the work started under this process, not an earlier one of the same session,</item>
+    /// <item>it started after the last prompt you typed, so it belongs to the turn that just ended: a watch started
+    /// turns ago doesn't keep a session that has since talked to you at work.</item>
+    /// </list>
+    /// A turn that a task's own notification started (a watch that fired and was started again) isn't a prompt of
+    /// yours, so a session that keeps its own watches going stays at work until it asks you something. Work has no age
+    /// limit: the session needs you once it ends, not before.
+    /// </summary>
+    public static TranscriptSummary WithLiveBackground(LiveSession? live, TranscriptSummary transcript)
+    {
+        if (transcript.BackgroundTasks.IsEmpty)
+        {
+            return transcript;
+        }
+
+        if (live is null)
+        {
+            return transcript with { BackgroundTasks = [] };
+        }
+
+        var kept = transcript.BackgroundTasks.RemoveAll(task =>
+            task.StartedAt is { } at
+            && ((live.StartedAt is { } processStart && at < processStart)
+                || (transcript.LastPromptAt is { } prompt && at < prompt)));
+        return kept.Count == transcript.BackgroundTasks.Count ? transcript : transcript with { BackgroundTasks = kept };
+    }
+
+    /// <summary>
+    /// What runs in the background, in a few words: "tests", "a build", "tests and a build", "3 tasks"; blank when
+    /// nothing does.
+    /// </summary>
+    public static string BackgroundOf(IReadOnlyCollection<BackgroundTask> tasks)
+    {
+        var kinds = tasks.Select(KindOf).Distinct(StringComparer.Ordinal).ToList();
+        return kinds.Count switch
+        {
+            0 => "",
+            1 when tasks.Count > 1 && kinds[0] == "a command" => $"{tasks.Count} commands",
+            1 => kinds[0],
+            2 => $"{kinds[0]} and {kinds[1]}",
+            _ => $"{tasks.Count} tasks",
+        };
+    }
+
+    private static string KindOf(BackgroundTask task)
+    {
+        if (ToolOf(task.Tool) is "Agent" or "Task")
+        {
+            return "an agent";
+        }
+
+        var what = task.What ?? "";
+        return what switch
+        {
+            _ when TestWords().IsMatch(what) => "tests",
+            _ when BuildWords().IsMatch(what) => "a build",
+            _ when WatchWords().IsMatch(what) => "a watch",
+            _ => "a command",
+        };
     }
 
     /// <summary>True when the last line of the text ends with a question mark.</summary>
@@ -194,6 +265,8 @@ public static partial class SessionRules
         var sentence = SentenceEnd().Split(line)[^1].Trim().TrimStart('*', '_', '-', '>', ' ');
         return ArchiveQuestion().IsMatch(sentence);
     }
+
+    private static bool IsBusy(LiveSession live) => string.Equals(live.Status, "busy", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsAskingTool(string tool) => AskingTools.Contains(ToolOf(tool), StringComparer.Ordinal);
 
@@ -269,6 +342,8 @@ public static partial class SessionRules
         var pending = transcript.PendingTools.LastOrDefault();
         return (status, WaitOf(live, transcript)) switch
         {
+            (SessionStatus.Working, WaitKind.None) when live is not null && !IsBusy(live) && BackgroundOf(transcript.BackgroundTasks) is { Length: > 0 } work
+                => $"Running in the background: {work}",
             (SessionStatus.Working, _) => transcript.LastToolName is { Length: > 0 } tool ? $"Using {ToolOf(tool)}" : "Working",
             (_, WaitKind.Question) when pending is not null && IsAskingTool(pending.Name)
                 => ToolOf(pending.Name) == "ExitPlanMode" ? "Asks you to approve a plan" : $"Asks: {OneLine(pending.What, 130) ?? "a question"}",
@@ -311,6 +386,15 @@ public static partial class SessionRules
         @"^(?:(?:shall|should|can|may|do|you|want|would|like|me|to|i|ready|ok|okay|good)\s+)*(?:archive|close)(?:\s+(?:it|this\s+session|the\s+session))?(?:\s+now)?\s*\?$",
         RegexOptions.IgnoreCase)]
     private static partial Regex ArchiveQuestion();
+
+    [GeneratedRegex(@"\b(?:tests?|testing|ui-test|pytest|jest|vitest|xunit|nunit|spec|checks?)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex TestWords();
+
+    [GeneratedRegex(@"\b(?:build|builds|building|msbuild|compile|publish|pack|tsc|webpack|vite)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex BuildWords();
+
+    [GeneratedRegex(@"\b(?:watch|watches|watching|monitor|tail|serve|server)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex WatchWords();
 
     [GeneratedRegex(@"(?<=[.!?])\s+")]
     private static partial Regex SentenceEnd();
