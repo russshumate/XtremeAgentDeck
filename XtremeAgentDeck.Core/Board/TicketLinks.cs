@@ -56,8 +56,8 @@ public static class TicketLinks
     }
 
     /// <summary>
-    /// Keeps work tied to an open ticket out of Ready to archive: such a card goes back to Ready to review,
-    /// saying which ticket is still open. Only tickets the feed knows about are checked.
+    /// Keeps work tied to an open ticket out of Ready to archive: such a card goes back to Ready to review (or to Needs
+    /// you, when its session asks to be archived), saying which ticket is still open. Only tickets the feed knows about are checked.
     /// </summary>
     public static ImmutableList<SessionCard> Settle(IEnumerable<SessionCard> cards, IEnumerable<FeedItem> items)
     {
@@ -69,8 +69,7 @@ public static class TicketLinks
                 return card;
             }
 
-            var why = $"{key} is still open";
-            return card with { Status = SessionStatus.ReadyToReview, Detail = card.Detail.Length > 0 ? $"{why} · {card.Detail}" : why };
+            return card.NotShipped($"{key} is still open");
         }).ToImmutableList();
     }
 }

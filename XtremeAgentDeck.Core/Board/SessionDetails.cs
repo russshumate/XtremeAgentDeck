@@ -147,8 +147,8 @@ public sealed record SessionDetails(SessionCard Card, ImmutableList<TimelineEntr
     /// <summary>True when the session can be taken off the board: anything but a session at work.</summary>
     public bool CanArchive => !Card.IsArchived && Card.Status != SessionStatus.Working;
 
-    /// <summary>True when the session has finished and can be tidied up: its worktree removed, then archived.</summary>
-    public bool CanTidyUp => !Card.IsArchived && Card.Status is SessionStatus.ReadyToArchive or SessionStatus.ReadyToReview
+    /// <summary>True when the session has finished, its process too, and can be tidied up: its worktree removed, then archived.</summary>
+    public bool CanTidyUp => !Card.IsArchived && Card.ProcessId <= 0 && Card.Status is SessionStatus.ReadyToArchive or SessionStatus.ReadyToReview
         && Card.Folder.Replace('\\', '/').Contains("/.claude/worktrees/", StringComparison.Ordinal);
 
     /// <summary>True when the session is archived and can be put back.</summary>

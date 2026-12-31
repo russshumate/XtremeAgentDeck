@@ -130,7 +130,11 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
             new("s9", "Keep unchanged cards on screen when the board updates", Deck, "agent/deck-33-card-reuse", "Claude Code",
                 SessionStatus.ReadyToArchive, "Branch merged into main", Ago(60 * 5)),
             new("s10", "Publish the roadmap page", Site, "docs/roadmap", "Claude Code",
-                SessionStatus.ReadyToArchive, "Merged, page published", Ago(60 * 26)),
+                SessionStatus.ReadyToArchive, "Merged, page published", Ago(60 * 26))
+            {
+                // Its last words only ask to archive it: shipped work, so it is ready to archive, not a question for you.
+                AsksToArchive = true,
+            },
             new("s11", "Focus the board on one scope", Deck, "agent/deck-35-scopes", "Claude Code",
                 SessionStatus.ReadyToArchive, "Branch merged into main", Ago(60 * 3)),
         ];
@@ -268,7 +272,7 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
                 - The change is in `BoardModel.cs`, with a test in `BoardTests.cs`
                 - All 195 tests pass
                 - Notes for the review are in the [pull request](https://example.com/agent-deck/pulls)
-                """);
+                """ + (card.AsksToArchive ? "\n\nArchive this session?" : ""));
         }
 
         foreach (var said in _said.TryGetValue(card.Id, out var list) ? list : [])

@@ -1064,7 +1064,7 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>
     /// A card is done when its work is, not when its session ends: work whose pull request isn't merged (or whose ticket
     /// is open) stays in Ready to review, and work that is merged with its ticket closed is ready to archive, unless the
-    /// session left uncommitted changes behind.
+    /// session left uncommitted changes behind. A session that asks to be archived waits in Needs you until its work is done.
     /// </summary>
     public static SessionCard Settle(SessionCard card, WorkProgress progress)
     {
@@ -1078,12 +1078,13 @@ public sealed class Autopilot : IHostAutomation
             var why = pr.State != PullRequestState.Merged
                 ? $"PR #{pr.Number} isn't merged yet"
                 : $"{progress.TicketKey} is still open";
-            return card with { Status = SessionStatus.ReadyToReview, Detail = card.Detail.Length > 0 ? $"{why} · {card.Detail}" : why };
+            return card.NotShipped(why);
         }
 
-        if (card.Status == SessionStatus.ReadyToReview && progress.IsDone && !card.Detail.Contains("Uncommitted changes", StringComparison.Ordinal))
+        var waits = card.Status == SessionStatus.ReadyToReview || (card.Status == SessionStatus.NeedsYou && card.AsksToArchive);
+        if (waits && progress.IsDone && !card.Detail.Contains("Uncommitted changes", StringComparison.Ordinal))
         {
-            return card with { Status = SessionStatus.ReadyToArchive, Detail = $"Done: {progress.Text}" };
+            return card with { Status = SessionStatus.ReadyToArchive, Wait = WaitKind.None, Detail = $"Done: {progress.Text}" };
         }
 
         return card;
@@ -1364,6 +1365,7 @@ public sealed class Autopilot : IHostAutomation
             {
                 Session = sessions.FirstOrDefault()?.Title ?? "",
                 IsArchived = sessions.Count > 0 && sessions.All(c => archived.Contains(c.Id) || c.IsArchived),
+                IsRunning = IsRunningIn(cards, w.Path),
             };
         }).OrderByDescending(w => w.CanClean).ThenBy(w => w.Created).ToImmutableList();
         var settings = HousekeepingSettings;
@@ -1379,7 +1381,7 @@ public sealed class Autopilot : IHostAutomation
 
         if (settings.AutoCleanMergedAfterDays > 0)
         {
-            var old = trees.Where(w => w.IsMerged && !w.HasChanges && Time.GetUtcNow() - w.Created > TimeSpan.FromDays(settings.AutoCleanMergedAfterDays)).Select(w => w.Path).ToList();
+            var old = trees.Where(w => w.IsMerged && w.CanClean && Time.GetUtcNow() - w.Created > TimeSpan.FromDays(settings.AutoCleanMergedAfterDays)).Select(w => w.Path).ToList();
             if (old.Count > 0)
             {
                 return await CleanAsync([.. old], ct, onItsOwn: true);
@@ -1405,7 +1407,11 @@ public sealed class Autopilot : IHostAutomation
         }
     }
 
-    /// <summary>Removes the worktrees asked for that may go (merged or archived, nothing uncommitted); never another.</summary>
+    /// <summary>True when a session with a running process works in the folder, or in one inside it, whatever its column.</summary>
+    private static bool IsRunningIn(IEnumerable<SessionCard> cards, string folder) =>
+        cards.Any(c => c.ProcessId > 0 && c.Folder.Length > 0 && (SameFolder(c.Folder) + "/").StartsWith(SameFolder(folder) + "/", StringComparison.Ordinal));
+
+    /// <summary>Removes the worktrees asked for that may go (merged or archived, nothing uncommitted, no session running in them); never another.</summary>
     private async ValueTask<CommandResult> CleanAsync(ImmutableList<string> paths, CancellationToken ct, bool onItsOwn = false)
     {
         if (WorktreeKeeper is not { } keeper)
@@ -1423,6 +1429,8 @@ public sealed class Autopilot : IHostAutomation
                 continue;
             }
 
+            // Asked again now: a session may have started in it, or ended, since it was listed.
+            tree = tree with { IsRunning = IsRunningIn(_engine.Cards, tree.Path) };
             if (!tree.CanClean)
             {
                 kept.Add($"{tree.Name} ({tree.StateText.ToLowerInvariant()})");
@@ -1478,7 +1486,8 @@ public sealed class Autopilot : IHostAutomation
             return CommandResult.Failed("That session isn't on the host any more.");
         }
 
-        if (card.Status is SessionStatus.Working or SessionStatus.NeedsYou && card.ProcessId > 0)
+        // By its process, not its column: a session whose work is merged is ready to archive while its process is still open.
+        if (card.ProcessId > 0)
         {
             return CommandResult.Failed("That session is still running. Tidy it up once it has finished.");
         }
@@ -1493,6 +1502,11 @@ public sealed class Autopilot : IHostAutomation
         if (tree is null)
         {
             return CommandResult.Ok("Its worktree is gone already.");
+        }
+
+        if (IsRunningIn(_engine.Cards, tree.Path))
+        {
+            return CommandResult.Failed("Kept its worktree and didn't archive it: another session is still running in it.");
         }
 
         if (tree.UnfinishedText is { Length: > 0 } unfinished)
