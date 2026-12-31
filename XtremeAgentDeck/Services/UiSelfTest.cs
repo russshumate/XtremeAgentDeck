@@ -652,6 +652,10 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("A feed item can be acted on where it appears: moved in its source, and dismissed here", async () =>
         {
+            // The key opens the ticket in its source.
+            var keyLink = Find("FeedKeyLink").OfType<HyperlinkButton>().FirstOrDefault(b => b.DataContext is FeedItem { Key: "DECK-44" })
+                ?? throw new UiCheckFailed("No link on the key DECK-44.");
+            Same(keyLink.NavigateUri is not null && keyLink.NavigateUri == ((FeedItem)keyLink.DataContext).Link, true, "the key linked to its ticket");
             Press(Find("FeedActButton").OfType<Button>().First(b => b.DataContext is FeedItem { Key: "DECK-44" }));
             await WaitFor(() => IsShown("ActPanel") && Find("ActStatusButton").Any(), "the actions for DECK-44");
             Press(Find("ActStatusButton").OfType<Button>().First(b => b.DataContext is "In Progress"));

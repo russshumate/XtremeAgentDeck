@@ -397,11 +397,25 @@
                    ToolTipService.ToolTip="Changed since you last looked"
                    AutomationProperties.Name="Unread"
                    AutomationProperties.AutomationId="FeedUnreadDot" />
-          <TextBlock Grid.Column="1" Text="{Binding Heading}"
-                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                     TextWrapping="WrapWholeWords"
-                     MaxLines="2"
-                     TextTrimming="CharacterEllipsis" />
+          <!-- The key opens the item in its source, such as the ticket in Jira; the title wraps beside it. -->
+          <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="6">
+            <HyperlinkButton Padding="0" MinWidth="0" MinHeight="0" VerticalAlignment="Top"
+                             NavigateUri="{Binding Link}"
+                             Visibility="{Binding HasKeyLink, Converter={StaticResource BoolToVisibility}}"
+                             ToolTipService.ToolTip="Open it in its source"
+                             AutomationProperties.Name="{Binding KeyLabel}"
+                             AutomationProperties.AutomationId="FeedKeyLink">
+              <TextBlock Text="{Binding KeyLabel}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+            </HyperlinkButton>
+            <TextBlock Text="{Binding KeyLabel}"
+                       Style="{StaticResource BodyStrongTextBlockStyle}"
+                       Visibility="{Binding HasPlainKey, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Grid.Column="1" Text="{Binding Title}"
+                       Style="{StaticResource BodyStrongTextBlockStyle}"
+                       TextWrapping="WrapWholeWords"
+                       MaxLines="2"
+                       TextTrimming="CharacterEllipsis" />
+          </Grid>
           </Grid>
           <TextBlock Text="{Binding Byline}"
                      Style="{StaticResource CaptionTextBlockStyle}"
