@@ -318,3 +318,17 @@ A "needs you" notification offers **Go ahead** and **Stop here** only when the r
 - `notification-replies-after-desktop.png`: after: no quick reply; it says to answer it in Claude Desktop, with Open in Claude Desktop and Open the card.
 - `notification-replies-after-details-desktop.png`: after: its details say the same, with Open in Claude Desktop where the reply box was.
 - `notification-replies-after-deliverable.png`: after: a session the hooks hold for an answer offers Go ahead and Stop here under the whole question, which scrolls.
+
+## 2026-12-31-background-work
+
+A Claude Code session often ends its turn while work of its own runs on in the background, such as a test run or a build. Its agent picks up again by itself when that work reports back. The board used to count any ended turn as waiting for you, so such sessions filled Needs you, sent "waits for you" notifications and joined "N sessions need you". Now the board reads the session's transcript, where Claude Code records the start of each background task and the notice that reports it finished. While work started in the turn that just ended still runs, the session sits in Working with a detail line such as "Running in the background: tests". It keeps its agent slot and raises no notification. It goes to Needs you once that work has finished and the agent has stopped, or at once when it asks you something. Companions see the same state, because it travels with the card. Both shots use the made-up sample sessions (`--sample-sessions`) and were taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `01-working-in-the-background.png`: "Arrow keys move between cards" in Working, holding Start slot 1, its detail "Running in the background: tests", with no notification.
+- `02-finished-needs-you.png`: the same session once its tests have reported back and the agent has stopped. It is in Needs you, and its "waits for you" notification is in the dock.
+
+## 2026-12-31-numbered-slot-holds
+
+A session in a folder or worktree named `start-N`, `auto-N` or `long-N` now holds slot N of that pool until its session is archived. That holds while it works, while it waits on you or on someone else, when it is paused or put on the Shelf, and after its process has ended: the folder is still there, so the slot stays taken. Any other session still holds a slot only while its agent works. Several sessions open in the same numbered folder share its one slot. A card that holds its slot without working says why after the slot: "Start 4 of 6 · waiting", "· paused" or "· archive to free". Both shots use the made-up sample sessions (`--sample-sessions`), where "Encrypt messages end to end" waits for its review in a `start-4` worktree, taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `01-before-start-4-free-while-its-session-waits.png`: before. The Start pill shows 1 of 6 (5 free): the session in `start-4` isn't working, so its slot showed as free.
+- `02-after-start-4-held-until-archived.png`: after. Start shows 2 of 6 (4 free): dot 1 is the session at work, and dot 4 is held by the session waiting in `start-4`.

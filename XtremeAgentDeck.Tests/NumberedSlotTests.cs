@@ -145,22 +145,112 @@ public class NumberedSlotTests
     }
 
     [Test]
-    public void A_shelved_auto_2_counts_as_Long_in_no_particular_slot()
+    public void A_shelved_auto_2_keeps_Auto_slot_2_because_its_folder_still_holds_it()
     {
         var (pools, cards) = Board([In("a2", Worktree("auto-2")) with { IsShelved = true }]);
 
-        pools.Auto.Used.Should().Be(0);
-        pools.Long.Slots.Should().Equal(new Dictionary<string, int> { ["a2"] = 1 }, "the Shelf comes first, and the number is Auto's");
-        Shown(cards, "a2").SlotText.Should().Be("Long 1 of 4");
+        pools.Long.Used.Should().Be(0);
+        pools.Auto.Slots.Should().Equal(new Dictionary<string, int> { ["a2"] = 2 }, "the numbered folder comes before the Shelf");
+        Shown(cards, "a2").SlotText.Should().Be("Auto 2 of 10");
     }
 
     [Test]
-    public void The_Autopilots_trigger_comes_before_the_name_and_a_long_name_with_a_trigger_is_Auto_in_no_particular_slot()
+    public void A_numbered_folder_comes_before_the_Autopilots_trigger()
     {
         var (pools, _) = Board([In("t", "/code/long-3") with { Trigger = "Started on its own from SHOP-1" }, In("a4", Worktree("auto-4")) with { Trigger = "Started on its own from SHOP-2" }]);
 
-        pools.Long.Used.Should().Be(0);
-        pools.Auto.Slots.Should().Equal(new Dictionary<string, int> { ["t"] = 1, ["a4"] = 4 }, "an Autopilot session in an auto-4 worktree still holds slot 4");
+        pools.Long.Slots.Should().Equal(new Dictionary<string, int> { ["t"] = 3 }, "a long-3 folder holds Long slot 3, whoever started it");
+        pools.Auto.Slots.Should().Equal(new Dictionary<string, int> { ["a4"] = 4 });
+    }
+
+    [Test]
+    public void A_numbered_session_holds_its_slot_while_it_waits_on_you_or_on_someone_else()
+    {
+        var question = In("q", Worktree("start-1"), 5) with { Status = SessionStatus.NeedsYou, Wait = WaitKind.Question };
+        var turnEnded = In("t", Worktree("start-2"), 30) with { Status = SessionStatus.NeedsYou, Wait = WaitKind.TurnEnded };
+        var review = In("r", Worktree("start-3"), 60) with { Status = SessionStatus.ReadyToReview };
+
+        var (pools, cards) = Board([question, turnEnded, review]);
+
+        pools.Start.Slots.Should().Equal(new Dictionary<string, int> { ["q"] = 1, ["t"] = 2, ["r"] = 3 });
+        pools.Start.FreeText.Should().Be("3 free");
+        Shown(cards, "t").SlotText.Should().Be("Start 2 of 6 · waiting");
+        Shown(cards, "t").SlotSpoken.Should().Be("Start slot 2 of 6, held, waiting");
+        pools.Start.Dots[1].Name.Should().Be("Start slot 2 of 6: held, waiting, Task t");
+    }
+
+    [Test]
+    public void A_numbered_session_holds_its_slot_after_its_process_ends_paused_or_finished()
+    {
+        var ended = In("e", Worktree("start-1"), 60 * 24 * 8) with { Status = SessionStatus.ReadyToArchive };
+        var paused = In("p", Worktree("long-2"), 10) with { Status = SessionStatus.Paused, PausedAt = Now };
+
+        var (pools, cards) = Board([ended, paused]);
+
+        pools.Start.Slots.Should().Equal(new Dictionary<string, int> { ["e"] = 1 }, "a week-old finished session still holds start-1 until it is archived");
+        pools.Long.Slots.Should().Equal(new Dictionary<string, int> { ["p"] = 2 }, "pausing doesn't free a numbered slot");
+        Shown(cards, "e").SlotText.Should().Be("Start 1 of 6 · archive to free");
+        Shown(cards, "p").SlotText.Should().Be("Long 2 of 4 · paused");
+    }
+
+    [Test]
+    public void A_numbered_slot_frees_once_its_session_is_archived()
+    {
+        var idle = In("i", Worktree("start-1")) with { Status = SessionStatus.NeedsYou, Wait = WaitKind.TurnEnded };
+        var (before, _) = Board([idle]);
+
+        var (after, cards) = Board([idle with { IsArchived = true }], previous: before);
+
+        before.Start.Used.Should().Be(1);
+        after.Start.Used.Should().Be(0);
+        Shown(cards, "i").SlotText.Should().BeEmpty();
+    }
+
+    [Test]
+    public void An_unnumbered_session_still_frees_its_slot_when_it_stops()
+    {
+        var waiting = In("w", "/code/shop") with { Status = SessionStatus.NeedsYou, Wait = WaitKind.TurnEnded };
+
+        var (pools, cards) = Board([waiting, In("busy", "/code/other")]);
+
+        pools.Start.Slots.Should().Equal(new Dictionary<string, int> { ["busy"] = 1 });
+        Shown(cards, "w").SlotText.Should().BeEmpty();
+        Shown(cards, "busy").SlotText.Should().Be("Start 1 of 6", "a session at work says no more than its slot");
+    }
+
+    [Test]
+    public void Sessions_open_in_the_same_numbered_folder_share_its_one_slot_shown_by_the_one_at_work()
+    {
+        var older = In("older", Worktree("start-2"), 90) with { Status = SessionStatus.ReadyToArchive };
+        var newer = In("newer", Worktree("start-2") + @"", 30) with { Status = SessionStatus.NeedsYou, Wait = WaitKind.TurnEnded };
+        var working = In("working", Worktree("START-2"), 60);
+
+        var (pools, cards) = Board([older, newer, working]);
+
+        pools.Start.Used.Should().Be(1, "one folder, one slot");
+        pools.Start.Dots[1].SessionId.Should().Be("working");
+        pools.Start.Slots.Should().Equal(new Dictionary<string, int> { ["working"] = 2, ["newer"] = 2, ["older"] = 2 });
+        Shown(cards, "older").SlotText.Should().Be("Start 2 of 6 · archive to free");
+        AgentSlots.Count(FolderPools.Mark([older, newer, working], Sizes), SlotPool.Start).Should().Be(1);
+    }
+
+    [Test]
+    public void With_none_at_work_the_folders_slot_shows_its_latest_session()
+    {
+        var older = In("older", Worktree("start-2"), 90) with { Status = SessionStatus.ReadyToArchive };
+        var newer = In("newer", Worktree("start-2"), 30) with { Status = SessionStatus.NeedsYou, Wait = WaitKind.TurnEnded };
+
+        var (pools, _) = Board([older, newer]);
+
+        pools.Start.Dots[1].SessionId.Should().Be("newer");
+    }
+
+    [Test]
+    public void Work_waiting_for_a_free_slot_never_holds_one_even_in_a_numbered_folder()
+    {
+        var (pools, _) = Board([In("q", Worktree("auto-1")) with { Waiting = WaitingFor.FreeSlot }]);
+
+        pools.Auto.Used.Should().Be(0);
     }
 
     [Test]
@@ -199,5 +289,22 @@ public class NumberedSlotTests
         autopilot.Limits.AutoFolders.Should().BeEmpty();
         autopilot.RunningCount(SlotPool.Start).Should().Be(1);
         autopilot.RunningCount(SlotPool.Auto).Should().Be(1);
+    }
+
+    [Test]
+    public void The_Autopilots_limits_count_numbered_slots_held_by_idle_sessions()
+    {
+        var engine = new HostEngine(new ListSource(), new FakeStarter(), time: new FixedTime(Now));
+        var autopilot = new Autopilot(engine, new InMemorySettingsStore());
+
+        engine.Publish([
+            Card("idle-1", SessionStatus.NeedsYou) with { Wait = WaitKind.TurnEnded, Folder = Worktree("auto-1") },
+            Card("idle-1b", SessionStatus.ReadyToArchive) with { Folder = Worktree("auto-1") },
+            Card("done-2", SessionStatus.ReadyToArchive) with { Folder = Worktree("auto-2") },
+            Card("plain", SessionStatus.NeedsYou) with { Wait = WaitKind.TurnEnded, Folder = "/code/shop" },
+        ]);
+
+        autopilot.RunningCount(SlotPool.Auto).Should().Be(2, "auto-1 and auto-2 are held though nothing works in them, and two sessions in auto-1 hold one slot");
+        autopilot.RunningCount(SlotPool.Start).Should().Be(0, "a plain folder's idle session holds none");
     }
 }

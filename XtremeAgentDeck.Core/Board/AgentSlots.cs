@@ -51,10 +51,14 @@ public sealed record SlotDot(int Number, int Max, SessionCard? Card, SlotPool Po
     /// <summary>The session's id, for going to its card; blank when the slot is free.</summary>
     public string SessionId => Card?.Id ?? "";
 
-    /// <summary>What the dot says to a screen reader and in its tooltip: "Auto slot 2 of 10: running, Fix the login page".</summary>
+    /// <summary>
+    /// What the dot says to a screen reader and in its tooltip: "Auto slot 2 of 10: running, Fix the login page", or
+    /// "Start slot 1 of 16: held, waiting, Fix the login page" for a numbered folder's session that isn't at work.
+    /// </summary>
     public string Name => State switch
     {
         SlotState.Free => $"{Pool} slot {Number} of {Max}: free",
+        _ when AgentSlots.HeldWord(Card!) is { Length: > 0 } word => $"{Pool} slot {Number} of {Max}: held, {word}, {Card!.Title}",
         _ => $"{Pool} slot {Number} of {Max}: running, {Card!.Title}",
     };
 }
@@ -192,33 +196,79 @@ public sealed record SlotPools(CapacityStrip Start, CapacityStrip Long, Capacity
 
 /// <summary>
 /// The one rule for what takes an agent slot, and which pool it is in, used by the limits, the "more than you allow"
-/// warning and the header's pills alike. A session holds a slot only while its agent is at work. One stopped mid-turn on
-/// you, on a permission prompt or a question, holds none: its slot frees up until you answer and it works again. Neither
-/// does a session whose turn has ended, even when its agent tool keeps the process open for the next prompt, work
-/// waiting for a free slot, a session you paused, or one you archived.
+/// warning and the header's pills alike. A session in a numbered folder (a worktree named <c>start-2</c>, <c>auto-3</c>
+/// or <c>long-1</c>) holds that slot from the moment it appears until it is archived, whatever it is doing: at work,
+/// waiting on you or on someone else, paused, shelved, or with its process ended. The folder is still there, so the
+/// slot stays taken. Every other session holds a slot only while its agent is at work: one stopped mid-turn on you, on
+/// a permission prompt or a question, holds none until you answer and it works again. Neither does one whose turn has
+/// ended, even when its agent tool keeps the process open for the next prompt, a session you paused, or one you
+/// archived. Work waiting for a free slot never holds one.
 /// </summary>
 public static class AgentSlots
 {
-    /// <summary>True when the session takes one of the agent slots: its agent is at work.</summary>
+    /// <summary>True when the session takes one of the agent slots: it sits in a numbered folder, or its agent is at work.</summary>
     public static bool HoldsSlot(SessionCard card) =>
+        !card.IsArchived && !card.IsQueued && (IsNumbered(card) || IsAtWork(card));
+
+    /// <summary>True when the session's folder name asks for a numbered slot (<c>start-2</c>, <c>auto-3</c>, <c>long-1</c>), so it holds that slot until it is archived.</summary>
+    public static bool IsNumbered(SessionCard card) => card.FolderSlot > 0 && card.FolderPool is not null;
+
+    /// <summary>True when the session's agent is at work now: not waiting on you, paused, queued or archived.</summary>
+    public static bool IsAtWork(SessionCard card) =>
         !card.IsArchived && !card.IsQueued && !card.IsPaused && card.Status == SessionStatus.Working && !card.IsUrgent;
 
     /// <summary>
-    /// The pool a session counts against, by these rules in order. On the Shelf: Long, whoever started it. Started by
-    /// the Autopilot from a trigger rule: Auto. Its folder or worktree is named <c>auto-N</c>, <c>long-N</c> or
-    /// <c>start-N</c>, or matches one of the Limits' folder patterns (marked on the card by <see cref="FolderPools.Mark"/>):
-    /// that pool. Anything else is Start: sessions you start from the
-    /// board, a ticket or a feed item, and those the app can't classify, such as one started outside it, since someone
-    /// at the desk started those too.
+    /// Why a session holds its slot though its agent isn't at work, in a word for the card: "paused", "archive to free"
+    /// or "waiting". Blank while it works, or when it holds no slot.
+    /// </summary>
+    public static string HeldWord(SessionCard card) =>
+        !HoldsSlot(card) || IsAtWork(card) ? ""
+        : card.IsPaused ? "paused"
+        : card.Status == SessionStatus.ReadyToArchive ? "archive to free"
+        : "waiting";
+
+    /// <summary>
+    /// The pool a session counts against, by these rules in order. Its folder or worktree is named <c>auto-N</c>,
+    /// <c>long-N</c> or <c>start-N</c>: that pool, wherever it sits, since the numbered folder holds its slot. On the
+    /// Shelf: Long, whoever started it. Started by the Autopilot from a trigger rule: Auto. Its folder matches one of the
+    /// Limits' folder patterns (marked on the card by <see cref="FolderPools.Mark"/>): that pool. Anything else is
+    /// Start: sessions you start from the board, a ticket or a feed item, and those the app can't classify, such as one
+    /// started outside it, since someone at the desk started those too.
     /// </summary>
     public static SlotPool PoolOf(SessionCard card) =>
-        card.IsShelved ? SlotPool.Long : card.HasTrigger ? SlotPool.Auto : card.FolderPool ?? SlotPool.Start;
+        IsNumbered(card) ? card.FolderPool!.Value
+        : card.IsShelved ? SlotPool.Long : card.HasTrigger ? SlotPool.Auto : card.FolderPool ?? SlotPool.Start;
 
-    /// <summary>How many sessions hold a slot.</summary>
-    public static int Count(IEnumerable<SessionCard> cards) => cards.Count(HoldsSlot);
+    /// <summary>How many slots are held. Sessions sharing one numbered folder hold one slot between them.</summary>
+    public static int Count(IEnumerable<SessionCard> cards) => Leads(cards).Count;
 
-    /// <summary>How many sessions hold a slot in one pool.</summary>
-    public static int Count(IEnumerable<SessionCard> cards, SlotPool pool) => cards.Count(c => HoldsSlot(c) && PoolOf(c) == pool);
+    /// <summary>How many slots are held in one pool. Sessions sharing one numbered folder hold one slot between them.</summary>
+    public static int Count(IEnumerable<SessionCard> cards, SlotPool pool) => Leads(cards).Count(c => PoolOf(c) == pool);
+
+    /// <summary>
+    /// The sessions that hold a slot, one per numbered folder. Several sessions open in the same <c>start-2</c> folder
+    /// share its slot. The one shown on it is the one at work, else the one that held it in <paramref name="previous"/>,
+    /// else the one that did something last. Each of the others is paired with that lead, so it shows the same slot.
+    /// </summary>
+    private static List<SessionCard> Leads(IEnumerable<SessionCard> cards, IReadOnlyDictionary<string, int>? previous = null, List<(SessionCard Card, string LeadId)>? followers = null)
+    {
+        var leads = new List<SessionCard>();
+        var holders = cards.Where(HoldsSlot).GroupBy(c => c.Id, StringComparer.Ordinal).Select(g => g.First());
+        foreach (var group in holders.GroupBy(c => FolderKey(c) ?? "\0" + c.Id, StringComparer.Ordinal))
+        {
+            var lead = group.OrderBy(c => IsAtWork(c) ? 0 : 1)
+                .ThenBy(c => previous is not null && previous.ContainsKey(c.Id) ? 0 : 1)
+                .ThenByDescending(c => c.LastActivity).ThenBy(c => c.Id, StringComparer.Ordinal).First();
+            leads.Add(lead);
+            followers?.AddRange(group.Where(c => !ReferenceEquals(c, lead)).Select(c => (c, lead.Id)));
+        }
+
+        return leads;
+    }
+
+    /// <summary>The numbered folder a session holds its slot by, the same however it is spelled; null when it holds none by its folder.</summary>
+    private static string? FolderKey(SessionCard card) =>
+        IsNumbered(card) ? $"{card.FolderPool}|{card.FolderSlot}|{card.Folder.Replace('\\', '/').TrimEnd('/').ToUpperInvariant()}" : null;
 
     /// <summary>
     /// Gives each session that holds a slot a numbered one in its pool, each pool up to its own size. A session keeps
@@ -234,8 +284,8 @@ public static class AgentSlots
 
     /// <summary>
     /// The slot a session's folder name asks for in <paramref name="pool"/>: 3 for a worktree named <c>auto-3</c> when it
-    /// counts in Auto; 0 when it asks for none, or its folder's pool isn't the one it counts in (a shelved <c>auto-2</c>
-    /// counts as Long, in no particular Long slot).
+    /// counts in Auto; 0 when it asks for none, or its folder's pool isn't the one it counts in. A numbered folder
+    /// always counts in its own pool, shelved or not (<see cref="PoolOf"/>).
     /// </summary>
     public static int WantedSlot(SessionCard card, SlotPool pool) =>
         card.FolderSlot > 0 && card.FolderPool == pool && PoolOf(card) == pool ? card.FolderSlot : 0;
@@ -245,13 +295,15 @@ public static class AgentSlots
     /// asks for a slot within the size (<see cref="WantedSlot"/>) holds that one; of two that ask for the same, the one
     /// already in it keeps it, else the one that did something first. Then a session keeps the slot it had in
     /// <paramref name="previous"/>; newcomers, and any whose number was taken or beyond the size, take the lowest free
-    /// slots, in the order they last did something (oldest first); any left over run over the limit. A slot frees up as soon as its session no longer holds one: it ends its turn, is archived,
-    /// paused or gone.
+    /// slots, in the order they last did something (oldest first); any left over run over the limit. Sessions sharing a
+    /// numbered folder share its slot. A slot frees up as soon as its session no longer holds one: an unnumbered one ends
+    /// its turn, is paused, archived or gone; a numbered one is archived or gone.
     /// </summary>
     public static CapacityStrip Assign(IEnumerable<SessionCard> cards, int max, IReadOnlyDictionary<string, int>? previous = null, SlotPool pool = SlotPool.Start)
     {
         max = Math.Max(0, max);
-        var holders = cards.Where(HoldsSlot).GroupBy(c => c.Id).Select(g => g.First())
+        var followers = new List<(SessionCard Card, string LeadId)>();
+        var holders = Leads(cards, previous, followers)
             .OrderBy(c => c.LastActivity).ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
         var bySlot = new SessionCard?[max + 1];
         var waiting = new List<SessionCard>();
@@ -301,6 +353,7 @@ public static class AgentSlots
 
         var dots = Enumerable.Range(1, max).Select(n => new SlotDot(n, max, bySlot[n], pool)).ToImmutableList();
         var slots = dots.Where(d => d.Card is not null).ToImmutableDictionary(d => d.Card!.Id, d => d.Number);
+        slots = slots.AddRange(followers.Where(f => slots.ContainsKey(f.LeadId)).Select(f => KeyValuePair.Create(f.Card.Id, slots[f.LeadId])));
         return new CapacityStrip(dots, over.ToImmutable(), slots, pool);
     }
 }

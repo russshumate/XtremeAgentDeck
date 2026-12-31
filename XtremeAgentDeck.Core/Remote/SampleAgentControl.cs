@@ -90,7 +90,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
         }
 
         samples.Change(approval.SessionId, card => allow
-            ? card with { Status = SessionStatus.Working, Wait = WaitKind.None, Detail = $"Running {approval.Request}", LastActivity = time.GetUtcNow() }
+            ? card with { Status = SessionStatus.Working, Wait = WaitKind.None, Detail = $"Running {approval.Request}", Background = "", LastActivity = time.GetUtcNow() }
             : card with { Wait = WaitKind.TurnEnded, Detail = $"You said no to {approval.Headline}", LastActivity = time.GetUtcNow() });
         StatusChanged?.Invoke(this, EventArgs.Empty);
         if (allow && !_askedAgain)
@@ -134,6 +134,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
             Status = SessionStatus.Working,
             Wait = WaitKind.None,
             Detail = "Working on your answer",
+            Background = "",
             LastActivity = time.GetUtcNow(),
         });
         StatusChanged?.Invoke(this, EventArgs.Empty);
@@ -149,6 +150,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
             Status = SessionStatus.Working,
             Wait = WaitKind.None,
             Detail = $"Changing course: {text}",
+            Background = "",
             LastActivity = time.GetUtcNow(),
         });
         StatusChanged?.Invoke(this, EventArgs.Empty);
@@ -188,6 +190,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
             Status = SessionStatus.NeedsYou,
             Wait = WaitKind.TurnEnded,
             Detail = "Stopped by you",
+            Background = "",
             LastActivity = time.GetUtcNow(),
         });
     }
