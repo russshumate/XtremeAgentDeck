@@ -230,3 +230,12 @@ Tables in an agent's reply now show as tables, not as lines of pipes (XAD-178). 
 
 - `conversation-wide-table.png`: a finished session's details, scrolled to a six-column table in the agent's reply. Long cells are wrapped, and the columns past the panel's edge are reached by scrolling the table.
 - `conversation-wide-table-scrolled.png`: the same table scrolled to its last column, while the conversation stays where it was.
+
+## 2026-12-31-toolbar-wrap
+
+The board's header no longer cuts off its buttons when the window is too narrow for them. When the title, the search box and every button fit on one line, they stay there, the buttons at the right end. When they don't, the buttons move to a line of their own under the title and wrap onto more rows as the window narrows, so every button stays whole and in reach at any width; before, they scrolled sideways out of sight. On a phone the search box keeps its own line and the buttons wrap under it. The buttons keep their order, names and tab order. A UI check resizes the window from 2400 down to 380 wide and checks that every button lies whole inside the window and the header. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `toolbar-wrap-2400.png`: a very wide window: title, search box and every button on one line.
+- `toolbar-wrap-1440.png`: a usual desktop width: the buttons on a line of their own under the title, the last two wrapped onto a second row.
+- `toolbar-wrap-820.png`: a narrow desktop window: the search box on its own line, the buttons in two rows.
+- `toolbar-wrap-380.png`: phone width: the buttons in four rows, none cut off.
