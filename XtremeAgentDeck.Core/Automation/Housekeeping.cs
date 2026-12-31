@@ -18,6 +18,9 @@ public sealed record WorktreeInfo(string Path, string Repository, string Branch,
     /// <summary>True when the session that worked in it was archived.</summary>
     public bool IsArchived { get; init; }
 
+    /// <summary>True when a session's process still runs in it: it is never cleaned up then, merged or not.</summary>
+    public bool IsRunning { get; init; }
+
     /// <summary>The title of the session that worked in it, when one is known.</summary>
     public string Session { get; init; } = "";
 
@@ -31,14 +34,15 @@ public sealed record WorktreeInfo(string Path, string Repository, string Branch,
         : !IsMerged && HasUnpushed ? "its branch has commits that aren't merged or pushed"
         : "";
 
-    /// <summary>True when it can be removed: merged or archived, and nothing uncommitted.</summary>
+    /// <summary>True when it can be removed: merged or archived, nothing uncommitted, and no session running in it.</summary>
     [JsonIgnore]
-    public bool CanClean => !HasChanges && (IsMerged || IsArchived);
+    public bool CanClean => !HasChanges && !IsRunning && (IsMerged || IsArchived);
 
     /// <summary>Why it stays, or why it may go.</summary>
     [JsonIgnore]
     public string StateText =>
         HasChanges ? "Has uncommitted changes: kept"
+        : IsRunning ? "Its session is still running: kept"
         : IsMerged ? "Merged: can go"
         : IsArchived ? "Session archived: can go"
         : "Work not merged yet: kept";

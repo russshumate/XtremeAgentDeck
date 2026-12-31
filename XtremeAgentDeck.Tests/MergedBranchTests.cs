@@ -67,6 +67,114 @@ public class MergedBranchTests
     }
 
     [Test]
+    public void A_merge_seen_only_on_a_remote_not_named_origin_counts()
+    {
+        var repo = NewRepo();
+        Git(repo, "switch", "--quiet", "-c", "feat/a");
+        Commit(repo, "a.txt", "feature a");
+        Git(repo, "switch", "--quiet", "-c", "feat/open");
+        Commit(repo, "b.txt", "feature b");
+        // Local main and origin's main are behind; the merge is only on "github". A remote branch that ends in "main" is no main.
+        Git(repo, "remote", "add", "origin", "https://example.com/mirror.git");
+        Git(repo, "remote", "add", "github", "https://example.com/shop.git");
+        Git(repo, "update-ref", "refs/remotes/origin/main", "main");
+        Git(repo, "update-ref", "refs/remotes/github/feat/main", "feat/open");
+        Check().IsMerged(repo, "feat/a").Should().BeFalse();
+
+        Git(repo, "update-ref", "refs/remotes/github/main", "feat/a");
+
+        Check().IsMerged(repo, "feat/a").Should().BeTrue();
+        Check().HasMergedWork(repo, "feat/a").Should().BeTrue();
+        Check().IsMerged(repo, "feat/open").Should().BeFalse();
+    }
+
+    [Test]
+    public void Merged_work_needs_a_commit_made_on_the_branch()
+    {
+        var repo = NewRepo();
+        Git(repo, "branch", "feat/fresh");
+        Git(repo, "switch", "--quiet", "-c", "feat/reset");
+        Commit(repo, "x.txt", "thrown away");
+        Git(repo, "reset", "--quiet", "--hard", "main");
+        Git(repo, "switch", "--quiet", "-c", "feat/fast-forward", "main");
+        Commit(repo, "a.txt", "feature a");
+        Check().HasMergedWork(repo, "feat/fast-forward").Should().BeFalse("it isn't merged yet");
+        Git(repo, "switch", "--quiet", "main");
+        Git(repo, "merge", "--quiet", "--ff-only", "feat/fast-forward");
+        // Brought up to date with main, still with nothing of its own.
+        Git(repo, "branch", "feat/updated", "main~1");
+        Git(repo, "switch", "--quiet", "feat/updated");
+        Git(repo, "rebase", "--quiet", "main");
+
+        var check = Check();
+        foreach (var branch in new[] { "feat/fresh", "feat/reset", "feat/updated" })
+        {
+            check.IsMerged(repo, branch).Should().BeTrue(branch);
+            check.HasMergedWork(repo, branch).Should().BeFalse($"{branch} has no work of its own");
+        }
+
+        check.HasMergedWork(repo, "feat/fast-forward").Should().BeTrue();
+        check.HasMergedWork(repo, "main").Should().BeFalse();
+    }
+
+    [Test]
+    public void Work_rebased_before_its_merge_counts()
+    {
+        var repo = NewRepo();
+        Git(repo, "switch", "--quiet", "-c", "feat/a");
+        Commit(repo, "a.txt", "feature a");
+        Git(repo, "switch", "--quiet", "main");
+        Commit(repo, "other.txt", "other work");
+        Git(repo, "switch", "--quiet", "feat/a");
+        Git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "rebase", "--quiet", "main");
+        Git(repo, "switch", "--quiet", "main");
+        Git(repo, "merge", "--quiet", "--ff-only", "feat/a");
+
+        Check().HasMergedWork(repo, "feat/a").Should().BeTrue();
+    }
+
+    [Test]
+    public void A_branch_with_no_reflog_cant_be_told_and_a_gone_upstream_is_evidence()
+    {
+        var check = new GitMergeCheck(new FixedTime(Now), git: (_, args) => args[0] switch
+        {
+            "rev-parse" => "/repo/.git\n",
+            "remote" => "origin\n",
+            "reflog" => "",
+            "for-each-ref" when args[1].StartsWith("--format") => "refs/heads/main\t\nrefs/heads/feat/squashed\t[gone]\nrefs/heads/feat/unknown\t\n",
+            _ => "main\nfeat/unknown\n",
+        });
+
+        check.IsMerged(_root, "feat/unknown").Should().BeTrue();
+        check.HasMergedWork(_root, "feat/unknown").Should().BeFalse();
+        check.HasMergedWork(_root, "feat/squashed").Should().BeTrue();
+    }
+
+    [Test]
+    public void Forget_drops_only_answers_from_before_the_moment()
+    {
+        var repo = NewRepo();
+        var check = Check();
+        check.HasUncommittedChanges(repo).Should().BeFalse();
+        File.WriteAllText(Path.Combine(repo, "new.txt"), "work");
+
+        check.Forget(repo, Now.AddMinutes(-1));
+        check.HasUncommittedChanges(repo).Should().BeFalse("the answer is newer than that");
+        check.Forget(repo, Now.AddSeconds(1));
+        check.HasUncommittedChanges(repo).Should().BeTrue();
+    }
+
+    private static GitMergeCheck Check() => new(new FixedTime(Now));
+
+    private string NewRepo()
+    {
+        var repo = Directory.CreateDirectory(Path.Combine(_root, "shop")).FullName;
+        Git(repo, "init", "--quiet", "--initial-branch=main");
+        Commit(repo, "readme.md", "first");
+        return repo;
+    }
+
+    [Test]
     public void Answers_are_cached_per_repository_for_a_while()
     {
         var calls = 0;
