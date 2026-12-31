@@ -594,7 +594,7 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>Starts work on an item, or queues it for a free slot: a branch and worktree of its own, and an agent with no one at the desk.</summary>
     private async ValueTask StartAsync(FeedItem item, TriggerRule rule, string repository, CancellationToken ct)
     {
-        var request = RequestFor(item, rule.Action, repository);
+        var request = RequestFor(item, rule.Action, repository, await RepositoryAsync(repository, ct));
         // Marked first, so a slow start can't start it twice.
         await HandledAsync(item, null, ct);
         var work = new QueuedWork(Guid.NewGuid().ToString("N")[..8], repository, request.Task, request.Branch ?? "", item.Title, Time.GetUtcNow())
@@ -656,6 +656,12 @@ public sealed class Autopilot : IHostAutomation
     private async ValueTask<CommandResult> LaunchAsync(QueuedWork queued, CancellationToken ct)
     {
         var request = queued.Request;
+        if (queued.Mode != NewWorkAction.WaitForYou && await RepositoryAsync(queued.Repository, ct) is { HasInstructions: true } setup)
+        {
+            // Unattended work never starts without its repository's rules: when the file isn't there, nothing starts.
+            request = request with { RequiredFile = setup.InstructionsFile.Trim() };
+        }
+
         lock (_gate)
         {
             _launching.Add((queued.Id, Time.GetUtcNow(), PoolOf(queued)));
@@ -813,20 +819,50 @@ public sealed class Autopilot : IHostAutomation
     /// The task an unattended session gets: the item, with its link back, what it may not do on its own, and the report
     /// it ends with.
     /// </summary>
-    public static NewSessionRequest RequestFor(FeedItem item, NewWorkAction action, string repository)
+    /// <param name="setup">The repository's settings: its instructions come first, as its owner's rules.</param>
+    public static NewSessionRequest RequestFor(FeedItem item, NewWorkAction action, string repository, RepositorySetup? setup = null)
     {
         var work = WorkLink.TaskFor(item.KeyText.Length > 0 ? item.KeyText : item.Key, item.Title, item.Body, item.Url);
         var branch = WorkLink.BranchFor(item.Key, item.Title);
+        var first = OwnerRulesFor(setup) is { Length: > 0 } rules ? rules + "\n\n" : "";
+        var required = setup is { HasInstructions: true } ? setup.InstructionsFile.Trim() : null;
         if (action == NewWorkAction.Summarize)
         {
             // Read only, in Claude Code's plan mode: nothing changes until you say go ahead.
             var summarize = "Summarize" + work["Work on".Length..];
-            return new NewSessionRequest(repository, $"{summarize}\n\n{SummaryInstructions}", branch) { Use = BranchUse.NewName, ReadOnly = true };
+            return new NewSessionRequest(repository, $"{first}{summarize}\n\n{SummaryInstructions}", branch)
+            {
+                Use = BranchUse.NewName,
+                ReadOnly = true,
+                RequiredFile = required,
+            };
         }
 
-        var task = $"{work}\n\n{UnattendedRules}\n\n{WorkReports.Instructions}";
-        return new NewSessionRequest(repository, task, branch) { Use = BranchUse.NewName };
+        var task = $"{first}{work}\n\n{UnattendedRules}\n\n{WorkReports.Instructions}";
+        return new NewSessionRequest(repository, task, branch) { Use = BranchUse.NewName, RequiredFile = required };
     }
+
+    /// <summary>The heading of the repository owner's rules, as an unattended session's prompt starts with it.</summary>
+    public const string OwnerRulesHeading = "The repository owner's rules come first.";
+
+    /// <summary>
+    /// What an unattended session is told about its repository's own instructions, before anything else; blank when the
+    /// repository has none. They can add limits to the built-in rules, never lift them.
+    /// </summary>
+    public static string OwnerRulesFor(RepositorySetup? setup) =>
+        setup is { HasInstructions: true }
+            ? $"{OwnerRulesHeading} Before you look at anything else, read {setup.InstructionsFile.Trim()} in this repository and follow it: "
+              + "it says how unattended work goes here, such as which kinds of work to investigate and report on but not build. "
+              + "It can add limits to the rules below, never lift them: where the two differ, the stricter one wins."
+            : "";
+
+    /// <summary>What a summary session is told when you say go ahead, with its repository's rules first when it has any.</summary>
+    public static string GoAheadFor(RepositorySetup? setup) =>
+        OwnerRulesFor(setup) is { Length: > 0 } rules ? $"{rules}\n\n{GoAheadText}" : GoAheadText;
+
+    /// <summary>The settings of the repository a folder is in, as saved now; null when it has none.</summary>
+    private async ValueTask<RepositorySetup?> RepositoryAsync(string folder, CancellationToken ct) =>
+        (await _settings.LoadAsync(RepositorySettings.Section, new RepositorySettings(), ct)).For(folder);
 
     /// <summary>What an unattended session may not do on its own.</summary>
     public const string UnattendedRules =
@@ -1489,7 +1525,7 @@ public sealed class Autopilot : IHostAutomation
             return CommandResult.Failed("That session isn't waiting for a go-ahead.");
         }
 
-        var result = await _engine.Agents.ReplyAsync(card, GoAheadText, ct);
+        var result = await _engine.Agents.ReplyAsync(card, GoAheadFor(await RepositoryAsync(work.Repository, ct)), ct);
         if (!result.Succeeded)
         {
             return result;

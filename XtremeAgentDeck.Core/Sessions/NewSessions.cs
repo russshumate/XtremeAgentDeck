@@ -16,6 +16,12 @@ public sealed record NewSessionRequest(string Repository, string Task, string? B
 
     /// <summary>True when the agent may only read: it can't change files until you say go ahead (a summary first).</summary>
     public bool ReadOnly { get; init; }
+
+    /// <summary>
+    /// A file, as a path inside the repository, that must be in the new worktree for the agent to start, such as the
+    /// repository's instructions for unattended work. When it is missing, nothing starts and no worktree is left behind.
+    /// </summary>
+    public string? RequiredFile { get; init; }
 }
 
 /// <summary>What to do when a new session's branch already exists.</summary>
@@ -214,6 +220,33 @@ public static partial class Worktrees
             .ToList();
     }
 
+    /// <summary>True when the file, a path inside the worktree, is there; a path that leads outside it never is.</summary>
+    public static bool HasFile(string folder, string relative)
+    {
+        var root = Path.GetFullPath(folder);
+        var full = Path.GetFullPath(Path.Combine(root, relative.Trim().TrimStart('/', '\\')));
+        var inside = full.StartsWith(root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        return inside && File.Exists(full);
+    }
+
+    /// <summary>Removes a worktree made for a start that didn't happen, and its branch; true when it went.</summary>
+    public static bool Remove(string repository, string folder, string branch)
+    {
+        if (RootOf(repository) is not { } root)
+        {
+            return false;
+        }
+
+        var removed = GitRunner.Run(root, ["worktree", "remove", "--force", folder], TimeSpan.FromSeconds(60)) is { Succeeded: true };
+        if (removed)
+        {
+            GitRunner.Run(root, ["branch", "-D", branch], TimeSpan.FromSeconds(20));
+        }
+
+        return removed;
+    }
+
     /// <summary>The main checkout of the repository that holds the folder; null when it isn't in one.</summary>
     private static string? RootOf(string repository)
     {
@@ -331,6 +364,14 @@ public sealed class SessionStarter(IAgentLauncher launcher, bool isSupported = t
         if (!made.Succeeded)
         {
             return made;
+        }
+
+        if (request.RequiredFile is { Length: > 0 } required && !Worktrees.HasFile(made.Folder!, required))
+        {
+            // Nothing happened in it yet, so a worktree made for this start goes again.
+            var removed = request.Use != BranchUse.Existing && Worktrees.Remove(request.Repository.Trim(), made.Folder!, made.Branch!);
+            return NewSessionResult.Failed($"{required} isn't in {(removed ? "the new worktree" : made.Folder)}, so the agent didn't start. "
+                + "It holds the repository's rules for unattended work: commit it to the repository, or change the repository's instructions file in Settings.");
         }
 
         // The worktree stays even if the agent won't start, so nothing is lost; say where it is.
