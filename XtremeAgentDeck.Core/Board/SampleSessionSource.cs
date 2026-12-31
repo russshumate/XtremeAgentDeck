@@ -107,6 +107,8 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
                 SessionStatus.Working, "Trying the pairing code on a second device", Ago(9))
             {
                 Trigger = "Started on its own from DECK-23",
+                // Its worktree's setup went wrong, so the card says so; the agent started all the same.
+                Setup = "Setup didn't fully work: Setup step 2 of 2 (npm ci) exited with 1: npm ERR! could not resolve a dependency",
             },
 
             new("s7", "Turn a ticket into agent work", Deck, "agent/deck-26-ticket-to-work", "Claude Code",

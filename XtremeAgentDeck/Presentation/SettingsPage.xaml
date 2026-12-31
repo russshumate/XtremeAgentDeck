@@ -103,6 +103,10 @@
                            Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
             <StackPanel Spacing="4"><TextBlock Text="Agents" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
           </HyperlinkButton>
+          <HyperlinkButton Tag="RepositoriesSection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to Repositories"
+                           Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Spacing="4"><TextBlock Text="Repositories" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
+          </HyperlinkButton>
           <HyperlinkButton Tag="AutopilotSection" Click="OnJump" Style="{StaticResource SectionLink}" AutomationProperties.Name="Go to Autopilot">
             <StackPanel Spacing="4"><TextBlock Text="Autopilot" /><Rectangle Style="{StaticResource SectionMark}" /></StackPanel>
           </HyperlinkButton>
@@ -506,6 +510,111 @@
                 <Button Command="{Binding InstallHooks}" Content="Install hooks" AutomationProperties.AutomationId="InstallHooksButton" />
                 <Button Command="{Binding RemoveHooks}" Content="Remove hooks" AutomationProperties.AutomationId="RemoveHooksButton" />
               </controls:WrapRow>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+
+        <!-- Repositories: each repository's rules for unattended work, and how a new worktree is made ready. -->
+        <StackPanel Spacing="8" x:Name="RepositoriesSection" AutomationProperties.AutomationId="RepositoriesSection"
+                    Visibility="{Binding IsHost, Converter={StaticResource BoolToVisibility}}">
+          <ContentControl Content="Repositories" Style="{StaticResource SectionHeading}" AutomationProperties.HeadingLevel="Level2" />
+          <TextBlock Text="Each new worktree starts from the latest main branch of its repository's remote. Here a repository can add instructions every Autopilot session reads first, and the setup a new worktree needs: local files to copy, commands to run, and development ports of its own. Nothing here is a secret: keep passwords and tokens out."
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                     TextWrapping="WrapWholeWords" />
+          <Border Style="{StaticResource SectionCard}">
+            <StackPanel Spacing="12">
+              <ItemsControl ItemsSource="{Binding RepositoryRows}" IsTabStop="False" AutomationProperties.AutomationId="RepositoryRows">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Spacing="8" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                      <StackPanel>
+                        <TextBlock Text="{Binding Folder}" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                        <TextBlock Text="{Binding Summary}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" />
+                      </StackPanel>
+                      <Button Grid.Column="1" Content="Edit" VerticalAlignment="Center"
+                              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.EditRepository}"
+                              CommandParameter="{Binding Folder}"
+                              AutomationProperties.Name="{Binding EditName}"
+                              AutomationProperties.AutomationId="EditRepositoryButton" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBox Header="Repository folder"
+                       PlaceholderText="Its main checkout, such as C:\code\shop"
+                       Text="{Binding RepoFolder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Repository folder"
+                       AutomationProperties.AutomationId="RepoFolderBox" />
+              <TextBox Header="Instructions for Autopilot sessions"
+                       PlaceholderText="A file in the repository, such as docs/agent-rules.md"
+                       Text="{Binding RepoInstructions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Instructions file for Autopilot sessions"
+                       AutomationProperties.AutomationId="RepoInstructionsBox" />
+              <TextBlock Text="Every session a trigger rule starts here reads it first and follows it: such as which kinds of work to investigate and report on but not build. It can add limits, never lift the built-in ones. When it is set but missing, nothing starts."
+                         Style="{StaticResource CaptionTextBlockStyle}"
+                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                         TextWrapping="WrapWholeWords" />
+              <TextBlock Text="Setup steps, one command per line" Margin="0,0,0,-6" />
+              <TextBox PlaceholderText="dotnet restore"
+                       Text="{Binding RepoSetupSteps, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" FontFamily="Consolas"
+                       AutomationProperties.Name="Setup steps, one command per line"
+                       AutomationProperties.AutomationId="RepoSetupStepsBox" />
+              <TextBlock Text="Local files to copy, one per line" Margin="0,0,0,-6" />
+              <TextBox PlaceholderText="Files git ignores, such as appsettings.local.json"
+                       Text="{Binding RepoCopyFiles, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="56" FontFamily="Consolas"
+                       AutomationProperties.Name="Local files to copy, one per line"
+                       AutomationProperties.AutomationId="RepoCopyFilesBox" />
+              <controls:WrapRow Spacing="12">
+                <TextBox Header="First port" PlaceholderText="None" Width="140"
+                         Text="{Binding RepoFirstPort, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="First development port"
+                         AutomationProperties.AutomationId="RepoFirstPortBox" />
+                <TextBox Header="Ports per worktree" PlaceholderText="10" Width="140"
+                         Text="{Binding RepoPortsPerWorktree, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Development ports per worktree"
+                         AutomationProperties.AutomationId="RepoPortsBox" />
+              </controls:WrapRow>
+              <TextBlock Text="Each worktree gets the next block of ports; its setup steps read them from WORKTREE_PORT and WORKTREE_PORTS, and the agent is told them."
+                         Style="{StaticResource CaptionTextBlockStyle}"
+                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                         TextWrapping="WrapWholeWords" />
+              <controls:WrapRow Spacing="12">
+                <TextBox Header="Remote" PlaceholderText="As git reports" Width="160"
+                         Text="{Binding RepoRemote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Remote new work starts from"
+                         AutomationProperties.AutomationId="RepoRemoteBox" />
+                <TextBox Header="Main branch" PlaceholderText="Its default" Width="160"
+                         Text="{Binding RepoMainBranch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Branch new work starts from"
+                         AutomationProperties.AutomationId="RepoMainBranchBox" />
+                <TextBox Header="Branch prefix" PlaceholderText="agent/" Width="160"
+                         Text="{Binding RepoBranchPrefix, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Prefix of new branch names"
+                         AutomationProperties.AutomationId="RepoBranchPrefixBox" />
+              </controls:WrapRow>
+              <TextBlock Text="{Binding RepoPreview}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap"
+                         AutomationProperties.AutomationId="RepoPreview" />
+              <controls:WrapRow Spacing="8">
+                <Button Command="{Binding SaveRepository}" Content="Save"
+                        Style="{StaticResource AccentButtonStyle}"
+                        AutomationProperties.Name="Save the repository's settings"
+                        AutomationProperties.AutomationId="SaveRepositoryButton" />
+                <Button Command="{Binding RemoveRepository}" Content="Remove"
+                        AutomationProperties.Name="Remove the repository's settings"
+                        AutomationProperties.AutomationId="RemoveRepositoryButton" />
+              </controls:WrapRow>
+              <TextBlock Text="{Binding RepositoryMessage}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="RepositoryMessage" />
             </StackPanel>
           </Border>
         </StackPanel>

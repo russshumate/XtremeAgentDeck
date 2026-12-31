@@ -95,6 +95,26 @@ public class RepositoryInstructionsTests
     }
 
     [Test]
+    public async Task The_section_is_kept_in_the_settings_file_with_the_others_and_read_after_a_restart()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "agent-deck-tests", Guid.NewGuid().ToString("N")[..8], "settings.json");
+        var setup = Shop with { SetupSteps = ["dotnet restore", "dotnet build"], CopyFiles = ["appsettings.local.json"], FirstPort = 5100, Remote = "upstream" };
+        await new JsonFileSettingsStore(path).SaveAsync(BoardSettings.Section, new BoardSettings(3), CancellationToken.None);
+        await new JsonFileSettingsStore(path).SaveAsync(RepositorySettings.Section, new RepositorySettings().With(setup), CancellationToken.None);
+
+        var again = await new JsonFileSettingsStore(path).LoadAsync(RepositorySettings.Section, new RepositorySettings(), CancellationToken.None);
+
+        var read = again.For("/code/shop")!;
+        read.InstructionsFile.Should().Be("docs/agent-rules.md");
+        read.SetupSteps.Should().Equal("dotnet restore", "dotnet build");
+        read.CopyFiles.Should().Equal("appsettings.local.json");
+        (read.FirstPort, read.Remote, read.PortCount).Should().Be((5100, "upstream", 10));
+        (await new JsonFileSettingsStore(path).LoadAsync(BoardSettings.Section, new BoardSettings(), CancellationToken.None)).HistoryDays.Should().Be(3);
+        var text = await File.ReadAllTextAsync(path);
+        text.Should().Contain("\"repositories\"").And.Contain("\"instructionsFile\"").And.NotContain("hasInstructions", "only what is set is kept");
+    }
+
+    [Test]
     public async Task A_rule_s_session_gets_its_repository_s_instructions_from_the_settings()
     {
         var store = new InMemorySettingsStore();
