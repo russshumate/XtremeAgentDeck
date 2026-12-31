@@ -53,8 +53,8 @@ public sealed class SystemProcessControl : IProcessControl
 
 /// <summary>
 /// Drives Claude Code sessions for the host: replies, steering and approvals go through the deck's hooks
-/// (<see cref="HookBroker"/>); a session whose process has ended is resumed with the reply; interrupting stops the
-/// session's process.
+/// (<see cref="HookBroker"/>); a session started in a terminal whose process has ended is resumed with the reply (one
+/// that belongs to Claude Desktop never is: it is answered there); interrupting stops the session's process.
 /// </summary>
 public sealed class ClaudeCodeControl(HookBroker broker, ClaudeCodeLauncher launcher, IProcessControl processes) : IAgentControl
 {
@@ -87,6 +87,31 @@ public sealed class ClaudeCodeControl(HookBroker broker, ClaudeCodeLauncher laun
             ? Ok(allow ? "Approved: the agent goes ahead." : "Denied: the agent was told no.")
             : Failed("That decision isn't waiting any more: it was answered at the desktop, or the agent moved on.");
 
+    /// <summary>
+    /// Whether a reply reaches the session now: when the hooks hold it for an answer, or it is at work and the hooks give
+    /// it the reply at its next stop; or, for a session started in a terminal that has ended, by picking it up again.
+    /// One waiting in its own window, or belonging to Claude Desktop and not held by the hooks, can't be reached.
+    /// </summary>
+    public ReplyReach ReachOf(SessionCard session)
+    {
+        if (broker.IsWaiting(session.Id))
+        {
+            return ReplyReach.Delivers;
+        }
+
+        // The board shows a process only while it runs.
+        if (session.ProcessId > 0)
+        {
+            return session.Status == SessionStatus.Working && broker.HasHeardFromHooks ? ReplyReach.Delivers : ReplyReach.None;
+        }
+
+        return session.BelongsToDesktop || session.Folder.Length == 0 ? ReplyReach.None : ReplyReach.Resumes;
+    }
+
+    /// <summary>What a reply that can't reach a Claude Desktop session says.</summary>
+    public const string AnswerInDesktop =
+        "This session belongs to Claude Desktop, and a reply from here can't reach it now. Open it in Claude Desktop and answer it there.";
+
     public ValueTask<CommandResult> ReplyAsync(SessionCard session, string text, CancellationToken ct)
     {
         // Kept for later only when the answer says so: a reply that failed, or that a resumed session already has,
@@ -105,6 +130,12 @@ public sealed class ClaudeCodeControl(HookBroker broker, ClaudeCodeLauncher laun
 
         if (!running)
         {
+            // Never picked up in a terminal: the same conversation would be open there and in Claude Desktop.
+            if (session.BelongsToDesktop)
+            {
+                return Failed(AnswerInDesktop);
+            }
+
             if (session.Folder.Length == 0 || !Directory.Exists(session.Folder))
             {
                 return Failed("The session's folder isn't on the desktop any more, so it can't be resumed.");
@@ -116,7 +147,7 @@ public sealed class ClaudeCodeControl(HookBroker broker, ClaudeCodeLauncher laun
         }
 
         // Running and waiting at its own window, where the deck can't type for you.
-        return Failed(broker.HasHeardFromHooks
+        return Failed(session.BelongsToDesktop ? AnswerInDesktop : broker.HasHeardFromHooks
             ? "This session is waiting in its window on the desktop. Turn on Away mode before you leave, and sessions that stop will wait for your answer here."
             : "This session is waiting in its window on the desktop. Install the deck's hooks (Settings on the desktop) to answer sessions from here.");
     }

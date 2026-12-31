@@ -23,7 +23,7 @@ public class NotificationTests
         var planner = Planner();
         planner.OnBoard([Card("a")]);
 
-        var first = planner.OnBoard([Card("a", SessionStatus.NeedsYou, "Asks: which database?") with { Wait = WaitKind.Question }]);
+        var first = planner.OnBoard([Card("a", SessionStatus.NeedsYou, "Asks: which database?") with { Wait = WaitKind.Question, Reach = ReplyReach.Delivers }]);
         var again = planner.OnBoard([Card("a", SessionStatus.NeedsYou, "Asks: which database?") with { Wait = WaitKind.Question }]);
 
         first.Should().ContainSingle().Which.Should().Match<DeckNotification>(n =>

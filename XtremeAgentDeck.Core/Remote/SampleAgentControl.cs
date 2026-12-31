@@ -45,6 +45,13 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
 
     public bool CanAnswer => true;
 
+    /// <summary>
+    /// The sample agents act as if the deck's hooks held each one for an answer, except a session of Claude Desktop's that
+    /// has ended: like a real one, it is answered in Claude Desktop.
+    /// </summary>
+    public ReplyReach ReachOf(SessionCard session) =>
+        session.BelongsToDesktop && session.ProcessId <= 0 && session.DesktopSessionId.Length == 0 ? ReplyReach.None : ReplyReach.Delivers;
+
     public event EventHandler? StatusChanged;
 
     public ValueTask<CommandResult> SetAwayAsync(bool on, CancellationToken ct)
@@ -83,7 +90,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
         }
 
         samples.Change(approval.SessionId, card => allow
-            ? card with { Status = SessionStatus.Working, Wait = WaitKind.None, Detail = $"Running {approval.Request}", LastActivity = time.GetUtcNow() }
+            ? card with { Status = SessionStatus.Working, Wait = WaitKind.None, Detail = $"Running {approval.Request}", Background = "", LastActivity = time.GetUtcNow() }
             : card with { Wait = WaitKind.TurnEnded, Detail = $"You said no to {approval.Headline}", LastActivity = time.GetUtcNow() });
         StatusChanged?.Invoke(this, EventArgs.Empty);
         if (allow && !_askedAgain)
@@ -115,6 +122,11 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
 
     public ValueTask<CommandResult> ReplyAsync(SessionCard session, string text, CancellationToken ct)
     {
+        if (ReachOf(session) == ReplyReach.None)
+        {
+            return Failed(Sessions.ClaudeCode.ClaudeCodeControl.AnswerInDesktop);
+        }
+
         samples.Say(session.Id, MessageRole.You, text);
         samples.Say(session.Id, MessageRole.Agent, "Thanks, that settles it. Carrying on.");
         samples.Change(session.Id, card => card with
@@ -122,6 +134,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
             Status = SessionStatus.Working,
             Wait = WaitKind.None,
             Detail = "Working on your answer",
+            Background = "",
             LastActivity = time.GetUtcNow(),
         });
         StatusChanged?.Invoke(this, EventArgs.Empty);
@@ -137,6 +150,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
             Status = SessionStatus.Working,
             Wait = WaitKind.None,
             Detail = $"Changing course: {text}",
+            Background = "",
             LastActivity = time.GetUtcNow(),
         });
         StatusChanged?.Invoke(this, EventArgs.Empty);
@@ -176,6 +190,7 @@ public sealed class SampleAgentControl(SampleSessionSource samples, TimeProvider
             Status = SessionStatus.NeedsYou,
             Wait = WaitKind.TurnEnded,
             Detail = "Stopped by you",
+            Background = "",
             LastActivity = time.GetUtcNow(),
         });
     }

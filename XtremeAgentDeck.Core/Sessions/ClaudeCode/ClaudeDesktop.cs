@@ -49,7 +49,7 @@ public sealed partial class ClaudeDesktopOpener(IProcessRunner runner, ClaudeCod
     private readonly Func<string, bool> _openLink = openLink ?? OpenWithSystem;
 
     /// <summary>What Claude Code records for a session started in Claude Desktop.</summary>
-    public const string DesktopOrigin = "claude-desktop";
+    public const string DesktopOrigin = SessionCard.DesktopOrigin;
 
     public bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
 

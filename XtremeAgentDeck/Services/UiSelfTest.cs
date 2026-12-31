@@ -47,6 +47,52 @@ public sealed class UiSelfTest(Window window, string reportPath)
             return Task.CompletedTask;
         });
 
+        await Check("A session whose turn ended while its own tests run in the background is Working, says so, keeps its slot and raises no notification; once the run ends and the agent stops, it needs you", async () =>
+        {
+            const string Title = "Arrow keys move between cards";
+            var samples = SampleSessions();
+            await ClearNotificationsAsync();
+            CardView Arrow() => VisibleCards().Select(b => (CardView)b.DataContext).Single(c => c.Title == Title);
+            bool Notified() => Notices().Any(n => n.SessionId == "s4");
+
+            await WaitFor(() => Arrow().Status == SessionStatus.Working, "the session in Working");
+            Same(Arrow().Detail, "Running in the background: tests", "the card's detail line");
+            Same(Arrow().Card.Background, "tests", "what it runs in the background");
+            Same(DotName("Start", 0), "Start slot 1 of 6: running, " + Title, "the session keeping its slot");
+
+            // Its agent writes again (the board updates) while the run goes on: still at work, and nothing tells you it waits.
+            samples.Change("s4", c => c with { LastActivity = DateTimeOffset.Now });
+            await WaitFor(() => Arrow().Card.LastActivity > DateTimeOffset.Now.AddSeconds(-30), "the card to update");
+            await Task.Delay(1500);
+            Same(Notified(), false, "a notification for a session waiting only on its own background work");
+            Same(Arrow().Status, SessionStatus.Working, "the session after the update");
+            await Shot("background-work-working");
+
+            // The run reports back and the agent stops without picking up again: now it waits for you, and says so.
+            samples.Change("s4", c => c with
+            {
+                Status = SessionStatus.NeedsYou,
+                Wait = WaitKind.TurnEnded,
+                Background = "",
+                Detail = "All 195 tests passed. The arrow keys move between cards in every lane.",
+                LastActivity = DateTimeOffset.Now,
+            });
+            await WaitFor(() => Arrow().Status == SessionStatus.NeedsYou, "the session in Needs you");
+            await WaitFor(Notified, "a waits-for-you notification once the background run has ended");
+            await Shot("background-work-finished");
+
+            // Back as it was, for the checks after this one.
+            samples.Change("s4", c => c with
+            {
+                Status = SessionStatus.Working,
+                Wait = WaitKind.None,
+                Background = "tests",
+                Detail = "Running in the background: tests",
+            });
+            await WaitFor(() => Arrow().Status == SessionStatus.Working && Arrow().Card.IsInBackground, "the session back at work");
+            await ClearNotificationsAsync();
+        });
+
         await Check("Lanes fold and unfold", async () =>
         {
             Invoke("FoldAllButton");
@@ -666,7 +712,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             InvokeCard("Keep tokens in the system's secure store");
             await WaitFor(() => IsShown("DetailsPanel") && IsShown("ReplyBox") && IsShown("SendReplyButton"), "the details with a reply box");
             var board = ((BoardViewModel)One<FrameworkElement>("DetailsPanel").DataContext).Model;
-            var waiting = ((CardView)VisibleCards().First(b => b.DataContext is CardView { Title: "Arrow keys move between cards" }).DataContext).Id;
+            var waiting = ((CardView)VisibleCards().First(b => b.DataContext is CardView { Title: "Keep tokens in the system's secure store" }).DataContext).Id;
             board.Notices.Stack.Add([
                 new DeckNotification("ui-check-1", NotificationKind.Finished, "A check: first", "Laid out so it never covers the details.", DateTimeOffset.Now),
                 new DeckNotification("ui-check-2", NotificationKind.NeedsYou, "A check: waits for you", "With what you can do from it.", DateTimeOffset.Now, waiting),
@@ -1919,7 +1965,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Near(DetailsWidth(), 440), "Enter to put them back");
 
             // The notifications docked at the right: the handle on their left edge, beside the details.
-            var waiting = ((CardView)VisibleCards().First(b => b.DataContext is CardView { Title: "Arrow keys move between cards" }).DataContext).Id;
+            var waiting = ((CardView)VisibleCards().First(b => b.DataContext is CardView { Title: "Keep tokens in the system's secure store" }).DataContext).Id;
             board.Notices.Stack.Add([
                 new DeckNotification("ui-resize-1", NotificationKind.Finished, "A check: resize", "A dock you can make wider.", DateTimeOffset.Now),
                 new DeckNotification("ui-resize-2", NotificationKind.NeedsYou, "A check: waits for you", "With what you can do from it.", DateTimeOffset.Now, waiting),
@@ -1988,6 +2034,86 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await ClearNotificationsAsync();
             Invoke("CloseDetailsButton");
             await WaitFor(() => !IsShown("DetailsPanel") && IsShown("FeedSplitter") && Near(FeedWidth(), 320), "the board with the feed at its default again");
+        });
+
+        await Check("A needs-you notification offers Go ahead and Stop here only when the reply can reach its session, shows the whole question, and goes once the session no longer waits", async () =>
+        {
+            await ResizeAsync(1440, 900);
+            await ClearNotificationsAsync();
+            var samples = Hub().Samples ?? throw new UiCheckFailed("No sample sessions.");
+            const string question = "Read the Keychain through the security tool, or a native binding? The tool needs no native code but asks for your password "
+                + "more often, and its output changes between macOS versions. A binding is smoother and quicker, but it has to be built and signed for each "
+                + "platform, and the build machines would need the signing keys. Either way the token stays out of the settings file. Which way, and should "
+                + "the other be kept as a fallback for machines where the first doesn't work? This last line is the end of the question, and it must show.";
+            DeckNotification? NotificationAbout(string id) =>
+                Find("NotificationCard").Select(c => c.DataContext).OfType<DeckNotification>().FirstOrDefault(n => n.SessionId == id);
+            FrameworkElement? CardAbout(string id) =>
+                Find("NotificationCard").FirstOrDefault(c => c.DataContext is DeckNotification n && n.SessionId == id);
+            bool Shows(string id, string automationId) =>
+                CardAbout(id) is { } card && All(card).OfType<FrameworkElement>().Any(e => AutomationProperties.GetAutomationId(e) == automationId && IsVisible(e));
+            // Earlier checks can leave a sample waiting already: it goes back to work first, so asking is a change that notifies.
+            async Task AsksAnew(string id, string title, Func<SessionCard, SessionCard> asks)
+            {
+                samples.Change(id, c => c with { Status = SessionStatus.Working, Wait = WaitKind.None, Detail = "Working", Question = "" });
+                await WaitFor(() => VisibleCards().Any(b => b.DataContext is CardView { Title: var t, Status: SessionStatus.Working } && t == title), title + " at work");
+                samples.Change(id, c => asks(c with { Status = SessionStatus.NeedsYou }));
+            }
+
+            // A session of Claude Desktop's that has ended asks something: a reply can't reach it, so no Go ahead or Stop here.
+            await AsksAnew("s3", "Screenshots for the README", c => c with { Wait = WaitKind.Question, Detail = "Asks: add the screenshots to the README too?",
+                Question = "The screenshots are in docs/images. Shall I add them to the README too?" });
+            await WaitFor(() => NotificationAbout("s3") is { CanReply: false, CanOpenInDesktop: true }, "the notification about the Claude Desktop session");
+            await WaitFor(() => Shows("s3", "NotificationOpenInDesktopButton") && Shows("s3", "NotificationOpenButton") && Shows("s3", "NotificationReplyNote")
+                && !Shows("s3", "NotificationGoAheadButton") && !Shows("s3", "NotificationStopHereButton"), "Open in Claude Desktop and Open the card, with no quick reply");
+            Expect(((TextBlock)All(CardAbout("s3")!).OfType<FrameworkElement>().First(e => AutomationProperties.GetAutomationId(e) == "NotificationReplyNote")).Text, "Claude Desktop");
+            await Shot("notification-replies-after-desktop");
+
+            // Its details say the same: Open in Claude Desktop, and no reply box that would pick it up in a terminal.
+            InvokeCard("Screenshots for the README");
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("AnswerInDesktopButton") && IsShown("AnswerInDesktopNote") && !IsShown("ReplyBox") && !IsShown("SendReplyButton"),
+                "the details offering Claude Desktop instead of a reply box");
+            await Shot("notification-replies-after-details-desktop");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+
+            // Open in Claude Desktop takes the notification away and opens it there.
+            await StopAllMessageClearedAsync();
+            await PressUntilAsync(() => CardAbout("s3") is { } card ? All(card).OfType<Button>().FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == "NotificationOpenInDesktopButton") : null,
+                () => Text("StopAllMessage").StartsWith("Opened \u201CScreenshots for the README\u201D in Claude Desktop", StringComparison.Ordinal), "the session to open in Claude Desktop");
+            await WaitFor(() => NotificationAbout("s3") is null, "its notification to go");
+
+            // A session the deck's hooks hold for an answer: Go ahead and Stop here, under the whole question, which scrolls.
+            await AsksAnew("s2", "Keep tokens in the system's secure store",
+                c => c with { Wait = WaitKind.TurnEnded, Detail = "Asks: read the Keychain through the security tool, or a native binding?", Question = question });
+            await WaitFor(() => NotificationAbout("s2") is { CanReply: true } && Shows("s2", "NotificationGoAheadButton") && Shows("s2", "NotificationStopHereButton")
+                && !Shows("s2", "NotificationOpenInDesktopButton") && !Shows("s2", "NotificationReplyNote"), "Go ahead and Stop here on the notification it can reach");
+            var body = (TextBlock)All(CardAbout("s2")!).OfType<FrameworkElement>().First(e => AutomationProperties.GetAutomationId(e) == "NotificationBody");
+            var scroller = (ScrollViewer)All(CardAbout("s2")!).OfType<FrameworkElement>().First(e => AutomationProperties.GetAutomationId(e) == "NotificationBodyScroller");
+            Same(body.Text, question, "the whole question");
+            await WaitFor(() => !body.IsTextTrimmed && scroller.ExtentHeight > scroller.ViewportHeight, "a long question that scrolls, never cut");
+            await Shot("notification-replies-after-deliverable");
+            scroller.ChangeView(null, scroller.ScrollableHeight, null, disableAnimation: true);
+            await WaitFor(() => scroller.VerticalOffset > 0, "the end of the question in reach");
+
+            // Answered somewhere else: the notification goes, and its buttons with it.
+            samples.Change("s2", c => c with { Status = SessionStatus.Working, Wait = WaitKind.None, Detail = "Working on your answer", Question = "" });
+            await WaitFor(() => NotificationAbout("s2") is null, "the notification to go once the session no longer waits");
+
+            // It asks again: Go ahead reaches it, and the notification goes.
+            await StopAllMessageClearedAsync();
+            samples.Change("s2", c => c with { Status = SessionStatus.NeedsYou, Wait = WaitKind.Question, Detail = "Asks: and the fallback?", Question = "Keep the security tool as a fallback?" });
+            await WaitFor(() => Shows("s2", "NotificationGoAheadButton"), "Go ahead on the new question");
+            await PressUntilAsync(() => CardAbout("s2") is { } card ? All(card).OfType<Button>().FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == "NotificationGoAheadButton") : null,
+                () => Text("StopAllMessage").StartsWith("Sent", StringComparison.Ordinal), "Go ahead to reach the session");
+            await WaitFor(() => NotificationAbout("s2") is null, "the answered notification to go");
+
+            // Back as the other checks found them.
+            samples.Change("s2", c => c with { Status = SessionStatus.NeedsYou, Wait = WaitKind.Question,
+                Detail = "Asks: read the Keychain through the security tool, or a native binding?", Question = "" });
+            samples.Change("s3", c => c with { Wait = WaitKind.TurnEnded, Detail = "The screenshots are in docs/images, ready for a look.", Question = "" });
+            await WaitFor(() => VisibleCards().Select(b => (CardView)b.DataContext).Count(c => c.Title is "Keep tokens in the system's secure store" or "Screenshots for the README"
+                && c.Status == SessionStatus.NeedsYou && c.HasWait) == 2, "the board back as it was");
+            await ClearNotificationsAsync();
         });
 
         await Check("A narrow window stacks the board", async () =>
@@ -2416,6 +2542,30 @@ public sealed class UiSelfTest(Window window, string reportPath)
         await WaitFor(() => SlotMenuItems().Count == 0, "the menu to close after " + automationId);
     }
 
+    /// <summary>
+    /// Presses a button until what it does shows: on a slow machine a press can be lost while the screen settles, so it is
+    /// pressed again every 3 s while the button is still there and nothing came of it.
+    /// </summary>
+    private async Task PressUntilAsync(Func<ButtonBase?> button, Func<bool> done, string what)
+    {
+        var pressedAt = DateTime.MinValue;
+        await WaitFor(() =>
+        {
+            if (done())
+            {
+                return true;
+            }
+
+            if (DateTime.UtcNow - pressedAt > TimeSpan.FromSeconds(3) && button() is { } b && IsVisible(b) && b.Command?.CanExecute(b.CommandParameter) != false)
+            {
+                pressedAt = DateTime.UtcNow;
+                Press(b);
+            }
+
+            return false;
+        }, what);
+    }
+
     /// <summary>Clears the message line, so a check sees its own message arrive.</summary>
     private async Task StopAllMessageClearedAsync()
     {
@@ -2791,6 +2941,16 @@ public sealed class UiSelfTest(Window window, string reportPath)
     private HubHost Hub() =>
         All((FrameworkElement)window.Content!).OfType<FrameworkElement>().Select(e => e.DataContext).OfType<BoardViewModel>().FirstOrDefault()?.Model.Runtime.Hub
         ?? throw new UiCheckFailed("No host in this app.");
+
+    /// <summary>The sample sessions this app shows, to move one on as its agent would.</summary>
+    private SampleSessionSource SampleSessions() =>
+        Hub().Samples
+        ?? throw new UiCheckFailed("The app doesn't show the sample sessions.");
+
+    /// <summary>The notifications on screen now.</summary>
+    private IReadOnlyList<DeckNotification> Notices() =>
+        All((FrameworkElement)window.Content!).OfType<FrameworkElement>().Select(e => e.DataContext).OfType<BoardViewModel>().FirstOrDefault()?.Model.Notices.Stack.Shown
+        ?? [];
 
     /// <summary>The titles of the cards with the Claude Desktop border, joined; blank for none.</summary>
     private string OpenMarked() =>

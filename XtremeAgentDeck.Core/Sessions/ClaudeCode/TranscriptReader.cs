@@ -23,6 +23,13 @@ public sealed record TranscriptSummary
     /// <summary>Tool calls the agent made that have no result yet, oldest first.</summary>
     public ImmutableList<PendingTool> PendingTools { get; init; } = [];
 
+    /// <summary>
+    /// Work the agent started in the background (a command run in the background, an agent launched to run on its own)
+    /// that has not reported back yet, oldest first. Claude Code records the start in the tool's result and the end as a
+    /// task notification; the agent picks up again by itself when one arrives.
+    /// </summary>
+    public ImmutableList<BackgroundTask> BackgroundTasks { get; init; } = [];
+
     /// <summary>Where the session was started, as Claude Code records it: "claude-desktop", "cli", "sdk-ts".</summary>
     public string? Entrypoint { get; init; }
 
@@ -53,6 +60,13 @@ public sealed record TranscriptSummary
 /// <param name="Name">The tool's name, as the agent called it.</param>
 /// <param name="What">One line on what it was asked to do, or the question it asks.</param>
 public sealed record PendingTool(string Id, string Name, string? What);
+
+/// <summary>Work an agent runs in the background, from its start until it reports back.</summary>
+/// <param name="Id">Claude Code's id for the task, as its notification names it.</param>
+/// <param name="Tool">The tool that started it, such as Bash or Agent.</param>
+/// <param name="What">One line on what it runs: the tool's description or command.</param>
+/// <param name="StartedAt">When it was started.</param>
+public sealed record BackgroundTask(string Id, string Tool, string? What, DateTimeOffset? StartedAt);
 
 /// <summary>
 /// Reads a Claude Code transcript (one JSON object per line). Transcripts can grow to many
@@ -97,9 +111,16 @@ public static class TranscriptReader
     public static TranscriptSummary Scan(IEnumerable<string> lines, TranscriptSummary summary, bool fromHead)
     {
         // Calls from the head of a long file can't be matched with results in the part not read.
-        summary = summary with { PendingTools = [] };
+        summary = summary with { PendingTools = [], BackgroundTasks = [] };
         foreach (var line in lines)
         {
+            if (line.Contains(TaskNotification, StringComparison.Ordinal))
+            {
+                // Background work that reported back, whatever record carries the notice: the queue it waits in, the
+                // message that hands it to the agent, or a note folded into a turn already under way.
+                summary = Finished(line, summary);
+            }
+
             if (line.Length < 2 || line[0] != '{')
             {
                 if (!string.IsNullOrWhiteSpace(line))
@@ -182,19 +203,26 @@ public static class TranscriptReader
 
         if (type == "user")
         {
-            if (content.ValueKind == JsonValueKind.Array && !s.PendingTools.IsEmpty)
+            if (content.ValueKind == JsonValueKind.Array)
             {
                 foreach (var part in content.EnumerateArray())
                 {
                     if (Str(part, "type") == "tool_result" && Str(part, "tool_use_id") is { } done)
                     {
+                        var call = s.PendingTools.FirstOrDefault(p => p.Id == done);
+                        if (BackgroundIdOf(o) is { } taskId && s.BackgroundTasks.All(b => b.Id != taskId))
+                        {
+                            var started = DateTimeOffset.TryParse(Str(o, "timestamp"), out var startedAt) ? startedAt : (DateTimeOffset?)null;
+                            s = s with { BackgroundTasks = s.BackgroundTasks.Add(new BackgroundTask(taskId, call?.Name ?? "", call?.What, started)) };
+                        }
+
                         s = s with { PendingTools = s.PendingTools.RemoveAll(p => p.Id == done) };
                     }
                 }
             }
 
             var isMeta = o.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True;
-            if (!isMeta && IsTypedPrompt(content) && DateTimeOffset.TryParse(Str(o, "timestamp"), out var promptAt)
+            if (!isMeta && IsTypedPrompt(content) && !IsTaskNotification(o, content) && DateTimeOffset.TryParse(Str(o, "timestamp"), out var promptAt)
                 && (s.LastPromptAt is null || promptAt > s.LastPromptAt))
             {
                 s = s with { LastPromptAt = promptAt };
@@ -232,6 +260,55 @@ public static class TranscriptReader
 
         return s;
     }
+
+    private const string TaskNotification = "<task-notification>";
+
+    /// <summary>
+    /// The id of the background task a tool result started, when it started one: a command sent to the background
+    /// (from the start, or moved there while it ran), or an agent launched to run on its own.
+    /// </summary>
+    private static string? BackgroundIdOf(JsonElement o)
+    {
+        if (!o.TryGetProperty("toolUseResult", out var result) || result.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        if (Str(result, "backgroundTaskId") is { Length: > 0 } id)
+        {
+            return id;
+        }
+
+        return result.TryGetProperty("isAsync", out var isAsync) && isAsync.ValueKind == JsonValueKind.True
+            && Str(result, "agentId") is { Length: > 0 } agent
+            ? agent
+            : null;
+    }
+
+    /// <summary>Drops the background tasks a line's task notifications say have ended (completed, failed or stopped).</summary>
+    private static TranscriptSummary Finished(string line, TranscriptSummary s)
+    {
+        if (s.BackgroundTasks.IsEmpty)
+        {
+            return s;
+        }
+
+        foreach (System.Text.RegularExpressions.Match match in TaskIdPattern.Matches(line))
+        {
+            var id = match.Groups[1].Value;
+            s = s with { BackgroundTasks = s.BackgroundTasks.RemoveAll(b => b.Id == id) };
+        }
+
+        return s;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex TaskIdPattern =
+        new(@"<task-id>([^<\\]+)</task-id>", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>True when a user message is a background task's notice to the agent rather than something you typed.</summary>
+    private static bool IsTaskNotification(JsonElement o, JsonElement content) =>
+        (o.TryGetProperty("origin", out var origin) && Str(origin, "kind") == "task-notification")
+        || (content.ValueKind == JsonValueKind.String && content.GetString()!.TrimStart().StartsWith(TaskNotification, StringComparison.Ordinal));
 
     /// <summary>True when a user message is something you typed: text, not the results of tool calls.</summary>
     private static bool IsTypedPrompt(JsonElement content) =>

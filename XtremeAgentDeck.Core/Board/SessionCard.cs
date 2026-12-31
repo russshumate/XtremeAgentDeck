@@ -76,6 +76,36 @@ public sealed record SessionCard(
     /// <summary>The mark in words: "Open in Claude Desktop"; blank when it isn't.</summary>
     public string OpenInText => IsOpenInApp ? "Open in " + OpenIn : "";
 
+    /// <summary>
+    /// Whether a reply from the deck can reach the session now, as the host sees it (see <see cref="ReplyReach"/>). Only
+    /// then do its notifications offer quick replies.
+    /// </summary>
+    public ReplyReach Reach { get; init; }
+
+    /// <summary>True when a reply from the deck can reach the session now.</summary>
+    public bool CanTakeReply => Reach != ReplyReach.None;
+
+    /// <summary>
+    /// True when the session belongs to Claude Desktop: it was started there, or Claude Desktop has it open. A reply never
+    /// picks such a session up in a terminal.
+    /// </summary>
+    public bool BelongsToDesktop => DesktopSessionId.Length > 0 || Origin == DesktopOrigin;
+
+    /// <summary>What Claude Code records as the origin of a session started in Claude Desktop.</summary>
+    public const string DesktopOrigin = "claude-desktop";
+
+    /// <summary>
+    /// True when the session can only be answered in Claude Desktop: it belongs there, and a reply from the deck can't
+    /// reach it now.
+    /// </summary>
+    public bool AnswersInDesktopOnly => BelongsToDesktop && !CanTakeReply;
+
+    /// <summary>
+    /// The whole of what the session asks or last said, while it waits for you; blank otherwise. The card's
+    /// <see cref="Detail"/> is one line of it.
+    /// </summary>
+    public string Question { get; init; } = "";
+
     /// <summary>The version of the agent tool that wrote the session, when it says ("2.1.358").</summary>
     public string ToolVersion { get; init; } = "";
 
@@ -135,6 +165,15 @@ public sealed record SessionCard(
 
     /// <summary>What the session waits for that isn't you: a free agent slot, or a turn for its build.</summary>
     public WaitingFor Waiting { get; init; }
+
+    /// <summary>
+    /// What the session runs in the background while its agent waits for it, such as "tests"; blank when nothing does.
+    /// Such a session is at work: its agent picks up again by itself when that work reports back.
+    /// </summary>
+    public string Background { get; init; } = "";
+
+    /// <summary>True when the session's agent waits for its own background work, not for you.</summary>
+    public bool IsInBackground => Status == SessionStatus.Working && Background.Length > 0;
 
     /// <summary>True when the work hasn't started yet: it waits for a free agent slot.</summary>
     public bool IsQueued => Waiting == WaitingFor.FreeSlot;
@@ -325,4 +364,17 @@ public sealed record SessionCard(
         NeedReason.YourTurn => "Your turn",
         _ => "",
     };
+}
+
+/// <summary>Whether a reply from the deck can reach a session now.</summary>
+public enum ReplyReach
+{
+    /// <summary>It can't: the session waits somewhere the deck can't type for you (or nothing is known).</summary>
+    None = 0,
+
+    /// <summary>It reaches the session where it runs: the deck's hooks hold it for an answer, or it gets it at its next stop.</summary>
+    Delivers = 1,
+
+    /// <summary>The session started in a terminal has ended: the reply picks it up again in a terminal.</summary>
+    Resumes = 2,
 }
