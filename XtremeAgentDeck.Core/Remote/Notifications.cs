@@ -112,7 +112,11 @@ public sealed class NotificationPlanner(SecretMasker masker, TimeProvider time)
         foreach (var card in cards)
         {
             before.TryGetValue(card.Id, out var old);
-            if (IsFailed(card) && (old is null || !IsFailed(old)))
+            if (card.HasSetupProblem && old?.Setup != card.Setup)
+            {
+                events.Add(new($"setup:{card.Id}", NotificationKind.Failed, $"{masker.Mask(card.Title)}: setup didn't fully work", masker.Mask(card.Setup), now, card.Id));
+            }
+            else if (IsFailed(card) && (old is null || !IsFailed(old)))
             {
                 events.Add(new($"failed:{card.Id}", NotificationKind.Failed, masker.Mask(card.Title), masker.Mask(card.Detail), now, card.Id));
             }

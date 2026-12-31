@@ -239,3 +239,12 @@ The board's header no longer cuts off its buttons when the window is too narrow 
 - `toolbar-wrap-1440.png`: a usual desktop width: the buttons on a line of their own under the title, the last two wrapped onto a second row.
 - `toolbar-wrap-820.png`: a narrow desktop window: the search box on its own line, the buttons in two rows.
 - `toolbar-wrap-380.png`: phone width: the buttons in four rows, none cut off.
+
+## 2026-12-31-repository-settings
+
+Settings per repository, in a new **Repositories** section. Each repository the Deck knows is listed by folder with what is set for it, and Edit fills the form below. A repository can name an instructions file that every Autopilot session started there reads first and follows, as the repository owner's rules; when it is set but missing, nothing starts and the Autopilot log says why. New worktrees now start from the latest main branch of the remote (fetched first), and a repository can add the setup a new worktree needs: setup steps run in order, local files git ignores copied from the main checkout, and a block of development ports of its own. Remote, main branch and branch prefix default to what git reports and today's naming. A setup step that fails keeps the worktree and still starts the agent, and the card says what went wrong. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `repository-settings.png`: the Repositories section after saving a made-up repository with an instructions file, two setup steps and ports from 5100; the other rows are the sample board's repositories, with nothing set.
+- `repository-settings-setup.png`: the rest of the form: setup steps, local files, ports, remote, main branch and prefix, with the summary of what will be saved and the Saved message.
+- `repository-settings-again.png`: Settings opened anew and Edit pressed: the saved instructions, steps and port read back into the form.
+- `card-setup-failed.png`: a sample card whose worktree setup failed: the card says which step and why, under its ticket.
