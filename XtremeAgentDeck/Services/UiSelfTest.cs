@@ -34,6 +34,9 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Text("BoardSummary").Contains("needs you"), "the board summary");
             await WaitFor(() => VisibleCards().Count == 12, "the twelve sample cards");
             Expect(Text("BoardSummary"), "4 needs you", "3 working", "2 ready to review", "3 ready to archive");
+            var asks = VisibleCards().Select(b => (CardView)b.DataContext).Single(c => c.Title == "Publish the roadmap page");
+            Same((asks.Status, asks.HasWait), (SessionStatus.ReadyToArchive, false),
+                "a shipped session that only asks to be archived: ready to archive, with no question");
         });
 
         await Check("Five columns, with their counts", () =>
