@@ -205,8 +205,9 @@ public static class AgentSlots
 
     /// <summary>
     /// The pool a session counts against, by these rules in order. On the Shelf: Long, whoever started it. Started by
-    /// the Autopilot from a trigger rule: Auto. Its folder matches one of the Limits' folder patterns (marked on the card
-    /// by <see cref="FolderPools.Mark"/>): that pattern's pool. Anything else is Start: sessions you start from the
+    /// the Autopilot from a trigger rule: Auto. Its folder or worktree is named <c>auto-N</c>, <c>long-N</c> or
+    /// <c>start-N</c>, or matches one of the Limits' folder patterns (marked on the card by <see cref="FolderPools.Mark"/>):
+    /// that pool. Anything else is Start: sessions you start from the
     /// board, a ticket or a feed item, and those the app can't classify, such as one started outside it, since someone
     /// at the desk started those too.
     /// </summary>
@@ -232,9 +233,19 @@ public static class AgentSlots
     }
 
     /// <summary>
-    /// Gives each session that holds a slot a numbered one, up to <paramref name="max"/>. A session keeps the slot it
-    /// had in <paramref name="previous"/>; newcomers take the lowest free slots, in the order they last did something (oldest first); any left over
-    /// run over the limit. A slot frees up as soon as its session no longer holds one: it ends its turn, is archived,
+    /// The slot a session's folder name asks for in <paramref name="pool"/>: 3 for a worktree named <c>auto-3</c> when it
+    /// counts in Auto; 0 when it asks for none, or its folder's pool isn't the one it counts in (a shelved <c>auto-2</c>
+    /// counts as Long, in no particular Long slot).
+    /// </summary>
+    public static int WantedSlot(SessionCard card, SlotPool pool) =>
+        card.FolderSlot > 0 && card.FolderPool == pool && PoolOf(card) == pool ? card.FolderSlot : 0;
+
+    /// <summary>
+    /// Gives each session that holds a slot a numbered one, up to <paramref name="max"/>. A session whose folder name
+    /// asks for a slot within the size (<see cref="WantedSlot"/>) holds that one; of two that ask for the same, the one
+    /// already in it keeps it, else the one that did something first. Then a session keeps the slot it had in
+    /// <paramref name="previous"/>; newcomers, and any whose number was taken or beyond the size, take the lowest free
+    /// slots, in the order they last did something (oldest first); any left over run over the limit. A slot frees up as soon as its session no longer holds one: it ends its turn, is archived,
     /// paused or gone.
     /// </summary>
     public static CapacityStrip Assign(IEnumerable<SessionCard> cards, int max, IReadOnlyDictionary<string, int>? previous = null, SlotPool pool = SlotPool.Start)
@@ -244,7 +255,20 @@ public static class AgentSlots
             .OrderBy(c => c.LastActivity).ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
         var bySlot = new SessionCard?[max + 1];
         var waiting = new List<SessionCard>();
-        foreach (var card in holders)
+        var placed = new HashSet<string>(StringComparer.Ordinal);
+        bool Had(SessionCard card, int slot) => previous is not null && previous.TryGetValue(card.Id, out var had) && had == slot;
+        foreach (var card in holders.Where(c => WantedSlot(c, pool) is var n && n >= 1 && n <= max)
+                     .OrderBy(c => Had(c, WantedSlot(c, pool)) ? 0 : 1))
+        {
+            var wanted = WantedSlot(card, pool);
+            if (bySlot[wanted] is null)
+            {
+                bySlot[wanted] = card;
+                placed.Add(card.Id);
+            }
+        }
+
+        foreach (var card in holders.Where(c => !placed.Contains(c.Id)))
         {
             if (previous is not null && previous.TryGetValue(card.Id, out var had) && had >= 1 && had <= max && bySlot[had] is null)
             {
