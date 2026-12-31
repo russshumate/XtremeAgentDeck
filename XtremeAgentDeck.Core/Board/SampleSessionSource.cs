@@ -80,6 +80,9 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
     /// <summary>The worktree of the sample session "Arrow keys move between cards", made for the folder-pattern check.</summary>
     public const string SampleWorktree = "pool-check-keyboard";
 
+    /// <summary>The worktree of the sample session "Pair a phone with the host", named so it takes Auto slot 2 with nothing set.</summary>
+    public const string SampleNumberedWorktree = "auto-2";
+
     private IReadOnlyList<SessionCard> Made()
     {
         var now = time.GetUtcNow();
@@ -109,8 +112,8 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
             new("s6", "Pair a phone with the host", Relay, "agent/deck-23-pairing", "Claude Code",
                 SessionStatus.Working, "Trying the pairing code on a second device", Ago(9))
             {
-                Trigger = "Started on its own from DECK-23",
-                // Its worktree's setup went wrong, so the card says so; the agent started all the same.
+                // A scheduled task's session, started outside the Deck in a worktree named auto-2 (see SampleNumberedWorktree):
+                // it counts as Auto slot 2 with nothing set. Its worktree's setup went wrong, so the card says so; the agent started all the same.
                 Setup = "Setup didn't fully work: Setup step 2 of 2 (npm ci) exited with 1: npm ERR! could not resolve a dependency",
             },
 
@@ -138,6 +141,9 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
 
         // One works in a worktree of its own, named for the folder-pattern check: "pool-check-*" in the Limits puts it in Auto.
         sessions = [.. sessions.Select(s => s.Id == "s4" ? s with { Folder = Path.Combine("~", "code", s.Project, ".claude", "worktrees", SampleWorktree) } : s)];
+
+        // One runs in a worktree named auto-2, as a scheduled task's would: it takes Auto slot 2 by its name alone.
+        sessions = [.. sessions.Select(s => s.Id == "s6" ? s with { Folder = Path.Combine("~", "code", s.Project, ".claude", "worktrees", SampleNumberedWorktree) } : s)];
 
         // Long-lasting sessions, kept on the Shelf (see Shelved): they watch something for weeks.
         IReadOnlyList<SessionCard> lasting =

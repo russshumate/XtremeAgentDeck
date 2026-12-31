@@ -4,12 +4,43 @@ using XtremeAgentDeck.Core.Automation;
 namespace XtremeAgentDeck.Core.Board;
 
 /// <summary>
-/// The Limits' folder patterns: a session whose working folder or worktree is named, say, "auto-1" can count against
-/// the Auto pool by the pattern "auto-*", though the Autopilot didn't start it. They come after the Shelf and the
+/// The pool a session's folder name puts it in. Built in, with nothing to set: a folder or worktree named
+/// <c>auto-3</c>, <c>long-1</c> or <c>start-2</c> counts in that pool, and holds that numbered slot of it. Then the
+/// Limits' folder patterns: a session whose working folder or worktree is named, say, "bot-nightly" can count against
+/// the Auto pool by the pattern "bot-*", though the Autopilot didn't start it. They come after the Shelf and the
 /// Autopilot's own trigger, and before Start (<see cref="AgentSlots.PoolOf"/>).
 /// </summary>
 public static class FolderPools
 {
+    private static readonly System.Text.RegularExpressions.Regex NumberedName = new(
+        "^(auto|long|start)-([0-9]+)$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The pool and slot a built-in folder name asks for: <c>auto-3</c> is Auto slot 3, <c>LONG-1</c> Long slot 1. The
+    /// folder's own name is tried first, then its worktree's (<see cref="NamesOf"/>). Null when neither is named so;
+    /// the slot is 0 when the number is too big to read.
+    /// </summary>
+    public static (SlotPool Pool, int Slot)? Numbered(string? folder)
+    {
+        foreach (var name in NamesOf(folder))
+        {
+            var match = NumberedName.Match(name);
+            if (match.Success)
+            {
+                var pool = match.Groups[1].Value.ToUpperInvariant() switch
+                {
+                    "AUTO" => SlotPool.Auto,
+                    "LONG" => SlotPool.Long,
+                    _ => SlotPool.Start,
+                };
+                return (pool, int.TryParse(match.Groups[2].Value, out var slot) ? slot : 0);
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The patterns typed in a box: split on commas, semicolons and new lines, trimmed, blanks and repeats dropped.</summary>
     public static ImmutableList<string> Parse(string? text) =>
         [.. (text ?? "").Split([',', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -83,8 +114,14 @@ public static class FolderPools
         return names;
     }
 
-    /// <summary>The pool the folder's name puts a session in: Auto's patterns first, then Long's; null when none match.</summary>
-    public static SlotPool? PoolFor(string? folder, LimitSettings limits)
+    /// <summary>
+    /// The pool the folder's name puts a session in: the built-in names first (<see cref="Numbered"/>), then Auto's
+    /// patterns, then Long's; null when none match.
+    /// </summary>
+    public static SlotPool? PoolFor(string? folder, LimitSettings limits) => Numbered(folder)?.Pool ?? PatternPool(folder, limits);
+
+    /// <summary>The pool the Limits' patterns put the folder in: Auto's first, then Long's; null when none match.</summary>
+    private static SlotPool? PatternPool(string? folder, LimitSettings limits)
     {
         if (limits.AutoFolders.Length == 0 && limits.LongFolders.Length == 0)
         {
@@ -113,10 +150,19 @@ public static class FolderPools
         return parts.Count == 0 ? "" : $" Folders named {string.Join("; ", parts)}.";
     }
 
-    /// <summary>The cards with the pool their folder's name puts them in marked, so <see cref="AgentSlots.PoolOf"/> sees it.</summary>
+    /// <summary>
+    /// The cards with the pool their folder's name puts them in marked, and the slot a built-in name asks for, so
+    /// <see cref="AgentSlots.PoolOf"/> and <see cref="AgentSlots.Assign"/> see them.
+    /// </summary>
     public static ImmutableList<SessionCard> Mark(IEnumerable<SessionCard> cards, LimitSettings? limits)
     {
         var settings = limits ?? new LimitSettings();
-        return [.. cards.Select(c => PoolFor(c.Folder, settings) is var pool && pool == c.FolderPool ? c : c with { FolderPool = pool })];
+        return [.. cards.Select(c =>
+        {
+            var numbered = Numbered(c.Folder);
+            var pool = numbered?.Pool ?? PatternPool(c.Folder, settings);
+            var slot = numbered?.Slot ?? 0;
+            return pool == c.FolderPool && slot == c.FolderSlot ? c : c with { FolderPool = pool, FolderSlot = slot };
+        })];
     }
 }
