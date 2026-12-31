@@ -34,6 +34,9 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Text("BoardSummary").Contains("needs you"), "the board summary");
             await WaitFor(() => VisibleCards().Count == 12, "the twelve sample cards");
             Expect(Text("BoardSummary"), "4 needs you", "3 working", "2 ready to review", "3 ready to archive");
+            var asks = VisibleCards().Select(b => (CardView)b.DataContext).Single(c => c.Title == "Publish the roadmap page");
+            Same((asks.Status, asks.HasWait), (SessionStatus.ReadyToArchive, false),
+                "a shipped session that only asks to be archived: ready to archive, with no question");
         });
 
         await Check("Five columns, with their counts", () =>
@@ -569,7 +572,20 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Text("NotificationCount") == "3" && IsShown("NotificationNewBadge"), "the count, marked new");
             await ExpectNothingCovered("folded at the bottom");
             await Shot("notification-dock-folded-bottom");
-            var saved = await board.Settings.LoadAsync(NotificationDockSettings.Section, new NotificationDockSettings(), CancellationToken.None);
+            // The dock saves in the background; on a slow machine the save can land after the strip shows.
+            var saved = new NotificationDockSettings();
+            var until = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            while (DateTime.UtcNow < until)
+            {
+                saved = await board.Settings.LoadAsync(NotificationDockSettings.Section, new NotificationDockSettings(), CancellationToken.None);
+                if (saved.Edge == NotificationDockSettings.Bottom && !saved.Expanded)
+                {
+                    break;
+                }
+
+                await Task.Delay(100);
+            }
+
             Same((saved.Edge, saved.Expanded), (NotificationDockSettings.Bottom, false), "dock edge and state kept in the settings");
 
             Invoke("NotificationDockExpandButton");
@@ -1354,11 +1370,12 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("A ticket is made from a session's card in a few clicks, with the labels chosen, and the card shows it", async () =>
         {
-            const string session = "Publish the roadmap page";
+            // A card of its own: the roadmap card asks to be archived, and a ticket filed on it would move it.
+            const string session = "Screenshots for the README";
             await WaitFor(() => Find("CardTicketButton").OfType<Button>().Any(b => b.DataContext is CardView { Title: session }), "the card's Create ticket button");
             Press(Find("CardTicketButton").OfType<Button>().First(b => b.DataContext is CardView { Title: session }));
             await WaitFor(() => IsShown("TicketForm") && One<TextBox>("TicketTitleBox").Text == session, "the ticket form, filled in from the session");
-            await WaitFor(() => One<TextBox>("TicketDescriptionBox").Text.Contains("Branch: docs/roadmap", StringComparison.Ordinal), "the session's branch in the description");
+            await WaitFor(() => One<TextBox>("TicketDescriptionBox").Text.Contains("Branch: docs/readme-screenshots", StringComparison.Ordinal), "the session's branch in the description");
             Same(One<TextBox>("TicketTypeBox").Text, TicketDraft.DefaultIssueType, "as the issue type to start with");
 
             One<TextBox>("TicketLabelsBox").Text = "needs-review, docs";

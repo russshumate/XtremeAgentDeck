@@ -1064,7 +1064,7 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>
     /// A card is done when its work is, not when its session ends: work whose pull request isn't merged (or whose ticket
     /// is open) stays in Ready to review, and work that is merged with its ticket closed is ready to archive, unless the
-    /// session left uncommitted changes behind.
+    /// session left uncommitted changes behind. A session that asks to be archived waits in Needs you until its work is done.
     /// </summary>
     public static SessionCard Settle(SessionCard card, WorkProgress progress)
     {
@@ -1078,12 +1078,13 @@ public sealed class Autopilot : IHostAutomation
             var why = pr.State != PullRequestState.Merged
                 ? $"PR #{pr.Number} isn't merged yet"
                 : $"{progress.TicketKey} is still open";
-            return card with { Status = SessionStatus.ReadyToReview, Detail = card.Detail.Length > 0 ? $"{why} · {card.Detail}" : why };
+            return card.NotShipped(why);
         }
 
-        if (card.Status == SessionStatus.ReadyToReview && progress.IsDone && !card.Detail.Contains("Uncommitted changes", StringComparison.Ordinal))
+        var waits = card.Status == SessionStatus.ReadyToReview || (card.Status == SessionStatus.NeedsYou && card.AsksToArchive);
+        if (waits && progress.IsDone && !card.Detail.Contains("Uncommitted changes", StringComparison.Ordinal))
         {
-            return card with { Status = SessionStatus.ReadyToArchive, Detail = $"Done: {progress.Text}" };
+            return card with { Status = SessionStatus.ReadyToArchive, Wait = WaitKind.None, Detail = $"Done: {progress.Text}" };
         }
 
         return card;
