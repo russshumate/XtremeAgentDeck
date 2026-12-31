@@ -244,6 +244,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             DesktopSessionId = ClaudeDesktopOpener.DesktopSessionIdOf(live),
             Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
             AsksToArchive = asksToArchive,
+            Question = SessionRules.QuestionOf(status, status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None, transcript),
             Report = report.Report,
             ReportNote = report.Note,
         };

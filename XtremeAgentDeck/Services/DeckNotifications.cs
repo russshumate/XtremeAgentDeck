@@ -10,13 +10,18 @@ public sealed class DeckNotifications
     private readonly ISettingsStore _settings;
     private readonly NotificationPlanner _planner;
 
-    public DeckNotifications(HostRuntime runtime, ISettingsStore settings, TimeProvider time)
+    public DeckNotifications(HostRuntime runtime, ISettingsStore settings, TimeProvider time, XtremeAgentDeck.Core.Sessions.ClaudeCode.ISessionOpener opener)
     {
         _runtime = runtime;
         _settings = settings;
         _planner = new NotificationPlanner(runtime.Engine?.Masker ?? SecretMasker.Default, time);
-        Stack = new NotificationStack(time);
-        runtime.Board.BoardUpdated += (_, cards) => Stack.Add(_planner.OnBoard(cards));
+        Stack = new NotificationStack(time) { CanOpenSessions = opener.IsSupported };
+        runtime.Board.BoardUpdated += (_, cards) =>
+        {
+            // What is on screen follows the board first: a session that no longer waits takes its notification with it.
+            Stack.Follow(cards);
+            Stack.Add(_planner.OnBoard(cards));
+        };
         runtime.Board.ApprovalsChanged += (_, approvals) =>
         {
             Stack.Add(_planner.OnApprovals(approvals));

@@ -70,8 +70,8 @@ public class EndToEndRehearsalTests
         // Revoke the laptop: it is cut off at once; the phone carries on.
         (await server.RevokeAsync(laptop.Host.DeviceId, ct)).Should().BeTrue();
         await WaitUntil(() => laptop.Link.Status.State == LinkState.Refused);
-        (await laptop.Link.SendAsync(new ReplyCommand("s3", "Looks good"), ct)).Succeeded.Should().BeFalse();
-        (await phone.Link.SendAsync(new ReplyCommand("s3", "Looks good"), ct)).Succeeded.Should().BeTrue();
+        (await laptop.Link.SendAsync(new ReplyCommand("s1", "Looks good"), ct)).Succeeded.Should().BeFalse();
+        (await phone.Link.SendAsync(new ReplyCommand("s1", "Looks good"), ct)).Succeeded.Should().BeTrue();
 
         // Every remote action is in the log, with its device.
         var log = ((InMemoryAuditLog)engine.Audit).Entries.Select(e => e.Line).ToList();
