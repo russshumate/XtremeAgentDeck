@@ -223,3 +223,10 @@ The side panels resize by their inside edges: the feed column, the details besid
 - `panel-resize-details.png`: the details dragged wider than their default, beside the board.
 - `panel-resize-notifications-right.png`: the details and the notification dock, both made wider, the board keeping its column.
 - `panel-resize-notifications-bottom.png`: the dock at the bottom, dragged taller.
+
+## 2026-12-30-markdown-tables
+
+Tables in an agent's reply now show as tables, not as lines of pipes (XAD-178). Each has a header row set apart, columns aligned as its separator row says (`:---`, `:---:`, `---:`), and the cells' own markdown: inline code, bold, links. A table wider than the message scrolls sideways inside its own box, and its cells wrap at a readable width. Pipes that don't make a table show as a code block. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI checks with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `conversation-wide-table.png`: a finished session's details, scrolled to a six-column table in the agent's reply. Long cells are wrapped, and the columns past the panel's edge are reached by scrolling the table.
+- `conversation-wide-table-scrolled.png`: the same table scrolled to its last column, while the conversation stays where it was.

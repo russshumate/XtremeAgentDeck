@@ -101,6 +101,19 @@
         <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Padding" Value="10,8" />
       </Style>
+      <Style x:Key="ChatTableStyle" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+      </Style>
+      <Style x:Key="ChatTableCellStyle" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+        <Setter Property="Padding" Value="10,6" />
+      </Style>
+      <Style x:Key="ChatTableHeaderCellStyle" TargetType="Border" BasedOn="{StaticResource ChatTableCellStyle}">
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+      </Style>
       <Style x:Key="ChatQuoteStyle" TargetType="Border">
         <Setter Property="BorderBrush" Value="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
         <Setter Property="BorderThickness" Value="3,0,0,0" />

@@ -214,8 +214,9 @@ public sealed class UiSelfTest(Window window, string reportPath)
             const string Second = "Edited 3 files, ran 2 commands, read 1 file, 1 failed";
             Same(summaries.Contains(Second), true, "the second run summed up, with its failure");
             var run = Find("ToolRun").First(r => All(r).OfType<TextBlock>().Any(t => t.Text == Second));
-            Same(StepsIn(run), 1, "only the failed call in view while the run is folded");
-            Same(All(run).OfType<TextBlock>().Any(t => t.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(r => r.Text.Trim() == "Failed")), true, "the failed call marked");
+            // The run's summary can be drawn a frame before its failed step on a slow machine: wait for the step.
+            await WaitFor(() => StepsIn(run) == 1, "only the failed call in view while the run is folded");
+            await WaitFor(() => All(run).OfType<TextBlock>().Any(t => t.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(r => r.Text.Trim() == "Failed")), "the failed call marked");
             var button = All(run).OfType<Button>().First();
             Same(button.IsTabStop && button.IsEnabled, true, "the run reached by keyboard");
             Press(button);
@@ -343,6 +344,62 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("ShowEarlierButton");
             await WaitFor(() => conversation.Count.Shown == conversation.Count.All && !IsShown("ShowEarlierButton"), "every turn, once asked");
             Same(Find("YouBubble").Count(), 21, "every prompt of the long session");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+        });
+
+        await Check("A table in an agent's reply is a table: a header row, aligned columns, its cells' markdown, and a wide one scrolls sideways in its own box while the conversation scrolls on", async () =>
+        {
+            await ResizeAsync(1440, 900);
+            InvokeCard("Focus the board on one scope");
+            await WaitFor(() => IsShown("DetailsPanel") && IsShown("MarkdownTable"), "the table in the conversation");
+            var view = DetailsViews(window).First();
+            var turns = One<ItemsControl>("ConversationTurns");
+            var scroller = One<ScrollViewer>("MarkdownTable");
+            var grid = (Grid)scroller.Content;
+            await WaitFor(() => grid.ActualWidth > 0 && scroller.ActualWidth > 0, "the table laid out");
+
+            // A grid of cells, never the lines of pipes it was written as.
+            Same((grid.ColumnDefinitions.Count, grid.RowDefinitions.Count), (6, 4), "the table's columns and rows (header and three rows)");
+            Same(AutomationProperties.GetName(scroller), "Table, 6 columns, 3 rows", "the table's name for a screen reader");
+            var texts = All(turns).OfType<TextBlock>().ToList();
+            Same(texts.Any(t => t.Text.Contains("|---", StringComparison.Ordinal) || t.Text.Contains("|:--", StringComparison.Ordinal) || t.Text.TrimStart().StartsWith('|')), false, "raw table lines in the conversation");
+            TextBlock Cell(int row, int column) => grid.Children.OfType<Border>()
+                .Single(b => Grid.GetRow(b) == row && Grid.GetColumn(b) == column).Child as TextBlock ?? throw new UiCheckFailed("A cell with no text.");
+            Same(Cell(0, 0).Text, "Scope", "the first header cell");
+            Same(Cell(0, 0).FontWeight.Weight >= 600, true, "the header row set apart");
+            Same((Cell(1, 1).TextAlignment, Cell(1, 2).TextAlignment, Cell(1, 0).TextAlignment), (TextAlignment.Center, TextAlignment.Right, TextAlignment.Left), "columns aligned as their separator says");
+            Same(Cell(1, 3).Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(r => r.Text == "board.json" && r.FontFamily.Source.Contains("Mono", StringComparison.Ordinal)), true, "inline code in a cell");
+            Same(Cell(3, 4).Inlines.OfType<Microsoft.UI.Xaml.Documents.Hyperlink>().Any(), true, "a link in a cell");
+
+            // Long cells wrap at a sensible width; the table is wider than the message, so it scrolls inside its own box.
+            var wide = Cell(1, 4);
+            Same(wide.ActualWidth <= Controls.MarkdownView.CellMaxWidth + 0.5, true, $"a long cell kept to {Controls.MarkdownView.CellMaxWidth} wide ({wide.ActualWidth:0})");
+            Same(wide.ActualHeight > Cell(0, 4).ActualHeight * 1.5, true, $"a long cell wrapped over lines ({wide.ActualWidth:0}x{wide.ActualHeight:0} against the header's {Cell(0, 4).ActualWidth:0}x{Cell(0, 4).ActualHeight:0}, box {scroller.ActualWidth:0}, grid {grid.ActualWidth:0})");
+            var box = (FrameworkElement)scroller.Parent;
+            Same(Left(box, turns) + box.ActualWidth <= turns.ActualWidth + 1, true, $"the table's box inside the conversation ({Left(box, turns) + box.ActualWidth:0} of {turns.ActualWidth:0})");
+            Same(scroller.ScrollableWidth > 0, true, "a wide table that scrolls sideways");
+            Same(scroller.IsTabStop, true, "a wide table reached by keyboard, to scroll with the arrow keys");
+
+            // The conversation scrolls to the table; the table scrolls on its own, and the conversation stays put.
+            var details = (ScrollViewer)All(view).OfType<FrameworkElement>().First(e => AutomationProperties.GetAutomationId(e) == "DetailsScroller");
+            details.ChangeView(null, 0, null, disableAnimation: true);
+            await ScrollSettledAsync(details, "the conversation scrolled to the top");
+            box.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+            await ScrollSettledAsync(details, "the conversation scrolled to the table");
+            var top = box.TransformToVisual(details).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+            Same(details.VerticalOffset > 0 && top >= -1 && top < details.ActualHeight, true, $"the conversation scrolled down to the table (at {top:0})");
+            await Shot("conversation-wide-table", "MarkdownTable");
+            var page = details.VerticalOffset;
+            var last = Cell(3, 5);
+            Same(last.TransformToVisual(scroller).TransformPoint(new Windows.Foundation.Point(last.ActualWidth, 0)).X > scroller.ActualWidth, true, "the last column beyond the box before scrolling");
+            scroller.ChangeView(scroller.ScrollableWidth, null, null, disableAnimation: true);
+            await WaitFor(() => scroller.HorizontalOffset >= scroller.ScrollableWidth - 1, "the table scrolled to its last column");
+            Same(last.TransformToVisual(scroller).TransformPoint(new Windows.Foundation.Point(last.ActualWidth, 0)).X <= scroller.ActualWidth + 1, true, "the last column in view after scrolling");
+            Same(Math.Abs(details.VerticalOffset - page) < 1 && details.HorizontalOffset < 1, true, "the conversation left where it was");
+            await Shot("conversation-wide-table-scrolled");
+            var nameless = All(turns).OfType<Control>().Where(c => IsInteractive(c) && IsVisible(c) && !IsPartOfAnother(c) && !HasName(c)).Select(Describe).ToList();
+            Same(nameless.Count, 0, $"controls with no name in the conversation ({string.Join(", ", nameless)})");
             Invoke("CloseDetailsButton");
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
         });
