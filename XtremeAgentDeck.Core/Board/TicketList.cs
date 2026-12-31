@@ -15,6 +15,9 @@ public sealed class TicketList(ImmutableList<TicketRef> items) : IReadOnlyList<T
 
     public bool IsEmpty => _items.IsEmpty;
 
+    /// <summary>The tickets, as the list was made from.</summary>
+    public ImmutableList<TicketRef> Items => _items;
+
     public TicketRef this[int index] => _items[index];
 
     public IEnumerator<TicketRef> GetEnumerator() => _items.GetEnumerator();

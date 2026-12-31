@@ -83,29 +83,38 @@ public sealed partial class JiraFeedSource(ConnectionService connections, JiraCl
 
     /// <summary>
     /// Files a problem reported from the app as a Bug (or a Task, where the project has no Bug type) in the
-    /// project chosen for reports, labelled so it can be found again.
+    /// project chosen for reports, labelled so it can be found again. A ticket made from a session goes to the
+    /// project it names (or the one for reports), as the issue type it names, with its own labels.
     /// </summary>
     public async ValueTask<IssueFiled> FileAsync(IssueReport report, CancellationToken ct)
     {
         if (await connections.GetJiraSignInAsync(ct) is not { } signIn)
         {
-            return new IssueFiled(false, "Connect Jira in Settings to report problems as tickets.");
+            return new IssueFiled(false, report.FromSession
+                ? "Jira isn't connected. Connect it in Settings > Connections to create tickets."
+                : "Connect Jira in Settings to report problems as tickets.");
         }
 
-        var project = signIn.Connection.ReportProjectOrFirst;
+        var project = report.Project.Trim().ToUpperInvariant() is { Length: > 0 } chosen ? chosen : signIn.Connection.ReportProjectOrFirst;
         if (!ProjectKey().IsMatch(project))
         {
-            return new IssueFiled(false, "Choose the project for reports in Settings > Connections > Jira.");
+            return new IssueFiled(false, report.Project.Trim().Length > 0
+                ? $"\u201C{report.Project.Trim()}\u201D isn't a Jira project key, such as SHOP."
+                : report.FromSession
+                    ? "Choose the project to create the ticket in."
+                    : "Choose the project for reports in Settings > Connections > Jira.");
         }
 
         try
         {
-            var key = await client.CreateIssueAsync(signIn.Connection, signIn.Token, project, report, ct);
-            return new IssueFiled(true, $"Filed {key}. It shows in the feed, ready to start work on.", key, $"{signIn.Connection.Site}/browse/{key}");
+            var key = await client.CreateIssueAsync(signIn.Connection, signIn.Token, project, report with { Project = project }, ct);
+            return new IssueFiled(true, report.FromSession
+                ? $"Created {key}."
+                : $"Filed {key}. It shows in the feed, ready to start work on.", key, $"{signIn.Connection.Site}/browse/{key}");
         }
         catch (JiraException e)
         {
-            return new IssueFiled(false, $"Couldn't file the ticket: {e.Message}");
+            return new IssueFiled(false, report.FromSession ? JiraIssues.Explain(e, project, report.IssueType) : $"Couldn't file the ticket: {e.Message}");
         }
     }
 
@@ -686,10 +695,18 @@ public static class JiraIssues
     /// <summary>The label on tickets filed from the app.</summary>
     public const string ReportLabel = "reported-from-app";
 
-    /// <summary>Creates the ticket for a report and returns its key: a Bug, or a Task where Jira refuses a Bug.</summary>
+    /// <summary>
+    /// Creates the ticket for a report and returns its key: as the issue type it names, else a Bug, or a Task where
+    /// Jira refuses a Bug.
+    /// </summary>
     public static async Task<string> CreateIssueAsync(
         this JiraClient client, JiraConnection connection, string token, string project, IssueReport report, CancellationToken ct)
     {
+        if (report.IssueType.Trim() is { Length: > 0 } chosen)
+        {
+            return await CreateAsync(client, connection, token, project, report, chosen, ct);
+        }
+
         try
         {
             return await CreateAsync(client, connection, token, project, report, "Bug", ct);
@@ -711,12 +728,32 @@ public static class JiraIssues
                 project = new { key = project },
                 summary = report.Title.Length > 250 ? report.Title[..250] : report.Title,
                 issuetype = new { name = type },
-                labels = new[] { ReportLabel },
+                labels = report.Labels is { } labels ? labels.ToArray() : [ReportLabel],
                 description = Description(report),
             },
         });
         using var json = await client.SendAsync(post, connection, ct);
         return JiraClient.Text(json.RootElement, "key") is { Length: > 0 } key ? key : throw new JiraException("Jira didn't say which ticket it made.");
+    }
+
+    /// <summary>
+    /// What went wrong when Jira refused a ticket made from a session, in words fit for the form: no permission, a
+    /// label or issue type it won't take, or what it said.
+    /// </summary>
+    public static string Explain(JiraException e, string project, string issueType)
+    {
+        string? Field(string name) => e.FieldErrors.TryGetValue(name, out var why) ? why : null;
+        return e.Status switch
+        {
+            System.Net.HttpStatusCode.Unauthorized => "Jira did not accept the email and API token. Check the connection in Settings > Connections.",
+            System.Net.HttpStatusCode.Forbidden => $"This Jira account may not create tickets in {project}.",
+            _ when Field("labels") is { } why => $"Jira refused the labels: {why}",
+            _ when Field("issuetype") is { } why => $"Jira won't take the issue type \u201C{issueType}\u201D in {project}: {why}",
+            _ when Field("project") is { } why => $"Jira won't create tickets in {project}: {why}",
+            _ when e.Reasons.FirstOrDefault(r => r.Contains("permission", StringComparison.OrdinalIgnoreCase)) is { } why
+                => $"This Jira account may not create tickets in {project}: {why}",
+            _ => $"Couldn't create the ticket: {e.Message}",
+        };
     }
 
     /// <summary>The ticket's text, in Atlassian Document Format: what happened, then the app's version, the screen and the log.</summary>
@@ -729,15 +766,19 @@ public static class JiraIssues
             blocks.Add(Paragraph(para));
         }
 
-        blocks.Add(new { type = "heading", attrs = new { level = 3 }, content = new object[] { new { type = "text", text = "Where" } } });
-        blocks.Add(Paragraph($"Version {report.AppVersion}. Screen: {report.Screen}."));
+        if (!report.FromSession)
+        {
+            blocks.Add(new { type = "heading", attrs = new { level = 3 }, content = new object[] { new { type = "text", text = "Where" } } });
+            blocks.Add(Paragraph($"Version {report.AppVersion}. Screen: {report.Screen}."));
+        }
+
         if (!report.LogLines.IsEmpty)
         {
             blocks.Add(new { type = "heading", attrs = new { level = 3 }, content = new object[] { new { type = "text", text = "Recent log (masked)" } } });
             blocks.Add(new { type = "codeBlock", content = new object[] { new { type = "text", text = string.Join("\n", report.LogLines) } } });
         }
 
-        blocks.Add(Paragraph("Reported from inside XtremeAgentDeck."));
+        blocks.Add(Paragraph(report.FromSession ? "Created from an agent session in XtremeAgentDeck." : "Reported from inside XtremeAgentDeck."));
         return new { type = "doc", version = 1, content = blocks };
     }
 }

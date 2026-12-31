@@ -55,8 +55,22 @@ public sealed record IssueReport(string Summary, string WhatHappened, string App
         new(masker.Mask(summary.Trim()), masker.Mask(whatHappened.Trim()), appVersion, masker.Mask(screen),
             [.. log.TakeLast(MaxLogLines).Select(l => masker.Mask(l))]);
 
+    /// <summary>
+    /// The project to file it in, by key; blank for the project reports go to (Settings > Connections > Jira).
+    /// </summary>
+    public string Project { get; init; } = "";
+
+    /// <summary>The issue type, such as "Task"; blank for a Bug (or a Task where the project has no Bug type).</summary>
+    public string IssueType { get; init; } = "";
+
+    /// <summary>The ticket's labels; null for the label every problem report carries.</summary>
+    public ImmutableList<string>? Labels { get; init; }
+
+    /// <summary>True when it is a ticket made from a session rather than a problem with the app.</summary>
+    public bool FromSession { get; init; }
+
     /// <summary>The ticket's title.</summary>
-    public string Title => Summary.Length > 0 ? Summary : "Problem reported from the app";
+    public string Title => Summary.Length > 0 ? Summary : FromSession ? "Work from an agent session" : "Problem reported from the app";
 
     /// <summary>What the report will hold besides your words, as one line for the form.</summary>
     public string IncludedText => $"Also sent: version {AppVersion}, the screen ({Screen}) and the last {LogLines.Count} log lines, masked.";
@@ -64,9 +78,16 @@ public sealed record IssueReport(string Summary, string WhatHappened, string App
 
 /// <summary>How filing a report went.</summary>
 /// <param name="Key">The new ticket's key, when it was filed.</param>
-public sealed record IssueFiled(bool Succeeded, string Message, string Key = "", string Url = "");
+public sealed record IssueFiled(bool Succeeded, string Message, string Key = "", string Url = "")
+{
+    /// <summary>The id of the source that filed it, as its feed items' ids start; blank when unknown.</summary>
+    public string Source { get; init; } = "";
+}
 
-/// <summary>A source that can file a ticket in the app's own project. Optional, like the others.</summary>
+/// <summary>
+/// A source that can file a ticket: a problem with the app in the app's own project, or a session's work in the
+/// project it names, with its labels and issue type. Optional, like the others.
+/// </summary>
 public interface IIssueFiler
 {
     /// <summary>Files the report as a ticket. Should not throw: the result says how it went.</summary>

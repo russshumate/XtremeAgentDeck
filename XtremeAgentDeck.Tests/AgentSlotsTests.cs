@@ -11,11 +11,11 @@ public class AgentSlotsTests
         new SessionCard(id, $"Task {id}", "shop", $"feat/{id}", "Claude Code", status, "", Now.AddMinutes(-minutesAgo)) { Wait = wait };
 
     [Test]
-    public void Only_agents_at_work_or_stopped_on_you_take_a_slot()
+    public void Only_agents_at_work_take_a_slot()
     {
         AgentSlots.HoldsSlot(At("a", 1)).Should().BeTrue("it is at work");
-        AgentSlots.HoldsSlot(At("b", 1, SessionStatus.NeedsYou, WaitKind.Permission)).Should().BeTrue("it waits mid-turn for a permission");
-        AgentSlots.HoldsSlot(At("c", 1, SessionStatus.NeedsYou, WaitKind.Question)).Should().BeTrue("it waits mid-turn for an answer");
+        AgentSlots.HoldsSlot(At("b", 1, SessionStatus.NeedsYou, WaitKind.Permission)).Should().BeFalse("it waits mid-turn for a permission: no agent at work");
+        AgentSlots.HoldsSlot(At("c", 1, SessionStatus.NeedsYou, WaitKind.Question)).Should().BeFalse("it waits mid-turn for an answer: no agent at work");
 
         AgentSlots.HoldsSlot(At("d", 1, SessionStatus.NeedsYou, WaitKind.TurnEnded) with { ProcessId = 42 })
             .Should().BeFalse("its turn ended: an open process alone is not an agent at work");
@@ -35,7 +35,7 @@ public class AgentSlotsTests
             (1, "old", SlotState.Running), (2, "new", SlotState.Running), (3, "", SlotState.Free));
         strip.Text.Should().Be("2 of 3");
         strip.FreeCount.Should().Be(1);
-        strip.Name.Should().Be("Start slots: 2 of 3 in use, 1 free");
+        strip.Name.Should().Be("Start slots: 2 of 3 in use, 1 free (no agent at work in them now)");
         strip.FreeText.Should().Be("1 free");
         strip.OverflowText.Should().BeEmpty();
         strip.Dots[1].Name.Should().Be("Start slot 2 of 3: running, Task new");
@@ -43,12 +43,39 @@ public class AgentSlotsTests
     }
 
     [Test]
-    public void A_session_blocked_on_you_shows_as_needs_you()
+    public void A_session_waiting_on_your_question_holds_no_slot_in_any_pool()
     {
-        var strip = AgentSlots.Assign([At("ask", 3, SessionStatus.NeedsYou, WaitKind.Question)], max: 2);
+        var ask = At("ask", 3, SessionStatus.NeedsYou, WaitKind.Question);
+        IReadOnlyList<SessionCard> cards =
+        [
+            ask,
+            ask with { Id = "auto-ask", Trigger = "Started on its own from SHOP-1" },
+            ask with { Id = "long-ask", IsShelved = true },
+            ask with { Id = "folder-ask", FolderPool = SlotPool.Auto },
+            At("perm", 2, SessionStatus.NeedsYou, WaitKind.Permission),
+        ];
 
-        strip.Dots[0].State.Should().Be(SlotState.NeedsYou);
-        strip.Dots[0].Name.Should().Be("Start slot 1 of 2: needs you, Task ask");
+        var pools = AgentSlots.AssignPools(cards, Sizes);
+
+        pools.Running.Should().Be(0);
+        pools.All.Should().OnlyContain(p => p.Used == 0 && !p.HasOverflow);
+        pools.Mark(cards).Should().OnlyContain(c => !c.ShowsSlot && c.SlotText == "" && c.SlotKind == SessionCard.NoSlot, "a waiting card says no \u201CStart N of M\u201D");
+        foreach (var pool in Enum.GetValues<SlotPool>())
+        {
+            AgentSlots.Count(cards, pool).Should().Be(0);
+        }
+    }
+
+    [Test]
+    public void A_session_frees_its_slot_when_it_stops_on_you_and_takes_one_again_when_it_works()
+    {
+        var before = AgentSlots.Assign([At("a", 10), At("b", 5)], max: 2);
+        before.Slots.Should().Equal(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 });
+
+        var asking = AgentSlots.Assign([At("a", 10, SessionStatus.NeedsYou, WaitKind.Question), At("b", 5), At("c", 1)], max: 2, before.Slots);
+
+        asking.Slots.Should().Equal(new Dictionary<string, int> { ["b"] = 2, ["c"] = 1 }, "its slot went to the next one at work");
+        asking.HasOverflow.Should().BeFalse();
     }
 
     [Test]
@@ -70,7 +97,7 @@ public class AgentSlotsTests
     [Test]
     public void Archiving_a_session_frees_its_slot()
     {
-        var blocked = At("a", 10, SessionStatus.NeedsYou, WaitKind.Permission);
+        var blocked = At("a", 10);
         var before = AgentSlots.Assign([blocked, At("b", 5)], max: 2);
         before.Slots["a"].Should().Be(1);
 
@@ -154,7 +181,7 @@ public class AgentSlotsTests
         engine.Publish([.. Enumerable.Range(1, 19).Select(i => Card($"s{i}", SessionStatus.NeedsYou) with { Wait = WaitKind.TurnEnded, ProcessId = 100 + i })]);
 
         autopilot.RunningCount().Should().Be(0);
-        autopilot.State().SlotsText.Should().StartWith("Start 0 of 3 · Long 0 of 5 · Auto 0 of 3");
+        autopilot.State().SlotsText.Should().StartWith("Auto 0 of 3 · Start 0 of 3 · Long 0 of 5");
         Housekeeping.Warnings(-1, new HousekeepingSettings(), [new(SlotPool.Start, autopilot.RunningCount(SlotPool.Start), 3)]).Should().BeEmpty();
         engine.Running().Should().HaveCount(19, "the kill switch still stops every live process");
 
@@ -175,10 +202,10 @@ public class AgentSlotsTests
         {
             ArchivedSessions = _ => ValueTask.FromResult<IReadOnlySet<string>>(archived),
         };
-        engine.Publish([Card("ask", SessionStatus.NeedsYou) with { Wait = WaitKind.Permission }]);
-        autopilot.RunningCount().Should().Be(1);
+        engine.Publish([Card("busy"), Card("ask", SessionStatus.NeedsYou) with { Wait = WaitKind.Permission }]);
+        autopilot.RunningCount().Should().Be(1, "only the agent at work holds a slot; the one stopped on you holds none");
 
-        archived.Add("ask");
+        archived.Add("busy");
         await autopilot.ReadArchivedAsync(CancellationToken.None);
 
         autopilot.RunningCount().Should().Be(0);
@@ -208,23 +235,23 @@ public class AgentSlotsTests
     [Test]
     public void Each_pool_has_its_own_size_and_its_own_dots()
     {
-        IReadOnlyList<SessionCard> cards = [At("a", 30), Auto("b", 20), At("c", 10) with { IsShelved = true }, Auto("d", 5, SessionStatus.NeedsYou, WaitKind.Permission)];
+        IReadOnlyList<SessionCard> cards = [At("a", 30), Auto("b", 20), At("c", 10) with { IsShelved = true }, Auto("d", 5), Auto("e", 2, SessionStatus.NeedsYou, WaitKind.Permission)];
 
         var pools = AgentSlots.AssignPools(cards, Sizes);
 
         pools.All.Select(p => (p.Pool, p.Text, p.FreeText)).Should().Equal(
-            (SlotPool.Start, "1 of 2", "1 free"), (SlotPool.Long, "1 of 2", "1 free"), (SlotPool.Auto, "2 of 3", "1 free"));
+            (SlotPool.Auto, "2 of 3", "1 free"), (SlotPool.Start, "1 of 2", "1 free"), (SlotPool.Long, "1 of 2", "1 free"));
         pools.Auto.Dots.Select(d => d.Name).Should().Equal(
-            "Auto slot 1 of 3: running, Task b", "Auto slot 2 of 3: needs you, Task d", "Auto slot 3 of 3: free");
+            "Auto slot 1 of 3: running, Task b", "Auto slot 2 of 3: running, Task d", "Auto slot 3 of 3: free");
         pools.Long.Dots[0].Name.Should().Be("Long slot 1 of 2: running, Task c");
         pools.Running.Should().Be(4);
-        pools.Name.Should().Be("Agent slots: Start 1 of 2, Long 1 of 2, Auto 2 of 3");
+        pools.Name.Should().Be("Agent slots: Auto 2 of 3, Start 1 of 2, Long 1 of 2");
         pools.Auto.Title.Should().Be("Auto");
 
         var marked = pools.Mark(cards);
-        marked.Select(c => c.SlotText).Should().Equal("Start 1 of 2", "Auto 1 of 3", "Long 1 of 2", "Auto 2 of 3");
+        marked.Select(c => c.SlotText).Should().Equal("Start 1 of 2", "Auto 1 of 3", "Long 1 of 2", "Auto 2 of 3", "");
         marked[3].SlotSpoken.Should().Be("Auto slot 2 of 3");
-        marked.Select(c => c.SlotKind).Should().Equal(["Start", "Auto", "Long", "Auto"], "the card's edge is coloured by its pool");
+        marked.Select(c => c.SlotKind).Should().Equal(["Start", "Auto", "Long", "Auto", SessionCard.NoSlot], "the card's edge is coloured by its pool; one stopped on you holds none");
         At("done", 1, SessionStatus.ReadyToReview).SlotKind.Should().Be(SessionCard.NoSlot, "a card that holds no slot has a quiet edge");
         pools.Auto.Dots[0].SlotKind.Should().Be("Auto", "a dot matches its card's edge");
         CardView.SpokenNameOf(marked[3]).Should().Contain("Auto slot 2 of 3");
@@ -351,7 +378,7 @@ public class AgentSlotsTests
         autopilot.RunningCount(SlotPool.Long).Should().Be(1);
         autopilot.RunningCount().Should().Be(3);
         var state = autopilot.State();
-        state.SlotsText.Should().StartWith("Start 1 of 1 · Long 1 of 2 · Auto 1 of 2");
+        state.SlotsText.Should().StartWith("Auto 1 of 2 · Start 1 of 1 · Long 1 of 2");
         state.Housekeeping.Warnings.Should().BeEmpty();
     }
 

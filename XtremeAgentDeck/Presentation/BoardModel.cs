@@ -540,8 +540,16 @@ public partial record BoardModel(
 
     /// <summary>Every session, with the archived and shelved ones marked, and the pool and agent slot each holds.</summary>
     private IFeed<IImmutableList<SessionCard>> Marked =>
-        Feed.Combine(Sessions, Archived, Capacity, Shelf).Select(x => (IImmutableList<SessionCard>)x.Item3.Mark(
-            SessionShelf.Mark(SessionArchive.Mark(x.Item1, x.Item2), x.Item4 ?? SessionShelf.Empty)));
+        Feed.Combine(Sessions, Archived, Capacity, Shelf, PoolSizes).Select(x => (IImmutableList<SessionCard>)x.Item3.Mark(
+            PoolMarks(x.Item1, x.Item2, x.Item4, x.Item5)));
+
+    /// <summary>
+    /// The cards with what decides their pool marked: archived, on the Shelf, and the pool their folder's name puts them
+    /// in. The cards and the pills are marked the same way, so they always agree.
+    /// </summary>
+    private static ImmutableList<SessionCard> PoolMarks(IEnumerable<SessionCard> cards, IImmutableDictionary<string, DateTimeOffset>? archived,
+        IImmutableDictionary<string, DateTimeOffset>? shelf, LimitSettings? limits) =>
+        FolderPools.Mark(SessionShelf.Mark(SessionArchive.Mark(cards, archived ?? SessionArchive.Empty), shelf ?? SessionShelf.Empty), limits);
 
     // ── The agent slots: three pools, one pill each ────────────────────────────────────────
 
@@ -563,7 +571,7 @@ public partial record BoardModel(
     /// </summary>
     private IFeed<SlotPools> Capacity => Feed.Combine(AllSessions, Archived, PoolSizes, Shelf).Select(x =>
     {
-        var cards = SessionShelf.Mark(SessionArchive.Mark(x.Item1, x.Item2 ?? SessionArchive.Empty), x.Item4 ?? SessionShelf.Empty);
+        var cards = PoolMarks(x.Item1, x.Item2, x.Item4, x.Item3);
         var pools = AgentSlots.AssignPools(cards, x.Item3, _slots.Last);
         _slots.Last = pools;
         return pools;
@@ -592,6 +600,28 @@ public partial record BoardModel(
         }
 
         await OpenCard(sessionId, ct);
+    }
+
+    /// <summary>The menu of a slot dot: what can be done with the session holding it; nothing for a free dot.</summary>
+    public ImmutableList<SlotAction> SlotActionsFor(SlotDot dot) => SlotActions.For(dot, Opener);
+
+    /// <summary>Runs a slot dot's menu item. Each <see cref="SlotActionKind"/> has its case here.</summary>
+    public async ValueTask RunSlotAction(SlotAction action, CancellationToken ct)
+    {
+        if (!action.IsEnabled)
+        {
+            return;
+        }
+
+        switch (action.Kind)
+        {
+            case SlotActionKind.OpenInDeck:
+                await OpenSlot(action.SessionId, ct);
+                break;
+            case SlotActionKind.OpenInAgent:
+                await OpenInDesktop(action.SessionId, ct);
+                break;
+        }
     }
 
     /// <summary>The sessions on the board: archived ones only while they are shown.</summary>

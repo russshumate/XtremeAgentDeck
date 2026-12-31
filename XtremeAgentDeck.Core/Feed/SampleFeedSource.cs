@@ -41,17 +41,23 @@ public sealed class SampleFeedSource(TimeProvider time) : IFeedSource, ITicketDi
         return item;
     }
 
-    /// <summary>Files a made-up ticket for the report: it shows in the sample feed, ready to start work on.</summary>
+    /// <summary>
+    /// Files a made-up ticket for the report, in the project it names (DECK when it names none), with its labels: it
+    /// shows in the sample feed, ready to start work on.
+    /// </summary>
     public ValueTask<IssueFiled> FileAsync(IssueReport report, CancellationToken ct)
     {
-        var key = $"DECK-{50 + _reported.Count}";
+        var project = report.Project.Trim().ToUpperInvariant() is { Length: > 0 } chosen ? chosen : "DECK";
+        var key = $"{project}-{50 + _reported.Count}";
         _reported.Enqueue(new FeedItem($"sample:{key}", Name, key, report.Title, "You", time.GetUtcNow(), FeedReasons.Open)
         {
             Url = Board.SampleSessionSource.TicketSite + key,
             Status = "To Do",
             Body = report.WhatHappened,
+            Labels = report.Labels ?? [],
         });
-        return ValueTask.FromResult(new IssueFiled(true, $"Filed {key}. It shows in the feed, ready to start work on.", key, Board.SampleSessionSource.TicketSite + key));
+        var message = report.FromSession ? $"Created {key}." : $"Filed {key}. It shows in the feed, ready to start work on.";
+        return ValueTask.FromResult(new IssueFiled(true, message, key, Board.SampleSessionSource.TicketSite + key));
     }
 
     // Made-up epics, and where the sample sessions' tickets stand.

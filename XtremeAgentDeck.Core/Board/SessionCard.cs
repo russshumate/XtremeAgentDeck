@@ -43,6 +43,12 @@ public sealed record SessionCard(
     /// <summary>The tickets the session works on, with where each stands; filled in on the board from the feed.</summary>
     public TicketList Tickets { get; init; } = TicketList.Empty;
 
+    /// <summary>
+    /// The tickets made from the session (Create ticket), kept by the host: the card shows them like the tickets it
+    /// finds in its branch or first prompt.
+    /// </summary>
+    public TicketList LinkedTickets { get; init; } = TicketList.Empty;
+
     /// <summary>True when the card shows its tickets.</summary>
     public bool HasTickets => !Tickets.IsEmpty;
 
@@ -121,6 +127,12 @@ public sealed record SessionCard(
     /// <summary>True when a trigger started the session.</summary>
     public bool HasTrigger => Trigger.Length > 0;
 
+    /// <summary>What went wrong setting up the session's worktree, such as a setup step that failed; blank when nothing did.</summary>
+    public string Setup { get; init; } = "";
+
+    /// <summary>True when setting up the worktree went wrong.</summary>
+    public bool HasSetupProblem => Setup.Length > 0;
+
     /// <summary>What the session waits for that isn't you: a free agent slot, or a turn for its build.</summary>
     public WaitingFor Waiting { get; init; }
 
@@ -143,6 +155,19 @@ public sealed record SessionCard(
     /// Long pool, not the pool it started in.
     /// </summary>
     public bool IsShelved { get; init; }
+
+    /// <summary>
+    /// The pool the session's folder name puts it in: a built-in name such as <c>auto-3</c>, or one of the Limits' folder
+    /// patterns (<see cref="FolderPools.Mark"/>); null when none matches. The Shelf and the Autopilot's own trigger come
+    /// first (<see cref="AgentSlots.PoolOf"/>).
+    /// </summary>
+    public SlotPool? FolderPool { get; init; }
+
+    /// <summary>
+    /// The slot of <see cref="FolderPool"/> its folder's built-in name asks for: 3 for a worktree named <c>auto-3</c>;
+    /// 0 when the name carries no number (<see cref="FolderPools.Mark"/>).
+    /// </summary>
+    public int FolderSlot { get; init; }
 
     /// <summary>The pool of agent slots the session counts against: Start, Long or Auto (see <see cref="AgentSlots.PoolOf"/>).</summary>
     public SlotPool Pool => AgentSlots.PoolOf(this);
@@ -203,6 +228,24 @@ public sealed record SessionCard(
 
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
+
+    /// <summary>
+    /// True when the session's last words only ask whether to archive it ("Archive this session?"). Such a card is in
+    /// Ready to archive once its work has shipped; while the work hasn't, the question is yours and it stays in Needs you.
+    /// </summary>
+    public bool AsksToArchive { get; init; }
+
+    /// <summary>
+    /// The card for work found not to have shipped, saying why: back to Needs you with its question when it
+    /// <see cref="AsksToArchive"/>, else in Ready to review.
+    /// </summary>
+    public SessionCard NotShipped(string why)
+    {
+        var detail = Detail.Length > 0 ? $"{why} · {Detail}" : why;
+        return AsksToArchive
+            ? this with { Status = SessionStatus.NeedsYou, Wait = WaitKind.Question, Detail = detail }
+            : this with { Status = SessionStatus.ReadyToReview, Detail = detail };
+    }
 
     /// <summary>True when the card was taken off the board (it shows only while archived cards are shown).</summary>
     public bool IsArchived { get; init; }

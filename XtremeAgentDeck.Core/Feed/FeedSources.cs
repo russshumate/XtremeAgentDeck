@@ -44,6 +44,15 @@ public sealed record FeedItem(string Id, string Source, string Key, string Title
     /// <summary>How long ago it changed, as short text ("4m", "2h").</summary>
     public string AgeText { get; init; } = "";
 
+    /// <summary>The key as it shows, such as "SHOP-12"; blank when the item has none.</summary>
+    public string KeyLabel => KeyText.Length > 0 ? KeyText : Key;
+
+    /// <summary>True when the key shows as a link to the item in its source.</summary>
+    public bool HasKeyLink => KeyLabel.Length > 0 && HasUrl;
+
+    /// <summary>True when the key shows as plain text: it has one, but no link to its source.</summary>
+    public bool HasPlainKey => KeyLabel.Length > 0 && !HasUrl;
+
     /// <summary>The key and title together, as the item's heading.</summary>
     public string Heading => (KeyText.Length > 0 ? KeyText : Key) is { Length: > 0 } key ? $"{key}  {Title}" : Title;
 
@@ -373,6 +382,10 @@ public sealed class FeedHub
         try
         {
             result = await filer.FileAsync(report, ct);
+            if (filer is IFeedSource source)
+            {
+                result = result with { Source = source.Id };
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

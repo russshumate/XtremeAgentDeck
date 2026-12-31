@@ -81,7 +81,7 @@ public sealed record AutopilotState
     {
         get
         {
-            var parts = new List<string>(Enum.GetValues<SlotPool>().Select(p => $"{p} {RunningIn(p)} of {Limits.SizeOf(p)}"));
+            var parts = new List<string>(SlotPools.Order.Select(p => $"{p} {RunningIn(p)} of {Limits.SizeOf(p)}"));
             if (!Queue.IsEmpty)
             {
                 parts.Add($"{Queue.Count} waiting for a free slot");
@@ -162,6 +162,12 @@ public sealed record AutopilotMemory
 
     /// <summary>Work waiting for a free slot, oldest first.</summary>
     public ImmutableList<QueuedWork> Queue { get; init; } = [];
+
+    /// <summary>What went wrong setting up a new worktree, by its folder, so its card can say so.</summary>
+    public ImmutableDictionary<string, string> SetupNotes { get; init; } = ImmutableDictionary.Create<string, string>(StringComparer.Ordinal);
+
+    /// <summary>The most setup notes kept.</summary>
+    public const int SetupNotesKept = 100;
 
     public AutopilotMemory Log(AutopilotEvent entry) =>
         this with { Journal = Journal.Count >= JournalKept ? Journal.RemoveRange(0, Journal.Count - JournalKept + 1).Add(entry) : Journal.Add(entry) };
@@ -594,7 +600,7 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>Starts work on an item, or queues it for a free slot: a branch and worktree of its own, and an agent with no one at the desk.</summary>
     private async ValueTask StartAsync(FeedItem item, TriggerRule rule, string repository, CancellationToken ct)
     {
-        var request = RequestFor(item, rule.Action, repository);
+        var request = RequestFor(item, rule.Action, repository, await RepositoryAsync(repository, ct));
         // Marked first, so a slow start can't start it twice.
         await HandledAsync(item, null, ct);
         var work = new QueuedWork(Guid.NewGuid().ToString("N")[..8], repository, request.Task, request.Branch ?? "", item.Title, Time.GetUtcNow())
@@ -655,14 +661,50 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>Starts queued or new work now.</summary>
     private async ValueTask<CommandResult> LaunchAsync(QueuedWork queued, CancellationToken ct)
     {
-        var request = queued.Request;
+        // While its worktree is made and set up, the work shows on the board with how far it is.
+        var request = queued.Request with
+        {
+            OnProgress = text =>
+            {
+                lock (_gate)
+                {
+                    _preparing[queued.Id] = (queued, text);
+                }
+
+                _engine.Republish();
+            },
+        };
+        if (queued.Mode != NewWorkAction.WaitForYou && await RepositoryAsync(queued.Repository, ct) is { HasInstructions: true } setup)
+        {
+            // Unattended work never starts without its repository's rules: when the file isn't there, nothing starts.
+            request = request with { RequiredFile = setup.InstructionsFile.Trim() };
+        }
+
         lock (_gate)
         {
             _launching.Add((queued.Id, Time.GetUtcNow(), PoolOf(queued)));
         }
 
-        var result = await _engine.Starter.StartAsync(request, ct);
+        NewSessionResult result;
+        try
+        {
+            result = await _engine.Starter.StartAsync(request, ct);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _preparing.Remove(queued.Id);
+            }
+        }
+
         var now = Time.GetUtcNow();
+        if (!result.Warnings.IsEmpty && result.Folder is { Length: > 0 } setUp)
+        {
+            // The work started (or its worktree is kept) all the same: its card says what went wrong.
+            await SetupWentWrongAsync(queued, result, setUp, ct);
+        }
+
         if (!result.Succeeded)
         {
             lock (_gate)
@@ -692,10 +734,7 @@ public sealed class Autopilot : IHostAutomation
         if (queued.Mode == NewWorkAction.WaitForYou)
         {
             // Started by hand (and maybe queued first): the audit log has the command already.
-            if (queued.ItemId == "")
-            {
-                await RememberAsync(new AutopilotEvent(now, AutopilotEvent.Started, "", queued.Title, $"Started what you asked for, on {result.Branch}."), ct);
-            }
+            await RememberAsync(new AutopilotEvent(now, AutopilotEvent.Started, queued.Key, queued.Title, $"Started what you asked for, on {result.Branch}."), ct);
 
             _engine.Republish();
             return new CommandResult(true, result.Message);
@@ -716,6 +755,35 @@ public sealed class Autopilot : IHostAutomation
         return new CommandResult(true, result.Message);
     }
 
+    /// <summary>
+    /// Keeps what went wrong setting up a worktree, so its card says so, and logs it. The work started all the same,
+    /// and the worktree stays as it is.
+    /// </summary>
+    private async ValueTask SetupWentWrongAsync(QueuedWork queued, NewSessionResult result, string folder, CancellationToken ct)
+    {
+        var note = $"Setup didn't fully work: {result.Warnings[0]}";
+        lock (_gate)
+        {
+            var notes = _memory.SetupNotes.SetItem(SameFolder(folder), note);
+            if (notes.Count > AutopilotMemory.SetupNotesKept)
+            {
+                notes = notes.Remove(notes.Keys.First(k => k != SameFolder(folder)));
+            }
+
+            _memory = _memory with { SetupNotes = notes };
+        }
+
+        await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Stuck, queued.Key, queued.Title,
+            $"Setting up {result.Branch} didn't fully work: {string.Join(" ", result.Warnings)}"), ct);
+        await _engine.LogAsync(Device, "A worktree's setup didn't fully work", detail: $"{result.Branch} {result.Warnings[0]}", succeeded: false);
+    }
+
+    /// <summary>The cards for work whose worktree is being made and set up now, before its agent starts.</summary>
+    public const string PreparingPrefix = "preparing:";
+
+    // Work whose worktree is being made and set up now, by its id, with how far it is.
+    private readonly Dictionary<string, (QueuedWork Work, string Step)> _preparing = new(StringComparer.Ordinal);
+
     // Starts made lately whose agent may not show on the board yet: by folder, with when and the pool they go in.
     private readonly List<(string Id, DateTimeOffset At, SlotPool Pool)> _launching = [];
 
@@ -729,8 +797,8 @@ public sealed class Autopilot : IHostAutomation
     private IReadOnlySet<string> _shelvedIds = new HashSet<string>();
 
     /// <summary>
-    /// The agents running now in every pool, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (at work, or stopped
-    /// mid-turn on you; never an idle session whose process stays open), plus the ones just started that don't show on
+    /// The agents running now in every pool, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (at work; never one
+    /// stopped mid-turn on you, nor an idle session whose process stays open), plus the ones just started that don't show on
     /// the board yet.
     /// </summary>
     public int RunningCount() => Enum.GetValues<SlotPool>().Sum(RunningCount);
@@ -741,9 +809,10 @@ public sealed class Autopilot : IHostAutomation
         // The engine's lock is never taken while this one is held: the engine calls in here under its own.
         var archived = Volatile.Read(ref _archivedIds);
         var shelved = Volatile.Read(ref _shelvedIds);
-        var running = _engine.Cards
-            .Select(c => c with { IsArchived = c.IsArchived || archived.Contains(c.Id), IsShelved = c.IsShelved || shelved.Contains(c.Id) })
-            .Count(c => AgentSlots.HoldsSlot(c) && AgentSlots.PoolOf(c) == pool);
+        var limits = Volatile.Read(ref _limits);
+        var running = FolderPools.Mark(_engine.Cards
+            .Select(c => c with { IsArchived = c.IsArchived || archived.Contains(c.Id), IsShelved = c.IsShelved || shelved.Contains(c.Id) }), limits)
+            .Count(c => AgentSlots.HoldsSlot(c) && AgentSlots.PoolOf(c) == pool && !c.Id.StartsWith(PreparingPrefix, StringComparison.Ordinal));
         var onBoard = _engine.Cards.Where(c => c.Folder.Length > 0).Select(c => SameFolder(c.Folder)).ToHashSet();
         var cutoff = Time.GetUtcNow() - LaunchGrace;
         lock (_gate)
@@ -755,7 +824,7 @@ public sealed class Autopilot : IHostAutomation
 
     /// <summary>How full each pool is, for the "more than you allow" warning.</summary>
     private IEnumerable<PoolUse> PoolUses(LimitSettings limits) =>
-        [.. Enum.GetValues<SlotPool>().Select(p => new PoolUse(p, RunningCount(p), limits.SizeOf(p)))];
+        [.. SlotPools.Order.Select(p => new PoolUse(p, RunningCount(p), limits.SizeOf(p)))];
 
     /// <summary>True when the pool the work goes in has a free slot.</summary>
     private bool HasRoomFor(QueuedWork work) => RunningCount(PoolOf(work)) < Limits.SizeOf(PoolOf(work));
@@ -813,20 +882,50 @@ public sealed class Autopilot : IHostAutomation
     /// The task an unattended session gets: the item, with its link back, what it may not do on its own, and the report
     /// it ends with.
     /// </summary>
-    public static NewSessionRequest RequestFor(FeedItem item, NewWorkAction action, string repository)
+    /// <param name="setup">The repository's settings: its instructions come first, as its owner's rules.</param>
+    public static NewSessionRequest RequestFor(FeedItem item, NewWorkAction action, string repository, RepositorySetup? setup = null)
     {
         var work = WorkLink.TaskFor(item.KeyText.Length > 0 ? item.KeyText : item.Key, item.Title, item.Body, item.Url);
         var branch = WorkLink.BranchFor(item.Key, item.Title);
+        var first = OwnerRulesFor(setup) is { Length: > 0 } rules ? rules + "\n\n" : "";
+        var required = setup is { HasInstructions: true } ? setup.InstructionsFile.Trim() : null;
         if (action == NewWorkAction.Summarize)
         {
             // Read only, in Claude Code's plan mode: nothing changes until you say go ahead.
             var summarize = "Summarize" + work["Work on".Length..];
-            return new NewSessionRequest(repository, $"{summarize}\n\n{SummaryInstructions}", branch) { Use = BranchUse.NewName, ReadOnly = true };
+            return new NewSessionRequest(repository, $"{first}{summarize}\n\n{SummaryInstructions}", branch)
+            {
+                Use = BranchUse.NewName,
+                ReadOnly = true,
+                RequiredFile = required,
+            };
         }
 
-        var task = $"{work}\n\n{UnattendedRules}\n\n{WorkReports.Instructions}";
-        return new NewSessionRequest(repository, task, branch) { Use = BranchUse.NewName };
+        var task = $"{first}{work}\n\n{UnattendedRules}\n\n{WorkReports.Instructions}";
+        return new NewSessionRequest(repository, task, branch) { Use = BranchUse.NewName, RequiredFile = required };
     }
+
+    /// <summary>The heading of the repository owner's rules, as an unattended session's prompt starts with it.</summary>
+    public const string OwnerRulesHeading = "The repository owner's rules come first.";
+
+    /// <summary>
+    /// What an unattended session is told about its repository's own instructions, before anything else; blank when the
+    /// repository has none. They can add limits to the built-in rules, never lift them.
+    /// </summary>
+    public static string OwnerRulesFor(RepositorySetup? setup) =>
+        setup is { HasInstructions: true }
+            ? $"{OwnerRulesHeading} Before you look at anything else, read {setup.InstructionsFile.Trim()} in this repository and follow it: "
+              + "it says how unattended work goes here, such as which kinds of work to investigate and report on but not build. "
+              + "It can add limits to the rules below, never lift them: where the two differ, the stricter one wins."
+            : "";
+
+    /// <summary>What a summary session is told when you say go ahead, with its repository's rules first when it has any.</summary>
+    public static string GoAheadFor(RepositorySetup? setup) =>
+        OwnerRulesFor(setup) is { Length: > 0 } rules ? $"{rules}\n\n{GoAheadText}" : GoAheadText;
+
+    /// <summary>The settings of the repository a folder is in, as saved now; null when it has none.</summary>
+    private async ValueTask<RepositorySetup?> RepositoryAsync(string folder, CancellationToken ct) =>
+        (await _settings.LoadAsync(RepositorySettings.Section, new RepositorySettings(), ct)).For(folder);
 
     /// <summary>What an unattended session may not do on its own.</summary>
     public const string UnattendedRules =
@@ -903,7 +1002,13 @@ public sealed class Autopilot : IHostAutomation
     {
         var memory = Memory;
         var heavy = _heavy.State();
-        if (memory.Started.IsEmpty && memory.Queue.IsEmpty && heavy.Waiting.IsEmpty && _follower is null)
+        List<(QueuedWork Work, string Step)> preparing;
+        lock (_gate)
+        {
+            preparing = [.. _preparing.Values];
+        }
+
+        if (memory.Started.IsEmpty && memory.Queue.IsEmpty && heavy.Waiting.IsEmpty && _follower is null && preparing.Count == 0 && memory.SetupNotes.IsEmpty)
         {
             return cards;
         }
@@ -914,6 +1019,11 @@ public sealed class Autopilot : IHostAutomation
             if (WorkOf(c) is { } work)
             {
                 c = c with { Trigger = work.TriggerText, AwaitsGoAhead = work.AwaitsGoAhead && c.Status != SessionStatus.Working };
+            }
+
+            if (c.Folder.Length > 0 && memory.SetupNotes.TryGetValue(SameFolder(c.Folder), out var setup))
+            {
+                c = c with { Setup = setup };
             }
 
             if (_follower?.ProgressOf(c.Id) is { } progress)
@@ -936,13 +1046,22 @@ public sealed class Autopilot : IHostAutomation
             Waiting = WaitingFor.FreeSlot,
             Trigger = q.Mode == NewWorkAction.WaitForYou ? "" : q.Mode == NewWorkAction.Summarize ? $"Summarizing {q.Key} for you" : $"Started on its own from {q.Key}",
         });
-        return [.. decorated, .. queued];
+        // Work whose worktree is being set up shows in Working too, with the step it is on.
+        var settingUp = preparing.Select(p => new SessionCard(
+            PreparingPrefix + p.Work.Id, p.Work.Title, ProjectOf(p.Work.Repository), p.Work.Branch, "Claude Code", SessionStatus.Working,
+            p.Step, p.Work.QueuedAt)
+        {
+            FirstPrompt = p.Work.Task,
+            Folder = p.Work.Repository,
+            Trigger = p.Work.Mode == NewWorkAction.WaitForYou ? "" : p.Work.Mode == NewWorkAction.Summarize ? $"Summarizing {p.Work.Key} for you" : $"Started on its own from {p.Work.Key}",
+        });
+        return [.. decorated, .. queued, .. settingUp];
     }
 
     /// <summary>
     /// A card is done when its work is, not when its session ends: work whose pull request isn't merged (or whose ticket
     /// is open) stays in Ready to review, and work that is merged with its ticket closed is ready to archive, unless the
-    /// session left uncommitted changes behind.
+    /// session left uncommitted changes behind. A session that asks to be archived waits in Needs you until its work is done.
     /// </summary>
     public static SessionCard Settle(SessionCard card, WorkProgress progress)
     {
@@ -956,12 +1075,13 @@ public sealed class Autopilot : IHostAutomation
             var why = pr.State != PullRequestState.Merged
                 ? $"PR #{pr.Number} isn't merged yet"
                 : $"{progress.TicketKey} is still open";
-            return card with { Status = SessionStatus.ReadyToReview, Detail = card.Detail.Length > 0 ? $"{why} · {card.Detail}" : why };
+            return card.NotShipped(why);
         }
 
-        if (card.Status == SessionStatus.ReadyToReview && progress.IsDone && !card.Detail.Contains("Uncommitted changes", StringComparison.Ordinal))
+        var waits = card.Status == SessionStatus.ReadyToReview || (card.Status == SessionStatus.NeedsYou && card.AsksToArchive);
+        if (waits && progress.IsDone && !card.Detail.Contains("Uncommitted changes", StringComparison.Ordinal))
         {
-            return card with { Status = SessionStatus.ReadyToArchive, Detail = $"Done: {progress.Text}" };
+            return card with { Status = SessionStatus.ReadyToArchive, Wait = WaitKind.None, Detail = $"Done: {progress.Text}" };
         }
 
         return card;
@@ -1242,6 +1362,7 @@ public sealed class Autopilot : IHostAutomation
             {
                 Session = sessions.FirstOrDefault()?.Title ?? "",
                 IsArchived = sessions.Count > 0 && sessions.All(c => archived.Contains(c.Id) || c.IsArchived),
+                IsRunning = IsRunningIn(cards, w.Path),
             };
         }).OrderByDescending(w => w.CanClean).ThenBy(w => w.Created).ToImmutableList();
         var settings = HousekeepingSettings;
@@ -1257,7 +1378,7 @@ public sealed class Autopilot : IHostAutomation
 
         if (settings.AutoCleanMergedAfterDays > 0)
         {
-            var old = trees.Where(w => w.IsMerged && !w.HasChanges && Time.GetUtcNow() - w.Created > TimeSpan.FromDays(settings.AutoCleanMergedAfterDays)).Select(w => w.Path).ToList();
+            var old = trees.Where(w => w.IsMerged && w.CanClean && Time.GetUtcNow() - w.Created > TimeSpan.FromDays(settings.AutoCleanMergedAfterDays)).Select(w => w.Path).ToList();
             if (old.Count > 0)
             {
                 return await CleanAsync([.. old], ct, onItsOwn: true);
@@ -1283,7 +1404,11 @@ public sealed class Autopilot : IHostAutomation
         }
     }
 
-    /// <summary>Removes the worktrees asked for that may go (merged or archived, nothing uncommitted); never another.</summary>
+    /// <summary>True when a session with a running process works in the folder, or in one inside it, whatever its column.</summary>
+    private static bool IsRunningIn(IEnumerable<SessionCard> cards, string folder) =>
+        cards.Any(c => c.ProcessId > 0 && c.Folder.Length > 0 && (SameFolder(c.Folder) + "/").StartsWith(SameFolder(folder) + "/", StringComparison.Ordinal));
+
+    /// <summary>Removes the worktrees asked for that may go (merged or archived, nothing uncommitted, no session running in them); never another.</summary>
     private async ValueTask<CommandResult> CleanAsync(ImmutableList<string> paths, CancellationToken ct, bool onItsOwn = false)
     {
         if (WorktreeKeeper is not { } keeper)
@@ -1301,6 +1426,8 @@ public sealed class Autopilot : IHostAutomation
                 continue;
             }
 
+            // Asked again now: a session may have started in it, or ended, since it was listed.
+            tree = tree with { IsRunning = IsRunningIn(_engine.Cards, tree.Path) };
             if (!tree.CanClean)
             {
                 kept.Add($"{tree.Name} ({tree.StateText.ToLowerInvariant()})");
@@ -1356,7 +1483,8 @@ public sealed class Autopilot : IHostAutomation
             return CommandResult.Failed("That session isn't on the host any more.");
         }
 
-        if (card.Status is SessionStatus.Working or SessionStatus.NeedsYou && card.ProcessId > 0)
+        // By its process, not its column: a session whose work is merged is ready to archive while its process is still open.
+        if (card.ProcessId > 0)
         {
             return CommandResult.Failed("That session is still running. Tidy it up once it has finished.");
         }
@@ -1371,6 +1499,11 @@ public sealed class Autopilot : IHostAutomation
         if (tree is null)
         {
             return CommandResult.Ok("Its worktree is gone already.");
+        }
+
+        if (IsRunningIn(_engine.Cards, tree.Path))
+        {
+            return CommandResult.Failed("Kept its worktree and didn't archive it: another session is still running in it.");
         }
 
         if (tree.UnfinishedText is { Length: > 0 } unfinished)
@@ -1442,7 +1575,8 @@ public sealed class Autopilot : IHostAutomation
         Announce();
         await PumpAsync(ct);
         return CommandResult.Ok($"Saved: {limits.MaxStart} Start, {limits.MaxLong} Long and {limits.MaxAuto} Auto agent slots, {limits.MaxHeavyJobs} builds or test runs at once, "
-            + (limits.DailySpendLimit > 0 ? $"and {SessionCard.Money(limits.DailySpendLimit)} a day." : "and no daily spend limit."));
+            + (limits.DailySpendLimit > 0 ? $"and {SessionCard.Money(limits.DailySpendLimit)} a day." : "and no daily spend limit.")
+            + FolderPools.SavedText(limits));
     }
 
     /// <summary>Work you started by hand: now when an agent slot is free, else it waits for one.</summary>
@@ -1476,6 +1610,60 @@ public sealed class Autopilot : IHostAutomation
         return result;
     }
 
+    /// <summary>
+    /// Starts work you asked for on a ticket, the way Start work on a feed item does, now or when a Start slot frees up:
+    /// the ticket is the task (after its repository's instructions, when it has any), in a branch named after its key.
+    /// The item is marked dealt with first, so a trigger rule that matches it (its auto-start label) doesn't start it twice.
+    /// </summary>
+    public async ValueTask<CommandResult> StartOnAsync(FeedItem item, string repository, CancellationToken ct)
+    {
+        var folder = (repository ?? "").Trim();
+        var request = HandRequestFor(item, folder, folder.Length > 0 ? await RepositoryAsync(folder, ct) : null);
+        if (folder.Length == 0)
+        {
+            var refused = await _engine.Starter.StartAsync(request, ct);
+            return new CommandResult(refused.Succeeded, refused.Message);
+        }
+
+        var work = new QueuedWork(Guid.NewGuid().ToString("N")[..8], folder, request.Task, request.Branch ?? "", item.Title, Time.GetUtcNow())
+        {
+            ItemId = item.Id,
+            Key = item.Key,
+            Url = item.Url,
+            Mode = NewWorkAction.WaitForYou,
+            Use = request.Use,
+        };
+        CommandResult result;
+        await _acting.WaitAsync(ct);
+        try
+        {
+            await HandledAsync(item, null, ct);
+            result = await StartOrQueueAsync(work, ct);
+        }
+        finally
+        {
+            _acting.Release();
+        }
+
+        await PumpIfAskedAsync(ct);
+        return result;
+    }
+
+    /// <summary>
+    /// The task for work you start on a ticket: the ticket, with its link back, in a branch named after its key; the
+    /// repository owner's rules come first when the repository has instructions. Someone asked for it, so it carries
+    /// none of the unattended rules.
+    /// </summary>
+    public static NewSessionRequest HandRequestFor(FeedItem item, string repository, RepositorySetup? setup = null)
+    {
+        var work = WorkLink.TaskFor(item.KeyText.Length > 0 ? item.KeyText : item.Key, item.Title, item.Body, item.Url);
+        var first = OwnerRulesFor(setup) is { Length: > 0 } rules ? rules + "\n\n" : "";
+        return new NewSessionRequest(repository, first + work, WorkLink.BranchFor(item.Key, item.Title)) { Use = BranchUse.NewName };
+    }
+
+    /// <summary>The label a ticket filed with "Start an agent on it" also gets; blank for none.</summary>
+    public string AutoStartLabel => Triggers.AutoStartLabelText;
+
     /// <summary>Your go-ahead for a summary: the agent carries on with the next step it suggested.</summary>
     private async ValueTask<CommandResult> GoAheadAsync(string sessionId, CancellationToken ct)
     {
@@ -1489,7 +1677,7 @@ public sealed class Autopilot : IHostAutomation
             return CommandResult.Failed("That session isn't waiting for a go-ahead.");
         }
 
-        var result = await _engine.Agents.ReplyAsync(card, GoAheadText, ct);
+        var result = await _engine.Agents.ReplyAsync(card, GoAheadFor(await RepositoryAsync(work.Repository, ct)), ct);
         if (!result.Succeeded)
         {
             return result;
@@ -1523,6 +1711,7 @@ public sealed class Autopilot : IHostAutomation
                 // Pauses are the host's to keep; only resuming clears them.
                 PausedBy = _triggers.PausedBy,
                 PausedAt = _triggers.PausedAt,
+                AutoStartLabel = wanted.AutoStartLabelText,
             };
             _triggers = saved;
         }

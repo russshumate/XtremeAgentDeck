@@ -129,6 +129,20 @@
                          AutomationProperties.AutomationId="NewRuleText" />
               <Button Command="{Binding AddRule}" Content="Add rule" Style="{StaticResource AccentButtonStyle}"
                       AutomationProperties.AutomationId="AddRuleButton" />
+
+              <!-- The label a ticket filed with "Start an agent on it" also gets, so the rules treat it alike whoever files it. -->
+              <TextBlock Text="Auto-start label" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,0" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBox Header="Label for tickets filed with &#x201C;Start an agent on it&#x201D; (blank: none)"
+                         PlaceholderText="such as agent-ok"
+                         Text="{Binding AutoStartLabel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Auto-start label"
+                         AutomationProperties.AutomationId="AutoStartLabelBox" />
+                <Button Grid.Column="1" VerticalAlignment="Bottom" Content="Save label" Command="{Binding SaveAutoStartLabel}"
+                        AutomationProperties.AutomationId="SaveAutoStartLabelButton" />
+              </Grid>
+              <TextBlock Text="{Binding AutoStartLabelText}" Style="{StaticResource Explain}" TextWrapping="Wrap"
+                         AutomationProperties.AutomationId="AutoStartLabelText" />
             </StackPanel>
           </Border>
         </StackPanel>
@@ -153,6 +167,18 @@
                          InputScope="Number" AutomationProperties.Name="Auto slots: sessions the Autopilot starts"
                          AutomationProperties.AutomationId="MaxAutoBox" />
               </Grid>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                <TextBox Header="Folders that count as Auto" PlaceholderText="bot-*, nightly-*"
+                         Text="{Binding AutoFolders, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Folders that count as Auto: folder-name patterns, separated by commas"
+                         AutomationProperties.AutomationId="AutoFoldersBox" />
+                <TextBox Grid.Column="1" Header="Folders that count as Long" PlaceholderText="watch-*"
+                         Text="{Binding LongFolders, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Folders that count as Long: folder-name patterns, separated by commas"
+                         AutomationProperties.AutomationId="LongFoldersBox" />
+              </Grid>
+              <TextBlock Style="{StaticResource Explain}" AutomationProperties.AutomationId="FolderPoolsText"
+                         Text="Folders and worktrees named auto-N, long-N or start-N count automatically, with nothing to set here: a worktree named auto-3 takes Auto slot 3. Any other session started outside the Deck counts as Start. Give folder-name patterns here, separated by commas, to count it as Auto or Long instead: * stands for any characters, and case doesn't matter. They match the session's folder name or its worktree name. A session on the Shelf stays Long, and one the Autopilot started stays Auto." />
               <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
                 <TextBox Header="Builds and test runs at once" Text="{Binding MaxHeavyJobs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                          InputScope="Number" AutomationProperties.AutomationId="MaxHeavyJobsBox" />

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using XtremeAgentDeck.Core.Board;
 
@@ -27,18 +28,23 @@ public sealed record TicketRef(string Key)
     public string EpicTitle { get; init; } = "";
 
     /// <summary>The key and status, as the card's chip shows them ("SHOP-41 · In Progress").</summary>
+    [JsonIgnore]
     public string Text => Status.Length > 0 ? $"{Key} · {Status}" : Key;
 
     /// <summary>The epic, as one line ("Epic: Checkout"); blank when there is none.</summary>
+    [JsonIgnore]
     public string EpicText => EpicTitle.Length > 0 ? $"Epic: {EpicTitle}" : EpicKey.Length > 0 ? $"Epic: {EpicKey}" : "";
 
     /// <summary>True when the card names the ticket's epic.</summary>
+    [JsonIgnore]
     public bool HasEpic => EpicText.Length > 0;
 
     /// <summary>The link, when it is a web address.</summary>
+    [JsonIgnore]
     public Uri? Link => Uri.TryCreate(Url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ? uri : null;
 
     /// <summary>The words search looks in.</summary>
+    [JsonIgnore]
     public string SearchText => string.Join(' ', Key, Status, Title, EpicKey, EpicTitle);
 }
 
@@ -58,7 +64,7 @@ public interface ITicketDirectory
 /// </summary>
 public static partial class TicketKeys
 {
-    /// <summary>The ticket keys of a session, in that order, each once.</summary>
+    /// <summary>The ticket keys of a session, in that order, then the tickets made from it, each once.</summary>
     public static ImmutableList<string> In(SessionCard card)
     {
         var keys = new List<string>();
@@ -69,6 +75,7 @@ public static partial class TicketKeys
 
         keys.AddRange(InBranch(card.Branch));
         keys.AddRange(InText(card.Title));
+        keys.AddRange(card.LinkedTickets.Select(t => t.Key));
         return [.. keys.Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
@@ -116,7 +123,8 @@ public static class TicketBook
     /// <summary>
     /// The cards with their tickets: what the lookups know of each key, and the feed's newer status when it has
     /// the ticket. A key found only in a branch or title shows once a source knows the ticket, so a branch such as
-    /// "fix-3-typos" doesn't show a ticket that isn't one; the key in a Source link always shows.
+    /// "fix-3-typos" doesn't show a ticket that isn't one; the key in a Source link, and a ticket made from the
+    /// session, always show.
     /// </summary>
     public static ImmutableList<SessionCard> Attach(IEnumerable<SessionCard> cards, FeedSnapshot feed)
     {
@@ -124,9 +132,11 @@ public static class TicketBook
             .GroupBy(i => i.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.MaxBy(i => i.When)!, StringComparer.OrdinalIgnoreCase);
 
+        // The tickets made from the card at hand, which show whether or not a source knows them yet.
+        Dictionary<string, TicketRef> linkedRefs = new(StringComparer.OrdinalIgnoreCase);
         TicketRef Ref(string key)
         {
-            var known = feed.Tickets.TryGetValue(key, out var found) ? found : new TicketRef(key);
+            var known = feed.Tickets.TryGetValue(key, out var found) ? found : linkedRefs.TryGetValue(key, out var made) ? made : new TicketRef(key);
             if (items.TryGetValue(key, out var item))
             {
                 known = known with
@@ -143,6 +153,7 @@ public static class TicketBook
 
         return [.. cards.Select(card =>
         {
+            linkedRefs = card.LinkedTickets.GroupBy(t => t.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
             var keys = TicketKeys.In(card);
             if (keys.IsEmpty)
             {
@@ -150,7 +161,7 @@ public static class TicketBook
             }
 
             var linked = card.HasSource ? card.SourceText : "";
-            var shown = keys.Where(k => k.Equals(linked, StringComparison.OrdinalIgnoreCase) || feed.Tickets.ContainsKey(k) || items.ContainsKey(k)).ToList();
+            var shown = keys.Where(k => k.Equals(linked, StringComparison.OrdinalIgnoreCase) || linkedRefs.ContainsKey(k) || feed.Tickets.ContainsKey(k) || items.ContainsKey(k)).ToList();
             if (shown.Count == 0)
             {
                 return card.Tickets.IsEmpty ? card : card with { Tickets = TicketList.Empty };

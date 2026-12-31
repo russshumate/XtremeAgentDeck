@@ -154,6 +154,78 @@ public class HousekeepingTests
         Directory.Exists(dirty).Should().BeTrue();
     }
 
+    [TestCase(SessionStatus.ReadyToArchive)]
+    [TestCase(SessionStatus.ReadyToReview)]
+    [TestCase(SessionStatus.NeedsYou)]
+    [TestCase(SessionStatus.Paused)]
+    [TestCase(SessionStatus.Working)]
+    public async Task Tidy_up_refuses_a_session_whose_process_still_runs_whatever_its_column(SessionStatus status)
+    {
+        var (_, merged, _, _) = ScratchWithWorktrees();
+        var engine = new HostEngine(new ListSource(), new FakeStarter(), time: new FixedTime(Now));
+        _ = new Autopilot(engine, new InMemorySettingsStore()) { WorktreeKeeper = new GitWorktreeKeeper() };
+        engine.Publish([Card("live", status) with { Folder = merged, ProcessId = 101 }]);
+
+        var result = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new TidyUpCommand("live"), CancellationToken.None);
+
+        result.Should().Be(CommandResult.Failed("That session is still running. Tidy it up once it has finished."));
+        Directory.Exists(merged).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task Tidy_up_refuses_a_worktree_another_session_runs_in()
+    {
+        var (_, merged, _, _) = ScratchWithWorktrees();
+        var engine = new HostEngine(new ListSource(), new FakeStarter(), time: new FixedTime(Now));
+        _ = new Autopilot(engine, new InMemorySettingsStore()) { WorktreeKeeper = new GitWorktreeKeeper() };
+        engine.Publish([
+            Card("ended", SessionStatus.ReadyToArchive) with { Folder = merged },
+            Card("live", SessionStatus.ReadyToArchive) with { Folder = Path.Combine(merged, "src"), ProcessId = 101 },
+        ]);
+
+        var result = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new TidyUpCommand("ended"), CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.Message.Should().Contain("another session is still running in it");
+        Directory.Exists(merged).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task Clean_up_keeps_a_merged_worktree_while_a_session_runs_in_it()
+    {
+        var (_, merged, _, _) = ScratchWithWorktrees();
+        var engine = new HostEngine(new ListSource(), new FakeStarter(), time: new FixedTime(Now.AddYears(5)));
+        var autopilot = new Autopilot(engine, new InMemorySettingsStore()) { WorktreeKeeper = new GitWorktreeKeeper() };
+        var card = Card("s1", SessionStatus.ReadyToArchive) with { Folder = merged };
+
+        // Asked for by hand, with a list made before the session started again.
+        engine.Publish([card]);
+        await autopilot.ScanAsync(CancellationToken.None);
+        autopilot.Housekeeping.Worktrees.Single(w => w.Branch == "agent/merged-work").CanClean.Should().BeTrue();
+        engine.Publish([card with { ProcessId = 101 }]);
+        var clean = await engine.ExecuteAsync(DeviceRef.ThisDesktop, new CleanWorktreesCommand([merged]), CancellationToken.None);
+        clean.Message.Should().Be("Nothing was removed. Kept: merged-work (its session is still running: kept).");
+
+        // On its own, long after the days set.
+        await engine.ExecuteAsync(DeviceRef.ThisDesktop, new SaveHousekeepingCommand(new HousekeepingSettings { AutoCleanMergedAfterDays = 1 }), CancellationToken.None);
+        await autopilot.ScanAsync(CancellationToken.None);
+        Directory.Exists(merged).Should().BeTrue();
+
+        engine.Publish([card]);
+        await autopilot.ScanAsync(CancellationToken.None);
+        Directory.Exists(merged).Should().BeFalse("its process has ended");
+    }
+
+    [Test]
+    public void Details_offer_tidy_up_only_once_the_process_has_ended()
+    {
+        var card = Card("s1", SessionStatus.ReadyToArchive) with { Folder = "/code/shop/.claude/worktrees/cart" };
+
+        SessionDetails.FromCard(card).CanTidyUp.Should().BeTrue();
+        SessionDetails.FromCard(card with { ProcessId = 101 }).CanTidyUp.Should().BeFalse();
+        SessionDetails.FromCard(card with { ProcessId = 101 }).CanArchive.Should().BeTrue("archiving only takes the card off the board");
+    }
+
     [Test]
     public async Task Merged_worktrees_are_cleaned_up_on_their_own_after_the_days_you_set_and_never_otherwise()
     {

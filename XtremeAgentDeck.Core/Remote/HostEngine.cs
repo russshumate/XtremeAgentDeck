@@ -107,6 +107,15 @@ public interface IHostAutomation
     /// <summary>Starts a session you asked for, now or when an agent slot frees up.</summary>
     ValueTask<CommandResult> StartAsync(NewSessionRequest request, CancellationToken ct);
 
+    /// <summary>
+    /// Starts work you asked for on a ticket, as Start work on a feed item does, now or when a Start slot frees up.
+    /// </summary>
+    ValueTask<CommandResult> StartOnAsync(Feed.FeedItem item, string repository, CancellationToken ct) =>
+        StartAsync(Automation.Autopilot.HandRequestFor(item, repository), ct);
+
+    /// <summary>The label a ticket filed with "Start an agent on it" also gets, from the trigger settings; blank for none.</summary>
+    string AutoStartLabel => "";
+
     /// <summary>What a finished session changed and where its pull request stands, for review; null when there is nothing to review.</summary>
     ValueTask<Automation.ReviewData?> ReviewAsync(SessionCard card, CancellationToken ct);
 
@@ -159,6 +168,7 @@ public sealed class HostEngine
     // The agent tools' own view of the board, before pauses: what the kill switch and new pauses are judged by.
     private IReadOnlyList<SessionCard> _raw = [];
     private IImmutableDictionary<string, PauseEntry> _pauses = SessionPauses.Empty;
+    private IImmutableDictionary<string, ImmutableList<Feed.TicketRef>> _tickets = SessionTickets.Empty;
 
     // The session you have open in an agent tool's app, as that app last said; its card is marked.
     private SelectedSession? _selected;
@@ -189,6 +199,36 @@ public sealed class HostEngine
         }
     }
 
+    /// <summary>
+    /// Files a ticket made from a session with the host's own ticket source, where its token stays. None when the
+    /// host has no source that files tickets.
+    /// </summary>
+    public Func<Feed.IssueReport, CancellationToken, ValueTask<Feed.IssueFiled>>? FileTicket { get; set; }
+
+    /// <summary>
+    /// Tells a ticket's source that work on it started (Jira moves it to In Progress); null when the source can't track
+    /// that. None when the host has no ticket source.
+    /// </summary>
+    public Func<Feed.FeedItem, CancellationToken, ValueTask<Feed.WorkStarted?>>? MarkTicketStarted { get; set; }
+
+    /// <summary>
+    /// Where the host keeps the tickets made from sessions, so every device's card shows them. None keeps them in
+    /// memory only.
+    /// </summary>
+    public ITicketLinkStore? TicketLinkStore { get; init; }
+
+    /// <summary>The tickets made from sessions, by session.</summary>
+    public IImmutableDictionary<string, ImmutableList<Feed.TicketRef>> SessionTicketLinks
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _tickets;
+            }
+        }
+    }
+
     /// <summary>The session you have open in an agent tool's app now, as its app last said; null for none.</summary>
     public SelectedSession? Selected
     {
@@ -199,6 +239,25 @@ public sealed class HostEngine
                 return _selected;
             }
         }
+    }
+
+    /// <summary>Reads the tickets made from sessions from the store, and shows them on the cards.</summary>
+    public async ValueTask LoadTicketLinksAsync(CancellationToken ct)
+    {
+        if (TicketLinkStore is null)
+        {
+            return;
+        }
+
+        var links = await TicketLinkStore.LoadAsync(ct);
+        IReadOnlyList<SessionCard> raw;
+        lock (_gate)
+        {
+            _tickets = links;
+            raw = _raw;
+        }
+
+        Publish(raw);
     }
 
     /// <summary>
@@ -316,8 +375,8 @@ public sealed class HostEngine
 
     /// <summary>
     /// The sessions whose agent runs now: any with a live process, and any at work or blocked on you. What the kill
-    /// switch stops. Wider than what the agent limit counts (<see cref="Board.AgentSlots.HoldsSlot"/>): an idle
-    /// session whose process stays open is stopped too, but takes no slot.
+    /// switch stops. Wider than what the agent limit counts (<see cref="Board.AgentSlots.HoldsSlot"/>): one blocked on
+    /// you, or an idle session whose process stays open, is stopped too, but takes no slot.
     /// </summary>
     public IReadOnlyList<SessionCard> Running() =>
         [.. RawCards().Where(c => c.ProcessId > 0 || c.Status == SessionStatus.Working || c.Wait is WaitKind.Permission or WaitKind.Question)];
@@ -430,6 +489,7 @@ public sealed class HostEngine
         try
         {
             await LoadPausesAsync(ct);
+            await LoadTicketLinksAsync(ct);
             await foreach (var cards in _source.WatchAsync(ct))
             {
                 Publish(cards);
@@ -453,6 +513,7 @@ public sealed class HostEngine
             _raw = cards;
             cards = Automation?.Decorate(cards) ?? cards;
             cards = _pauses.Count == 0 ? cards : SessionPauses.Apply(cards, _pauses);
+            cards = _tickets.Count == 0 ? cards : SessionTickets.Apply(cards, _tickets);
             cards = OpenInApp.Apply(cards, _selected);
             var next = ImmutableDictionary.CreateBuilder<string, CardData>(StringComparer.Ordinal);
             var order = ImmutableList.CreateBuilder<string>();
@@ -688,6 +749,8 @@ public sealed class HostEngine
             StartCommand s => $"{s.Task} in {s.Repository}",
             DecideCommand d => d.Message ?? "",
             PauseCommand p => p.Note ?? "",
+            CreateTicketCommand t => result.Key.Length > 0 ? $"{result.Key}: {t.Draft.Title}" : t.Draft.Title,
+            NewTicketCommand t => result.Key.Length > 0 ? $"{result.Key}: {t.Draft?.Title}" : t.Draft?.Title ?? "",
             _ => "",
         };
         await LogAsync(device, command.Summary, logged, detail, result.Succeeded);
@@ -724,6 +787,8 @@ public sealed class HostEngine
             StopAllCommand => await StopAllAsync(ct),
             PauseCommand pause => await SetPauseAsync(pause.Session, pause.Note, true, ct),
             ResumeCommand resume => await SetPauseAsync(resume.Session, null, false, ct),
+            CreateTicketCommand create => await CreateTicketAsync(create.Session, create.Draft, ct),
+            NewTicketCommand created => await NewTicketAsync(created, ct),
             AutomationCommand automation when Automation is { } autopilot => await autopilot.ExecuteAsync(device, automation, ct),
             AutomationCommand => CommandResult.Failed("This host doesn't run triggers."),
             _ => CommandResult.Failed("The host doesn't know that command."),
@@ -764,6 +829,118 @@ public sealed class HostEngine
         }
 
         return CommandResult.Ok(pause ? "Paused. It stays in Paused until you resume it or send it new work." : "Resumed.");
+    }
+
+    /// <summary>
+    /// Files a ticket made from a session, masked like anything that leaves the desktop, then ties it to the session's
+    /// card on every device and keeps the list.
+    /// </summary>
+    private async ValueTask<CommandResult> CreateTicketAsync(string id, TicketDraft? draft, CancellationToken ct)
+    {
+        if (draft is null || string.IsNullOrWhiteSpace(draft.Title))
+        {
+            return CommandResult.Failed("Give the ticket a summary.");
+        }
+
+        if (FileTicket is not { } file)
+        {
+            return CommandResult.Failed("This host has no ticket source to create tickets with. Connect Jira in Settings > Connections.");
+        }
+
+        var report = draft.ToReport(Masker);
+        var filed = await file(report, ct);
+        if (!filed.Succeeded || filed.Key.Length == 0)
+        {
+            return CommandResult.Failed(filed.Message.Length > 0 ? filed.Message : "The ticket wasn't created.");
+        }
+
+        IImmutableDictionary<string, ImmutableList<Feed.TicketRef>> links;
+        IReadOnlyList<SessionCard> raw;
+        lock (_gate)
+        {
+            _tickets = SessionTickets.Link(_tickets, id, new Feed.TicketRef(filed.Key) { Title = report.Title, Url = filed.Url });
+            links = _tickets;
+            raw = _raw;
+        }
+
+        Publish(raw);
+        if (TicketLinkStore is not null)
+        {
+            await TicketLinkStore.SaveAsync(links, ct);
+        }
+
+        return new CommandResult(true, filed.Message, filed.Key, filed.Url);
+    }
+
+    /// <summary>
+    /// Files a new ticket from the Feed, masked like anything that leaves the desktop. With "Start an agent on it", it
+    /// gets the auto-start label when one is set, then work starts on it the way Start work on a feed item does: its own
+    /// branch and worktree, a Start slot or a wait for one, and the ticket moved to In Progress.
+    /// </summary>
+    private async ValueTask<CommandResult> NewTicketAsync(NewTicketCommand command, CancellationToken ct)
+    {
+        var draft = command.Draft;
+        if (draft is null || string.IsNullOrWhiteSpace(draft.Title))
+        {
+            return CommandResult.Failed("Give the ticket a summary.");
+        }
+
+        var repository = (command.Repository ?? "").Trim();
+        if (command.StartAgent && repository.Length == 0)
+        {
+            // Asked before anything is filed, so a missing folder never leaves a ticket nobody works on.
+            return CommandResult.Failed("Pick the repository the agent works in.");
+        }
+
+        if (FileTicket is not { } file)
+        {
+            return CommandResult.Failed("This host has no ticket source to create tickets with. Connect Jira in Settings > Connections.");
+        }
+
+        if (command.StartAgent && Automation?.AutoStartLabel is { Length: > 0 } label)
+        {
+            draft = draft.AddingLabel(label);
+        }
+
+        var report = draft.ToReport(Masker);
+        var filed = await file(report, ct);
+        if (!filed.Succeeded || filed.Key.Length == 0)
+        {
+            return CommandResult.Failed(filed.Message.Length > 0 ? filed.Message : "The ticket wasn't created.");
+        }
+
+        if (!command.StartAgent)
+        {
+            return new CommandResult(true, $"{filed.Message} It shows in the Feed.", filed.Key, filed.Url);
+        }
+
+        // The ticket as the feed will list it: the masked text is what the agent gets.
+        var item = new TicketDraft(report.Title, report.WhatHappened, report.Project, report.IssueType, report.Labels ?? [])
+            .AsFeedItem(filed.Source, filed.Key, filed.Url, Time.GetUtcNow());
+        CommandResult started;
+        if (Automation is { } automation)
+        {
+            started = await automation.StartOnAsync(item, repository, ct);
+        }
+        else
+        {
+            var result = await _starter.StartAsync(XtremeAgentDeck.Core.Automation.Autopilot.HandRequestFor(item, repository), ct);
+            started = new CommandResult(result.Succeeded, result.Message);
+        }
+
+        if (!started.Succeeded)
+        {
+            // The ticket is there all the same: it waits in the Feed, where Start work can try again.
+            return new CommandResult(true, $"{filed.Message} Work didn't start: {started.Message}", filed.Key, filed.Url);
+        }
+
+        var message = $"{filed.Message} {started.Message}";
+        if (MarkTicketStarted is { } mark && await mark(item, ct) is { } moved)
+        {
+            message = $"{message} {moved.Message}";
+        }
+
+        return new CommandResult(true, message, filed.Key, filed.Url);
     }
 
     private async ValueTask<CommandResult> Start(StartCommand start, CancellationToken ct)

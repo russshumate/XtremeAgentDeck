@@ -357,4 +357,42 @@ public sealed partial class BoardPage : Page
             }
         });
     }
+
+    /// <summary>
+    /// A held slot dot opens a small menu of what can be done with its session, built from the one list of slot actions:
+    /// a click, a tap, Enter or Space opens it; arrow keys move through it and Escape closes it. An action that can't be
+    /// done now is greyed out and says why. A free dot is disabled, so it does nothing.
+    /// </summary>
+    private void OnSlotDotClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: SlotDot dot } button || DataContext is not BoardViewModel board)
+        {
+            return;
+        }
+
+        var actions = board.Model.SlotActionsFor(dot);
+        if (actions.IsEmpty)
+        {
+            return;
+        }
+
+        var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft };
+        AutomationProperties.SetName(menu, $"{dot.Card?.Title}: what to do with it");
+        foreach (var action in actions)
+        {
+            var item = new MenuFlyoutItem
+            {
+                Text = action.Text,
+                Icon = new FontIcon { Glyph = action.Glyph },
+                IsEnabled = action.IsEnabled,
+                Command = board.RunSlotAction,
+                CommandParameter = action,
+            };
+            AutomationProperties.SetName(item, action.Name);
+            AutomationProperties.SetAutomationId(item, action.AutomationId);
+            menu.Items.Add(item);
+        }
+
+        menu.ShowAt(button);
+    }
 }

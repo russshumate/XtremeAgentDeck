@@ -85,6 +85,12 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     /// <summary>The Auto pool's size, as typed: sessions the Autopilot starts.</summary>
     public IState<string> MaxAuto => State<string>.Value(this, () => Latest.Limits.MaxAuto.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
+    /// <summary>Folder-name patterns that count as Auto, as typed: "auto-*, bot-*".</summary>
+    public IState<string> AutoFolders => State<string>.Value(this, () => Latest.Limits.AutoFolders);
+
+    /// <summary>Folder-name patterns that count as Long, as typed: "long-*".</summary>
+    public IState<string> LongFolders => State<string>.Value(this, () => Latest.Limits.LongFolders);
+
     /// <summary>The most heavy builds and test runs at once, as typed.</summary>
     public IState<string> MaxHeavyJobs => State<string>.Value(this, () => Latest.Limits.MaxHeavyJobs.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
@@ -98,13 +104,14 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     /// "Not saved yet." while the limits as typed differ from the host's; empty once they match. It also says the boxes'
     /// words have reached the model, so Save sends what is on screen.
     /// </summary>
-    public IFeed<string> LimitsUnsaved => Feed.Combine(Feed.Combine(MaxStart, MaxLong, MaxAuto), MaxHeavyJobs, DailyLimit, StateNow)
-        .Select(x => IsSaved(x.Item1, x.Item2, x.Item3, x.Item4.Limits) ? "" : "Not saved yet.");
+    public IFeed<string> LimitsUnsaved => Feed.Combine(Feed.Combine(MaxStart, MaxLong, MaxAuto), MaxHeavyJobs, DailyLimit, StateNow, Feed.Combine(AutoFolders, LongFolders))
+        .Select(x => IsSaved(x.Item1, x.Item2, x.Item3, x.Item4.Limits, x.Item5) ? "" : "Not saved yet.");
 
-    private static bool IsSaved((string? Start, string? Long, string? Auto) pools, string? heavy, string? daily, LimitSettings saved)
+    private static bool IsSaved((string? Start, string? Long, string? Auto) pools, string? heavy, string? daily, LimitSettings saved, (string? Auto, string? Long) folders)
     {
         var invariant = System.Globalization.CultureInfo.InvariantCulture;
-        return int.TryParse(pools.Start, out var s) && s == saved.MaxStart
+        return FolderPools.Tidy(folders.Auto) == saved.AutoFolders && FolderPools.Tidy(folders.Long) == saved.LongFolders
+            && int.TryParse(pools.Start, out var s) && s == saved.MaxStart
             && int.TryParse(pools.Long, out var l) && l == saved.MaxLong
             && int.TryParse(pools.Auto, out var a) && a == saved.MaxAuto
             && int.TryParse(heavy, out var h) && h == saved.MaxHeavyJobs
@@ -128,7 +135,11 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
             return;
         }
 
-        await Send(new SaveLimitsCommand(Latest.Limits with { MaxStart = start, MaxLong = @long, MaxAuto = auto, MaxHeavyJobs = heavy, DailySpendLimit = spend }), ct);
+        await Send(new SaveLimitsCommand(Latest.Limits with
+        {
+            MaxStart = start, MaxLong = @long, MaxAuto = auto, MaxHeavyJobs = heavy, DailySpendLimit = spend,
+            AutoFolders = FolderPools.Tidy(await AutoFolders), LongFolders = FolderPools.Tidy(await LongFolders),
+        }), ct);
     }
 
     // ── Never without you ───────────────────────────────────────────────────────
@@ -293,6 +304,31 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     /// <summary>Removes a rule.</summary>
     public async ValueTask RemoveRule(string id, CancellationToken ct) =>
         await Send(new SaveTriggersCommand(Latest.Triggers.WithoutRule(id)), ct);
+
+    /// <summary>
+    /// The label a ticket filed from the Feed with "Start an agent on it" also gets, so trigger rules treat it the same
+    /// way whoever files it; blank for none.
+    /// </summary>
+    public IState<string> AutoStartLabel => State<string>.Value(this, () => Latest.Triggers.AutoStartLabel);
+
+    /// <summary>The auto-start label as saved, in a line.</summary>
+    public IFeed<string> AutoStartLabelText => StateNow.Select(s => AutoStartText(s.Triggers.AutoStartLabelText));
+
+    private static string AutoStartText(string label) => label.Length > 0
+        ? $"Tickets filed with “Start an agent on it” also get the label {label}."
+        : "Tickets filed with “Start an agent on it” get no extra label.";
+
+    /// <summary>Saves the auto-start label with the trigger settings, on the host.</summary>
+    public async ValueTask SaveAutoStartLabel(CancellationToken ct)
+    {
+        var wanted = Latest.Triggers with { AutoStartLabel = await AutoStartLabel ?? "" };
+        var result = await Runtime.Link.SendAsync(new SaveTriggersCommand(wanted), ct);
+        await Message.UpdateAsync(_ => result.Succeeded ? AutoStartText(wanted.AutoStartLabelText) : result.Message, ct);
+        if (result.Succeeded)
+        {
+            await AutoStartLabel.UpdateAsync(_ => wanted.AutoStartLabelText, ct);
+        }
+    }
 
     /// <summary>Turns one rule off, or on again, keeping it.</summary>
     public async ValueTask ToggleRule(string id, CancellationToken ct)

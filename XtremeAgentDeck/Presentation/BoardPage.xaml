@@ -40,7 +40,7 @@
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        TextWrapping="NoWrap"
                        TextTrimming="CharacterEllipsis" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,54,0">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,80,0">
             <TextBlock Text="Archived"
                        Visibility="{Binding IsArchived, Converter={StaticResource BoolToVisibility}}"
                        Style="{StaticResource CaptionTextBlockStyle}"
@@ -184,6 +184,15 @@
             <TextBlock Text="{Binding ProgressText}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" MaxLines="2" />
           </StackPanel>
+          <!-- Setting up its worktree went wrong: a setup step failed, a fetch didn't work. The worktree is kept. -->
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5"
+                Visibility="{Binding HasSetupProblem, Converter={StaticResource BoolToVisibility}}"
+                AutomationProperties.AutomationId="CardSetupProblem"
+                AutomationProperties.Name="{Binding Setup}">
+            <FontIcon Glyph="&#xE7BA;" FontSize="11" VerticalAlignment="Top" Margin="0,3,0,0" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+            <TextBlock Grid.Column="1" Text="{Binding Setup}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" MaxLines="3" TextTrimming="CharacterEllipsis" />
+          </Grid>
           <!-- Started by a trigger, with no one at the desk. -->
           <StackPanel Orientation="Horizontal" Spacing="5"
                       Visibility="{Binding HasTrigger, Converter={StaticResource BoolToVisibility}}"
@@ -221,8 +230,20 @@
               ToolTipService.ToolTip="{Binding OpenInText}"
               AutomationProperties.AccessibilityView="Raw"
               AutomationProperties.AutomationId="CardOpenMark" />
-      <!-- Put the session on the Shelf, or open it in Claude Desktop, ready to type. -->
+      <!-- Make a ticket from the session, put it on the Shelf, or open it in Claude Desktop, ready to type. -->
       <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" Orientation="Horizontal" Spacing="0">
+      <Button Padding="5,3"
+              MinWidth="0" MinHeight="0"
+              Background="Transparent"
+              BorderThickness="0"
+              Visibility="{utu:AncestorBinding AncestorType=Page, Path=DataContext.CanAct, Converter={StaticResource BoolToVisibility}}"
+              Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenTicketForm}"
+              CommandParameter="{Binding Id}"
+              ToolTipService.ToolTip="Create a ticket from this session, with labels"
+              AutomationProperties.Name="Create a ticket"
+              AutomationProperties.AutomationId="CardTicketButton">
+        <FontIcon Glyph="&#xE8EC;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+      </Button>
       <Button Padding="5,3"
               MinWidth="0" MinHeight="0"
               Background="Transparent"
@@ -386,11 +407,25 @@
                    ToolTipService.ToolTip="Changed since you last looked"
                    AutomationProperties.Name="Unread"
                    AutomationProperties.AutomationId="FeedUnreadDot" />
-          <TextBlock Grid.Column="1" Text="{Binding Heading}"
-                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                     TextWrapping="WrapWholeWords"
-                     MaxLines="2"
-                     TextTrimming="CharacterEllipsis" />
+          <!-- The key opens the item in its source, such as the ticket in Jira; the title wraps beside it. -->
+          <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="6">
+            <HyperlinkButton Padding="0" MinWidth="0" MinHeight="0" VerticalAlignment="Top"
+                             NavigateUri="{Binding Link}"
+                             Visibility="{Binding HasKeyLink, Converter={StaticResource BoolToVisibility}}"
+                             ToolTipService.ToolTip="Open it in its source"
+                             AutomationProperties.Name="{Binding KeyLabel}"
+                             AutomationProperties.AutomationId="FeedKeyLink">
+              <TextBlock Text="{Binding KeyLabel}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+            </HyperlinkButton>
+            <TextBlock Text="{Binding KeyLabel}"
+                       Style="{StaticResource BodyStrongTextBlockStyle}"
+                       Visibility="{Binding HasPlainKey, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Grid.Column="1" Text="{Binding Title}"
+                       Style="{StaticResource BodyStrongTextBlockStyle}"
+                       TextWrapping="WrapWholeWords"
+                       MaxLines="2"
+                       TextTrimming="CharacterEllipsis" />
+          </Grid>
           </Grid>
           <TextBlock Text="{Binding Byline}"
                      Style="{StaticResource CaptionTextBlockStyle}"
@@ -446,6 +481,156 @@
       <Setter Property="GroupName" Value="FeedFilter" />
     </Style>
 
+    <!-- The ticket form itself: in a session's details (prefilled from it) and at the top of the Feed (blank). Made
+         from a session, it is filled in from it, with labels; the host files it and ties it to the card. From the Feed
+         it starts blank, and can start an agent on the new ticket at once. -->
+    <DataTemplate x:Key="TicketFormBodyTemplate">
+          <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                  BorderThickness="1"
+                  CornerRadius="6"
+                  Padding="12"
+                  AutomationProperties.Name="Create a ticket"
+                  AutomationProperties.AutomationId="TicketForm">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="{Binding TicketFormHeading}" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"
+                           AutomationProperties.HeadingLevel="Level3"
+                           AutomationProperties.AutomationId="TicketFormHeading" />
+                <Button Grid.Column="1" Padding="6,4" Background="Transparent" BorderThickness="0"
+                        Command="{Binding CloseTicketForm}"
+                        ToolTipService.ToolTip="Close the form"
+                        AutomationProperties.Name="Close the ticket form"
+                        AutomationProperties.AutomationId="CloseTicketButton">
+                  <FontIcon Glyph="&#xE8BB;" FontSize="12" />
+                </Button>
+              </Grid>
+              <TextBox Header="Summary"
+                       Text="{Binding TicketTitle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Summary"
+                       AutomationProperties.AutomationId="TicketTitleBox" />
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <TextBox Header="Project"
+                         PlaceholderText="Blank: reports project"
+                         Text="{Binding TicketProject, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Project"
+                         AutomationProperties.AutomationId="TicketProjectBox" />
+                <TextBox Grid.Column="1" Header="Issue type"
+                         Text="{Binding TicketIssueType, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Issue type"
+                         AutomationProperties.AutomationId="TicketTypeBox" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding TicketIssueTypes}" IsTabStop="False" AutomationProperties.AutomationId="TicketTypes">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <controls:WrapRow Spacing="6" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Padding="8,2" MinHeight="0"
+                            Content="{Binding}"
+                            Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PickTicketIssueType}"
+                            CommandParameter="{Binding}"
+                            AutomationProperties.AutomationId="TicketTypeChoice" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBox Header="Labels"
+                       PlaceholderText="Separated by commas, such as needs-review, backend"
+                       Text="{Binding TicketLabels, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Labels"
+                       AutomationProperties.AutomationId="TicketLabelsBox" />
+              <TextBlock Text="{Binding TicketLabelsPreview}" Style="{StaticResource CaptionTextBlockStyle}"
+                         TextWrapping="WrapWholeWords"
+                         AutomationProperties.AutomationId="TicketLabelsPreview" />
+              <!-- Labels used lately, the defaults, and those in the feed: one click adds one. -->
+              <ItemsControl ItemsSource="{Binding TicketLabelSuggestions}" IsTabStop="False" AutomationProperties.AutomationId="TicketLabelSuggestions">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <controls:WrapRow Spacing="6" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Padding="8,2" MinHeight="0"
+                            Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.AddTicketLabel}"
+                            CommandParameter="{Binding}"
+                            ToolTipService.ToolTip="Add this label"
+                            AutomationProperties.Name="{Binding}"
+                            AutomationProperties.AutomationId="TicketLabelSuggestion">
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon Glyph="&#xE710;" FontSize="10" />
+                        <TextBlock Text="{Binding}" Style="{StaticResource CaptionTextBlockStyle}" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="{Binding TicketDefaultsText}" Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" VerticalAlignment="Center"
+                           AutomationProperties.AutomationId="TicketDefaultsText" />
+                <HyperlinkButton Grid.Column="1" Padding="0" Command="{Binding SaveTicketDefaultLabels}"
+                                 ToolTipService.ToolTip="Start every new ticket with the labels above"
+                                 AutomationProperties.AutomationId="SaveTicketLabelsButton">
+                  <TextBlock Text="Make these the defaults" Style="{StaticResource CaptionTextBlockStyle}" />
+                </HyperlinkButton>
+              </Grid>
+              <TextBox Header="Description"
+                       AcceptsReturn="True" TextWrapping="Wrap" MinHeight="80" MaxHeight="180"
+                       ScrollViewer.VerticalScrollBarVisibility="Auto"
+                       Text="{Binding TicketDescription, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                       AutomationProperties.Name="Description"
+                       AutomationProperties.AutomationId="TicketDescriptionBox" />
+              <!-- From the Feed: start an agent on it once it's filed, the way Start work does. -->
+              <StackPanel Spacing="6" Visibility="{Binding TicketFromFeed, Converter={StaticResource BoolToVisibility}}">
+                <CheckBox IsChecked="{Binding TicketStartAgent, Mode=TwoWay}" MinWidth="0"
+                          Content="Start an agent on it"
+                          AutomationProperties.Name="Start an agent on it"
+                          AutomationProperties.AutomationId="TicketStartAgentBox" />
+                <TextBlock Text="{Binding TicketStartAgentText}" Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords"
+                           Visibility="{Binding TicketShowsRepository, Converter={StaticResource BoolToVisibility}}"
+                           AutomationProperties.AutomationId="TicketStartAgentText" />
+                <TextBox Header="Repository"
+                         PlaceholderText="The folder of the repository the agent works in"
+                         Text="{Binding TicketRepository, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         Visibility="{Binding TicketShowsRepository, Converter={StaticResource BoolToVisibility}}"
+                         AutomationProperties.Name="Repository"
+                         AutomationProperties.AutomationId="TicketRepositoryBox" />
+              </StackPanel>
+              <Button Style="{StaticResource AccentButtonStyle}"
+                      HorizontalAlignment="Stretch"
+                      Command="{Binding CreateTicket}"
+                      AutomationProperties.Name="Create the ticket"
+                      AutomationProperties.AutomationId="FileTicketButton">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <FontIcon Glyph="&#xE8EC;" FontSize="14" />
+                  <TextBlock Text="Create the ticket" />
+                </StackPanel>
+              </Button>
+              <TextBlock Text="{Binding TicketMessage}"
+                         Style="{StaticResource BodyTextBlockStyle}"
+                         TextWrapping="Wrap"
+                         IsTextSelectionEnabled="True"
+                         AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="TicketMessage" />
+              <HyperlinkButton Padding="0"
+                               NavigateUri="{Binding TicketCreatedLink}"
+                               Visibility="{Binding HasCreatedTicket, Converter={StaticResource BoolToVisibility}}"
+                               ToolTipService.ToolTip="Open the new ticket"
+                               AutomationProperties.Name="{Binding TicketCreatedKey}"
+                               AutomationProperties.AutomationId="TicketCreatedLink">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <FontIcon Glyph="&#xE71B;" FontSize="12" />
+                  <TextBlock Text="{Binding TicketCreatedKey}" />
+                </StackPanel>
+              </HyperlinkButton>
+            </StackPanel>
+          </Border>
+    </DataTemplate>
+
     <!-- The Feed column, the board's first: the open work waiting to be started, from every source, newest first;
          then how each source is doing. A ticket that has a session leaves it, and the session's card takes its place. -->
     <DataTemplate x:Key="FeedPanelTemplate">
@@ -454,7 +639,7 @@
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
                 CornerRadius="8">
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" Padding="12,10">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8" Padding="12,10">
             <FontIcon Glyph="&#xE8A1;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
             <TextBlock Grid.Column="1" Text="Feed"
                        Style="{StaticResource BodyStrongTextBlockStyle}"
@@ -465,7 +650,19 @@
               <TextBlock Text="{Binding FeedCount}" HorizontalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"
                          AutomationProperties.AutomationId="FeedCount" />
             </Border>
-            <Button Grid.Column="3" Padding="6,4" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0" Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PopOut}"
+            <!-- A new ticket from the Feed: the ticket form, blank, at the top of the list. -->
+            <Button Grid.Column="3" Padding="6,4" MinWidth="0" MinHeight="0"
+                    Command="{Binding OpenFeedTicketForm}"
+                    Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}"
+                    ToolTipService.ToolTip="File a new ticket, and start an agent on it if you like"
+                    AutomationProperties.Name="New ticket"
+                    AutomationProperties.AutomationId="FeedNewTicketButton">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <FontIcon Glyph="&#xE710;" FontSize="12" />
+                <TextBlock Text="New ticket" Style="{StaticResource CaptionTextBlockStyle}" />
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="4" Padding="6,4" MinWidth="0" MinHeight="0" Background="Transparent" BorderThickness="0" Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.PopOut}"
                 CommandParameter="feed"
                 Visibility="{Binding ShowsFeedPopOut, Converter={StaticResource BoolToVisibility}}"
                 ToolTipService.ToolTip="Open the feed in a window of its own, to put on another screen"
@@ -475,7 +672,9 @@
         </Button>
           </Grid>
         </Border>
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Padding="6,0" AutomationProperties.AutomationId="FeedFilters">
+        <!-- The filters step aside while the New ticket form is open, so it has room on a phone too. -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Padding="6,0" AutomationProperties.AutomationId="FeedFilters"
+                    Visibility="{Binding FeedTicketFormClosed, Converter={StaticResource BoolToVisibility}}">
           <RadioButton Style="{StaticResource FeedFilterButton}"
                        IsChecked="{Binding FeedFilterIsAll}"
                        Command="{Binding SetFeedFilter}" CommandParameter="All"
@@ -501,7 +700,8 @@
             <TextBlock Text="{Binding FeedChangedText}" Style="{StaticResource CaptionTextBlockStyle}" />
           </RadioButton>
         </StackPanel>
-        <StackPanel Grid.Row="2" Spacing="4" AutomationProperties.AutomationId="FeedSourceFilters">
+        <StackPanel Grid.Row="2" Spacing="4" AutomationProperties.AutomationId="FeedSourceFilters"
+                    Visibility="{Binding FeedTicketFormClosed, Converter={StaticResource BoolToVisibility}}">
           <ScrollViewer HorizontalScrollBarVisibility="Hidden" HorizontalScrollMode="Enabled" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
             <ItemsControl ItemsSource="{Binding FeedSources}" IsTabStop="False" AutomationProperties.AutomationId="FeedSources">
               <ItemsControl.ItemsPanel>
@@ -541,8 +741,13 @@
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
                 CornerRadius="8">
-        <ScrollViewer>
+        <ScrollViewer AutomationProperties.AutomationId="FeedScroller">
           <StackPanel Spacing="8" Padding="8">
+            <!-- The new-ticket form, above the items: a ticket filed here shows just below it. -->
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TicketFormBodyTemplate}"
+                            HorizontalContentAlignment="Stretch" IsTabStop="False"
+                            Visibility="{Binding TicketFromFeed, Converter={StaticResource BoolToVisibility}}"
+                            AutomationProperties.AutomationId="FeedTicketForm" />
             <ItemsControl ItemsSource="{Binding FeedItems}"
                           ItemTemplate="{StaticResource FeedItemTemplate}"
                           ItemsPanel="{StaticResource CardStackPanel}"
@@ -667,6 +872,14 @@
       </Grid>
     </DataTemplate>
 
+    <!-- Making a ticket from the open card: beside the board, and in the details' own window. -->
+    <DataTemplate x:Key="TicketFormTemplate">
+      <ScrollViewer AutomationProperties.AutomationId="TicketFormScroller">
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TicketFormBodyTemplate}" Padding="20,0,20,16"
+                        HorizontalContentAlignment="Stretch" IsTabStop="False" />
+      </ScrollViewer>
+    </DataTemplate>
+
     <!-- A card's details in a window of their own: whichever card you open on the board. -->
     <DataTemplate x:Key="PoppedDetailsTemplate">
       <Grid RowDefinitions="Auto,*">
@@ -676,7 +889,12 @@
                    Visibility="{Binding NoDetailsToShow, Converter={StaticResource BoolToVisibility}}"
                    AutomationProperties.AutomationId="PoppedDetailsEmpty" />
         <Grid Grid.Row="1" Visibility="{Binding IsDetailsOpen, Converter={StaticResource BoolToVisibility}}">
-          <controls:SessionDetailsView DataContext="{Binding Details}" AutomationProperties.AutomationId="PoppedDetails" />
+          <Grid Visibility="{Binding TicketFormClosed, Converter={StaticResource BoolToVisibility}}">
+            <controls:SessionDetailsView DataContext="{Binding Details}" AutomationProperties.AutomationId="PoppedDetails" />
+          </Grid>
+          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource TicketFormTemplate}"
+                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False"
+                          Visibility="{Binding TicketFormOpen, Converter={StaticResource BoolToVisibility}}" />
         </Grid>
       </Grid>
     </DataTemplate>
@@ -1319,20 +1537,18 @@
                         <Button Padding="2" MinWidth="0" MinHeight="0"
                                 Background="Transparent" BorderThickness="0"
                                 IsEnabled="{Binding IsTaken}"
-                                Command="{utu:AncestorBinding AncestorType=Page, Path=DataContext.OpenSlot}"
-                                CommandParameter="{Binding SessionId}"
+                                Click="OnSlotDotClick"
                                 AutomationProperties.Name="{Binding Name}"
                                 AutomationProperties.AutomationId="CapacityDot"
                                 ToolTipService.ToolTip="{Binding Name}">
                           <Grid Width="11" Height="11">
-                            <!-- Free: an empty ring. Running: a filled dot. Needs you: a filled square, so the shape tells too. -->
+                            <!-- A held dot opens a menu of what can be done with its session (built in OnSlotDotClick); a free one does nothing.
+                                 Free: an empty ring. Running: a filled dot. A session stopped on you holds no slot. -->
                             <Ellipse Visibility="{Binding IsFree, Converter={StaticResource BoolToVisibility}}"
                                      Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.5" />
                             <!-- Filled in the pool's colour, the same as its card's edge. -->
                             <controls:PoolAccent Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}"
                                                  Pool="{Binding SlotKind}" CornerRadius="5.5" />
-                            <controls:PoolAccent Visibility="{Binding NeedsYou, Converter={StaticResource BoolToVisibility}}"
-                                                 Pool="{Binding SlotKind}" CornerRadius="2" Margin="1" />
                           </Grid>
                         </Button>
                       </DataTemplate>
@@ -1598,6 +1814,17 @@
             <TextBlock Text="Go ahead" />
           </StackPanel>
         </Button>
+        <Button Command="{Binding OpenTicketForm}"
+                CommandParameter="{Binding Details.Card.Id}"
+                Visibility="{Binding CanAct, Converter={StaticResource BoolToVisibility}}"
+                ToolTipService.ToolTip="Create a ticket from this session, with labels"
+                AutomationProperties.Name="Create a ticket"
+                AutomationProperties.AutomationId="TicketButton">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <FontIcon Glyph="&#xE8EC;" FontSize="14" />
+            <TextBlock Text="Create ticket" />
+          </StackPanel>
+        </Button>
         <Button Command="{Binding ShelveCard}"
                 CommandParameter="{Binding Details.Card.Id}"
                 Visibility="{Binding OpenCardShelvable, Converter={StaticResource BoolToVisibility}}"
@@ -1670,8 +1897,9 @@
         </controls:WrapRow>
       </Grid>
       <Grid Grid.Row="1" RowDefinitions="Auto,*">
-        <!-- Put the session on hold, or take it off hold. -->
-        <StackPanel Spacing="8" Padding="20,0,20,8">
+        <!-- Put the session on hold, or take it off hold (out of the way while the ticket form is open). -->
+        <StackPanel Spacing="8" Padding="20,0,20,8"
+                    Visibility="{Binding TicketFormClosed, Converter={StaticResource BoolToVisibility}}">
           <!-- Claude Desktop couldn't take the session: pick it up in a terminal instead. -->
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8"
                 Visibility="{Binding OffersTerminal, Converter={StaticResource BoolToVisibility}}"
@@ -1726,7 +1954,13 @@
             </Button>
           </Grid>
         </StackPanel>
-        <controls:SessionDetailsView Grid.Row="1" DataContext="{Binding Details}" />
+        <Grid Grid.Row="1" Visibility="{Binding TicketFormClosed, Converter={StaticResource BoolToVisibility}}">
+          <controls:SessionDetailsView DataContext="{Binding Details}" />
+        </Grid>
+        <!-- While the ticket form is open it takes the conversation's place, with room to scroll on a small screen. -->
+        <ContentControl Grid.Row="1" Content="{Binding}" ContentTemplate="{StaticResource TicketFormTemplate}"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False"
+                        Visibility="{Binding TicketFormOpen, Converter={StaticResource BoolToVisibility}}" />
       </Grid>
 
       <!-- Answer the session from here: the reply reaches the agent on the desktop. -->

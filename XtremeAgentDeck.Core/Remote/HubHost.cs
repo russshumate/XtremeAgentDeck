@@ -56,7 +56,9 @@ public sealed class HubHost : IAsyncDisposable
             control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new SystemProcessControl());
             starter = new SessionStarter(
                 new ClaudeCodeLauncher(),
-                isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+                isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(),
+                // Each repository's own setup for a new worktree, from the Repositories section of the settings.
+                settings: settings);
         }
 
         IAuditLog audit = IsSample ? new InMemoryAuditLog() : new JsonLinesAuditLog(AppData.PathOf("audit.jsonl"));
@@ -64,6 +66,13 @@ public sealed class HubHost : IAsyncDisposable
         {
             // The host keeps the paused sessions, so a pause made on any device shows on every device.
             PauseStore = IsSample ? JsonFilePauseStore.ForCurrentUser("sample-paused.json") : JsonFilePauseStore.ForCurrentUser(),
+            // The tickets made from sessions, kept like the pauses (in memory for the samples, whose ticket keys start
+            // over each run).
+            TicketLinkStore = IsSample ? null : JsonFileTicketLinkStore.ForCurrentUser(),
+            // Tickets made from a session are filed here, with the host's own connection: the token never leaves it.
+            FileTicket = _feed.FileIssueAsync,
+            // A ticket filed with "Start an agent on it" moves to In Progress once work starts, as with Start work.
+            MarkTicketStarted = _feed.MarkStartedAsync,
         };
         Remote = new RemoteAccess(Engine, IsSample, settings, secrets, time);
 

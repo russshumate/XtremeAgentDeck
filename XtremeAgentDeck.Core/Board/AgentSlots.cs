@@ -11,9 +11,6 @@ public enum SlotState
 
     /// <summary>An agent is at work in it.</summary>
     Running,
-
-    /// <summary>Its agent stopped mid-turn on a permission prompt or a question.</summary>
-    NeedsYou,
 }
 
 /// <summary>
@@ -38,8 +35,8 @@ public enum SlotPool
 /// <param name="Pool">The pool it belongs to.</param>
 public sealed record SlotDot(int Number, int Max, SessionCard? Card, SlotPool Pool = SlotPool.Start)
 {
-    /// <summary>Free, running or needs you.</summary>
-    public SlotState State => Card is null ? SlotState.Free : AgentSlots.IsBlockedOnYou(Card) ? SlotState.NeedsYou : SlotState.Running;
+    /// <summary>Free or running: only an agent at work holds a slot.</summary>
+    public SlotState State => Card is null ? SlotState.Free : SlotState.Running;
 
     public bool IsFree => State == SlotState.Free;
 
@@ -47,8 +44,6 @@ public sealed record SlotDot(int Number, int Max, SessionCard? Card, SlotPool Po
     public bool IsTaken => Card is not null;
 
     public bool IsRunning => State == SlotState.Running;
-
-    public bool NeedsYou => State == SlotState.NeedsYou;
 
     /// <summary>The pool's colour key, the same as its cards' edges: "Start", "Long", "Auto".</summary>
     public string SlotKind => Pool.ToString();
@@ -60,7 +55,6 @@ public sealed record SlotDot(int Number, int Max, SessionCard? Card, SlotPool Po
     public string Name => State switch
     {
         SlotState.Free => $"{Pool} slot {Number} of {Max}: free",
-        SlotState.NeedsYou => $"{Pool} slot {Number} of {Max}: needs you, {Card!.Title}",
         _ => $"{Pool} slot {Number} of {Max}: running, {Card!.Title}",
     };
 }
@@ -105,12 +99,12 @@ public sealed record CapacityStrip(ImmutableList<SlotDot> Dots, ImmutableList<Se
     /// <summary>The overflow after them: "+ 3 over"; blank when none run over.</summary>
     public string OverflowText => HasOverflow ? $"+ {Over.Count} over" : "";
 
-    /// <summary>The pill's name for a screen reader.</summary>
+    /// <summary>The pill's name for a screen reader and its tooltip. Free means no agent is at work in the slot now.</summary>
     public string Name => HasOverflow
         ? $"{Pool} slots: all {Max} in use, and {Over.Count} more running over the limit"
         : FreeCount == 0
             ? $"{Pool} slots: all {Max} in use{WaitsText}"
-            : $"{Pool} slots: {Used} of {Max} in use, {FreeCount} free";
+            : $"{Pool} slots: {Used} of {Max} in use, {FreeCount} free (no agent at work in them now)";
 
     private string WaitsText => Pool switch
     {
@@ -141,13 +135,16 @@ public sealed record CapacityStrip(ImmutableList<SlotDot> Dots, ImmutableList<Se
     public ImmutableList<SessionCard> Mark(IEnumerable<SessionCard> cards) => new SlotPools(this, EmptyOf(SlotPool.Long), EmptyOf(SlotPool.Auto)).Mark(cards);
 }
 
-/// <summary>The three pools' pills, Start, Long and Auto. Built with <see cref="AgentSlots.AssignPools"/>.</summary>
+/// <summary>The three pools' pills, shown Auto, Start, Long. Built with <see cref="AgentSlots.AssignPools"/>.</summary>
 public sealed record SlotPools(CapacityStrip Start, CapacityStrip Long, CapacityStrip Auto)
 {
     public static readonly SlotPools Empty = new(CapacityStrip.EmptyOf(SlotPool.Start), CapacityStrip.EmptyOf(SlotPool.Long), CapacityStrip.EmptyOf(SlotPool.Auto));
 
+    /// <summary>The order the pools are shown and named in everywhere: the Autopilot's work first, then yours.</summary>
+    public static readonly ImmutableArray<SlotPool> Order = [SlotPool.Auto, SlotPool.Start, SlotPool.Long];
+
     /// <summary>The pills in the order the header shows them.</summary>
-    public ImmutableList<CapacityStrip> All => [Start, Long, Auto];
+    public ImmutableList<CapacityStrip> All => [.. Order.Select(Of)];
 
     /// <summary>One pool's pill.</summary>
     public CapacityStrip Of(SlotPool pool) => pool switch
@@ -160,7 +157,7 @@ public sealed record SlotPools(CapacityStrip Start, CapacityStrip Long, Capacity
     /// <summary>How many sessions hold a slot in any pool, the overflow included.</summary>
     public int Running => All.Sum(p => p.Running);
 
-    /// <summary>The pills' name together, for a screen reader: "Agent slots: Start 4 of 6, Long 2 of 4, Auto 3 of 3 + 1 over".</summary>
+    /// <summary>The pills' name together, for a screen reader: "Agent slots: Auto 3 of 3 + 1 over, Start 4 of 6, Long 2 of 4".</summary>
     public string Name => "Agent slots: " + string.Join(", ", All.Select(p => $"{p.Pool} {p.Text}"));
 
     /// <summary>True when any pool runs over its size.</summary>
@@ -195,27 +192,27 @@ public sealed record SlotPools(CapacityStrip Start, CapacityStrip Long, Capacity
 
 /// <summary>
 /// The one rule for what takes an agent slot, and which pool it is in, used by the limits, the "more than you allow"
-/// warning and the header's pills alike. A session holds a slot while its agent is at work, or stopped mid-turn on a permission prompt
-/// or a question. A session whose turn has ended holds none, even when its agent tool keeps the process open for the
-/// next prompt; neither does work waiting for a free slot, a session you paused, or one you archived.
+/// warning and the header's pills alike. A session holds a slot only while its agent is at work. One stopped mid-turn on
+/// you, on a permission prompt or a question, holds none: its slot frees up until you answer and it works again. Neither
+/// does a session whose turn has ended, even when its agent tool keeps the process open for the next prompt, work
+/// waiting for a free slot, a session you paused, or one you archived.
 /// </summary>
 public static class AgentSlots
 {
-    /// <summary>True when the session takes one of the agent slots.</summary>
+    /// <summary>True when the session takes one of the agent slots: its agent is at work.</summary>
     public static bool HoldsSlot(SessionCard card) =>
-        !card.IsArchived && !card.IsQueued && !card.IsPaused
-        && (card.Status == SessionStatus.Working || IsBlockedOnYou(card));
-
-    /// <summary>True when the agent stopped mid-turn on you: a permission prompt or a question.</summary>
-    public static bool IsBlockedOnYou(SessionCard card) => card.Wait is WaitKind.Permission or WaitKind.Question;
+        !card.IsArchived && !card.IsQueued && !card.IsPaused && card.Status == SessionStatus.Working && !card.IsUrgent;
 
     /// <summary>
-    /// The pool a session counts against. On the Shelf: Long, whoever started it. Started by the Autopilot from a
-    /// trigger rule: Auto. Anything else is Start: sessions you start from the board, a ticket or a feed item, and those
-    /// the app can't classify, such as one started outside it, since someone at the desk started those too.
+    /// The pool a session counts against, by these rules in order. On the Shelf: Long, whoever started it. Started by
+    /// the Autopilot from a trigger rule: Auto. Its folder or worktree is named <c>auto-N</c>, <c>long-N</c> or
+    /// <c>start-N</c>, or matches one of the Limits' folder patterns (marked on the card by <see cref="FolderPools.Mark"/>):
+    /// that pool. Anything else is Start: sessions you start from the
+    /// board, a ticket or a feed item, and those the app can't classify, such as one started outside it, since someone
+    /// at the desk started those too.
     /// </summary>
     public static SlotPool PoolOf(SessionCard card) =>
-        card.IsShelved ? SlotPool.Long : card.HasTrigger ? SlotPool.Auto : SlotPool.Start;
+        card.IsShelved ? SlotPool.Long : card.HasTrigger ? SlotPool.Auto : card.FolderPool ?? SlotPool.Start;
 
     /// <summary>How many sessions hold a slot.</summary>
     public static int Count(IEnumerable<SessionCard> cards) => cards.Count(HoldsSlot);
@@ -236,9 +233,19 @@ public static class AgentSlots
     }
 
     /// <summary>
-    /// Gives each session that holds a slot a numbered one, up to <paramref name="max"/>. A session keeps the slot it
-    /// had in <paramref name="previous"/>; newcomers take the lowest free slots, in the order they last did something (oldest first); any left over
-    /// run over the limit. A slot frees up as soon as its session no longer holds one: it ends its turn, is archived,
+    /// The slot a session's folder name asks for in <paramref name="pool"/>: 3 for a worktree named <c>auto-3</c> when it
+    /// counts in Auto; 0 when it asks for none, or its folder's pool isn't the one it counts in (a shelved <c>auto-2</c>
+    /// counts as Long, in no particular Long slot).
+    /// </summary>
+    public static int WantedSlot(SessionCard card, SlotPool pool) =>
+        card.FolderSlot > 0 && card.FolderPool == pool && PoolOf(card) == pool ? card.FolderSlot : 0;
+
+    /// <summary>
+    /// Gives each session that holds a slot a numbered one, up to <paramref name="max"/>. A session whose folder name
+    /// asks for a slot within the size (<see cref="WantedSlot"/>) holds that one; of two that ask for the same, the one
+    /// already in it keeps it, else the one that did something first. Then a session keeps the slot it had in
+    /// <paramref name="previous"/>; newcomers, and any whose number was taken or beyond the size, take the lowest free
+    /// slots, in the order they last did something (oldest first); any left over run over the limit. A slot frees up as soon as its session no longer holds one: it ends its turn, is archived,
     /// paused or gone.
     /// </summary>
     public static CapacityStrip Assign(IEnumerable<SessionCard> cards, int max, IReadOnlyDictionary<string, int>? previous = null, SlotPool pool = SlotPool.Start)
@@ -248,7 +255,20 @@ public static class AgentSlots
             .OrderBy(c => c.LastActivity).ThenBy(c => c.Id, StringComparer.Ordinal).ToList();
         var bySlot = new SessionCard?[max + 1];
         var waiting = new List<SessionCard>();
-        foreach (var card in holders)
+        var placed = new HashSet<string>(StringComparer.Ordinal);
+        bool Had(SessionCard card, int slot) => previous is not null && previous.TryGetValue(card.Id, out var had) && had == slot;
+        foreach (var card in holders.Where(c => WantedSlot(c, pool) is var n && n >= 1 && n <= max)
+                     .OrderBy(c => Had(c, WantedSlot(c, pool)) ? 0 : 1))
+        {
+            var wanted = WantedSlot(card, pool);
+            if (bySlot[wanted] is null)
+            {
+                bySlot[wanted] = card;
+                placed.Add(card.Id);
+            }
+        }
+
+        foreach (var card in holders.Where(c => !placed.Contains(c.Id)))
         {
             if (previous is not null && previous.TryGetValue(card.Id, out var had) && had >= 1 && had <= max && bySlot[had] is null)
             {

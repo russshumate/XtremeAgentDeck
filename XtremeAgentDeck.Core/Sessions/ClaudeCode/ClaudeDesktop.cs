@@ -18,6 +18,12 @@ public interface ISessionOpener
 
     /// <summary>Picks the session up again in a terminal window.</summary>
     ValueTask<OpenResult> ResumeInTerminalAsync(SessionCard session, CancellationToken ct);
+
+    /// <summary>
+    /// Why the session can't be opened in the agent tool's app, known before trying; null when it may be tried. A
+    /// menu shows the choice greyed out with this reason instead of letting it fail.
+    /// </summary>
+    string? CannotOpen(SessionCard session) => IsSupported ? null : NoSessionOpener.Reason;
 }
 
 /// <summary>Runs a program to its end, for the opener; a fake stands in for it in tests.</summary>
@@ -67,6 +73,8 @@ public sealed partial class ClaudeDesktopOpener(IProcessRunner runner, ClaudeCod
         : session.DesktopSessionId.Length > 0 ? null
         : session.ProcessId > 0 && session.Origin != DesktopOrigin ? "It is running in a terminal now. Switch to that window, or open it here once it ends."
         : null;
+
+    public string? CannotOpen(SessionCard session) => Refusal(session);
 
     /// <summary>The command that opens the session in Claude Desktop.</summary>
     public ProcessStartInfo DesktopStartInfo(SessionCard session)
@@ -153,10 +161,14 @@ public sealed partial class ClaudeDesktopOpener(IProcessRunner runner, ClaudeCod
 /// <summary>Where sessions can't be opened from the board: a companion, away from the desktop that runs them.</summary>
 public sealed class NoSessionOpener : ISessionOpener
 {
+    public const string Reason = "Sessions open on the desktop that runs them.";
+
     public bool IsSupported => false;
 
+    public string? CannotOpen(SessionCard session) => Reason;
+
     public ValueTask<OpenResult> OpenAsync(SessionCard session, CancellationToken ct) =>
-        ValueTask.FromResult(new OpenResult(false, "Sessions open on the desktop that runs them."));
+        ValueTask.FromResult(new OpenResult(false, Reason));
 
     public ValueTask<OpenResult> ResumeInTerminalAsync(SessionCard session, CancellationToken ct) => OpenAsync(session, ct);
 }
