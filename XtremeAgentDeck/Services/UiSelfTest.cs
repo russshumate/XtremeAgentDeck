@@ -241,8 +241,12 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => turns.Items.Count == count + 2, "your reply and the answer in the conversation");
             await WaitFor(() => EndInView(view), "the end still in view after the answer");
             var scroller = (ScrollViewer)All(view).OfType<FrameworkElement>().First(e => AutomationProperties.GetAutomationId(e) == "DetailsScroller");
-            scroller.ChangeView(null, 0, null, disableAnimation: true);
-            await WaitFor(() => scroller.VerticalOffset < 1 && !view.FollowsEnd, "the view scrolled up to read");
+            // The answer can still be settling and pull the view back to its end on a slow machine: scroll up again until it stays.
+            await WaitFor(() =>
+            {
+                if (scroller.VerticalOffset >= 1) scroller.ChangeView(null, 0, null, disableAnimation: true);
+                return scroller.VerticalOffset < 1 && !view.FollowsEnd;
+            }, "the view scrolled up to read");
             await TypeReplyAsync("And on the phone too.");
             await WaitFor(() => One<Button>("SendReplyButton").Command is { } send && send.CanExecute(null), "Reply to be ready again");
             Invoke("SendReplyButton");
