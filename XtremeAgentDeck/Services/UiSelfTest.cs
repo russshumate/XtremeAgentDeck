@@ -1627,16 +1627,15 @@ public sealed class UiSelfTest(Window window, string reportPath)
         await Check("A new version is found from Settings, and the board offers to restart into it", async () =>
         {
             Same(IsShown("RestartToUpdateButton"), false, "nothing to restart for yet");
-            Invoke("SettingsButton");
+            await OpenPageAsync("SettingsButton", "SettingsBackButton", "Settings to be ready");
             await WaitFor(() => Find("CheckForUpdatesButton").OfType<Button>().FirstOrDefault()?.Command is { } c && c.CanExecute(null), "Settings, ready to look for a new version");
             Expect(Text("VersionText"), "XtremeAgentDeck ");
             await WaitFor(() => Text("UpdateText") == "You have the newest version.", "the look at start to have found nothing");
             Invoke("CheckForUpdatesButton");
             await WaitFor(() => Text("UpdateText").StartsWith("Version 9.9.9 is ready.", StringComparison.Ordinal) && IsShown("SettingsRestartToUpdateButton"), "the new version");
             await Shot("settings-new-version-ready", "AboutSection");
-            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings to be ready to go back");
-            Invoke("SettingsBackButton");
-            await WaitFor(() => Find("BoardSummary").Any() && IsShown("RestartToUpdateButton"), "the board, offering to restart");
+            await GoBackAsync("SettingsBackButton", () => Find("BoardSummary").Any(), "the board");
+            await WaitFor(() => IsShown("RestartToUpdateButton"), "the board, offering to restart");
             await Shot("restart-to-update");
             await WaitFor(() => One<Button>("RestartToUpdateButton").Command is { } r && r.CanExecute(null), "Restart to update to be ready");
             Invoke("RestartToUpdateButton");
