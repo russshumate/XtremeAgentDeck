@@ -38,13 +38,14 @@ public sealed record CardData(
     decimal Cost = 0m,
     Automation.WorkProgress? Progress = null,
     string DesktopSessionId = "",
-    ImmutableList<Feed.TicketRef>? LinkedTickets = null)
+    ImmutableList<Feed.TicketRef>? LinkedTickets = null,
+    string? Setup = null)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
         card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote,
         card.Report, card.ReportNote, card.Trigger, card.AwaitsGoAhead, card.Waiting, card.Cost, card.Progress, card.DesktopSessionId,
-        card.LinkedTickets.IsEmpty ? null : card.LinkedTickets.Items);
+        card.LinkedTickets.IsEmpty ? null : card.LinkedTickets.Items, card.Setup.Length > 0 ? card.Setup : null);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -68,6 +69,7 @@ public sealed record CardData(
         Progress = Progress,
         DesktopSessionId = DesktopSessionId ?? "",
         LinkedTickets = LinkedTickets is { IsEmpty: false } linked ? new TicketList(linked) : TicketList.Empty,
+        Setup = Setup ?? "",
     };
 }
 

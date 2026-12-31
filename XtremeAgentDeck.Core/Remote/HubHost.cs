@@ -55,7 +55,9 @@ public sealed class HubHost : IAsyncDisposable
             control = new ClaudeCodeControl(broker, new ClaudeCodeLauncher(), new SystemProcessControl());
             starter = new SessionStarter(
                 new ClaudeCodeLauncher(),
-                isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+                isSupported: OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(),
+                // Each repository's own setup for a new worktree, from the Repositories section of the settings.
+                settings: settings);
         }
 
         IAuditLog audit = IsSample ? new InMemoryAuditLog() : new JsonLinesAuditLog(AppData.PathOf("audit.jsonl"));

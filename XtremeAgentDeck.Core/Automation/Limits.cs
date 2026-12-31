@@ -36,6 +36,16 @@ public sealed record LimitSettings
     /// </summary>
     public decimal DailySpendLimit { get; init; } = 25m;
 
+    /// <summary>
+    /// Folder-name patterns, separated by commas, for sessions that count as Auto though the Autopilot didn't start them,
+    /// such as "auto-*". Matched against the session's working folder name or its worktree name, case ignored, with
+    /// <c>*</c> for any run of characters. Empty by default.
+    /// </summary>
+    public string AutoFolders { get; init; } = "";
+
+    /// <summary>Folder-name patterns, separated by commas, for sessions that count as Long though they aren't on the Shelf, such as "long-*".</summary>
+    public string LongFolders { get; init; } = "";
+
     /// <summary>The size of one pool.</summary>
     public int SizeOf(Board.SlotPool pool) => pool switch
     {
@@ -53,6 +63,8 @@ public sealed record LimitSettings
         OldMaxAgents = null,
         MaxHeavyJobs = Math.Clamp(MaxHeavyJobs, 1, 20),
         DailySpendLimit = Math.Max(0m, Math.Round(DailySpendLimit, 2)),
+        AutoFolders = Board.FolderPools.Tidy(AutoFolders),
+        LongFolders = Board.FolderPools.Tidy(LongFolders),
     };
 }
 

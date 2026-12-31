@@ -240,6 +240,28 @@ The board's header no longer cuts off its buttons when the window is too narrow 
 - `toolbar-wrap-820.png`: a narrow desktop window: the search box on its own line, the buttons in two rows.
 - `toolbar-wrap-380.png`: phone width: the buttons in four rows, none cut off.
 
+## 2026-12-31-repository-settings
+
+Settings per repository, in a new **Repositories** section. Each repository the Deck knows is listed by folder with what is set for it, and Edit fills the form below. A repository can name an instructions file that every Autopilot session started there reads first and follows, as the repository owner's rules; when it is set but missing, nothing starts and the Autopilot log says why. New worktrees now start from the latest main branch of the remote (fetched first), and a repository can add the setup a new worktree needs: setup steps run in order, local files git ignores copied from the main checkout, and a block of development ports of its own. Remote, main branch and branch prefix default to what git reports and today's naming. A setup step that fails keeps the worktree and still starts the agent, and the card says what went wrong. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `repository-settings.png`: the Repositories section after saving a made-up repository with an instructions file, two setup steps and ports from 5100; the other rows are the sample board's repositories, with nothing set.
+- `repository-settings-setup.png`: the rest of the form: setup steps, local files, ports, remote, main branch and prefix, with the summary of what will be saved and the Saved message.
+- `repository-settings-again.png`: Settings opened anew and Edit pressed: the saved instructions, steps and port read back into the form.
+- `card-setup-failed.png`: a sample card whose worktree setup failed: the card says which step and why, under its ticket.
+
+## 2026-12-31-folder-pools
+
+A session started outside the Deck used to count against the Start pool, whatever it was. Autopilot → Limits now has two boxes beside the pool sizes, "Folders that count as Auto" and "Folders that count as Long", for folder-name patterns such as `auto-*` or `long-*`, separated by commas. A pattern matches the session's working folder name or its worktree name, case ignored, with `*` for any characters. The rules go in this order: on the Shelf, Long; started by the Autopilot's own trigger, Auto; then the folder patterns (Auto's first, then Long's); anything else, Start. Both boxes are empty by default, so nothing changes until someone fills one in. The card's slot, its edge colour, the header's pills, the limits and the over-limit warning all go through the same rule, and saving the patterns moves the cards and pills at once, without a restart. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`; the sample session "Arrow keys move between cards" works in a worktree named `pool-check-keyboard`, made for the check.
+
+- `folder-pools-limits.png`: Limits with `Pool-Check-*` saved as a folder that counts as Auto; the saved message names it.
+- `folder-pools-board.png`: the board right after: "Arrow keys move between cards" shows "Auto 3 of 3" with the Auto edge, the Auto pill is full and Start has one more free slot.
+
+Later the same day, the slot rule changed: only an agent at work holds a slot. A session stopped mid-turn on your permission or question holds none, so its card no longer shows "Start N of M" and its edge is faint until it works again; the header's dots are now only free (a ring) or running (a filled dot), and a pill's spoken name and tooltip say free means no agent is at work in it now. With the sample sessions that makes Start 1 of 6. The shots above stay as they were taken; these show the new rule.
+
+- `waiting-holds-no-slot.png`: the board with the new rule: Start 1 of 6, "Feed panel beside the board" (stopped on a permission) with no slot and a faint edge, "Arrow keys move between cards" in Start 1 of 6.
+- `folder-pools-board-at-work-only.png`: `Pool-Check-*` saved again under the new rule: "Arrow keys move between cards" in Auto 3 of 3, and Start 0 of 6.
+- `auto-pool-overflow.png`: the Auto size set to one with two Autopilot sessions at work: "+ 1 over" on the Auto pill, a card over the limit, and the warning naming the pool.
+
 ## 2026-12-31-ticket-from-card
 
 A session can now become a ticket from its card or its details, with labels, in two or three clicks. The tag button on a card (or Create ticket in the details) opens a short form in the session's details, in place of the conversation, filled in from the session: the summary from its title, the description from its task and the agent's latest summary with its branch and folder, the project from the board's scope (blank means the project reports go to), and the issue type. Labels are typed freely; the ones used lately, the defaults and those on the feed's tickets are offered as one-click suggestions, and "Make these the defaults" sets the labels every new ticket starts with. The host files the ticket with its own connection, so it works the same from a companion, and ties it to the card, which shows it like any other ticket, with its link. No connection, no permission, a refused label or issue type all show in the form in plain words. All shots use the made-up sample sessions (`--sample-sessions`) and the sample ticket source, taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
