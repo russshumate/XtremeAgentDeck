@@ -160,6 +160,9 @@ public sealed class HostEngine
     private IReadOnlyList<SessionCard> _raw = [];
     private IImmutableDictionary<string, PauseEntry> _pauses = SessionPauses.Empty;
 
+    // The session you have open in an agent tool's app, as that app last said; its card is marked.
+    private SelectedSession? _selected;
+
     // For catching a companion up: the version each card last changed at, and the cards removed lately.
     private readonly Dictionary<string, long> _changedAt = new(StringComparer.Ordinal);
     private readonly List<(string Id, long Version)> _removed = [];
@@ -184,6 +187,39 @@ public sealed class HostEngine
                 return _pauses;
             }
         }
+    }
+
+    /// <summary>The session you have open in an agent tool's app now, as its app last said; null for none.</summary>
+    public SelectedSession? Selected
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _selected;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Takes in which session an agent tool's app has selected now (null for none), and marks its card on every device.
+    /// Returns the change, or null when no card changed.
+    /// </summary>
+    public BoardDelta? Select(SelectedSession? selected)
+    {
+        IReadOnlyList<SessionCard> raw;
+        lock (_gate)
+        {
+            if (_selected == selected)
+            {
+                return null;
+            }
+
+            _selected = selected;
+            raw = _raw;
+        }
+
+        return Publish(raw);
     }
 
     /// <summary>Reads the paused sessions from the store, and applies them to the board.</summary>
@@ -417,6 +453,7 @@ public sealed class HostEngine
             _raw = cards;
             cards = Automation?.Decorate(cards) ?? cards;
             cards = _pauses.Count == 0 ? cards : SessionPauses.Apply(cards, _pauses);
+            cards = OpenInApp.Apply(cards, _selected);
             var next = ImmutableDictionary.CreateBuilder<string, CardData>(StringComparer.Ordinal);
             var order = ImmutableList.CreateBuilder<string>();
             var changed = ImmutableList.CreateBuilder<CardData>();

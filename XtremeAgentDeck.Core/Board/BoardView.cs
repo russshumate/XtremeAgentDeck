@@ -201,6 +201,12 @@ public sealed class CardView(SessionCard card) : ObservableObject
     public bool IsOverLimit => Card.IsOverLimit;
     public bool InSlot => Card.Slot > 0;
 
+    /// <summary>True when the card is the session you have open in its agent tool's app: it gets a strong border.</summary>
+    public bool IsOpenInApp => Card.IsOpenInApp;
+
+    /// <summary>The mark in words: "Open in Claude Desktop".</summary>
+    public string OpenInText => Card.OpenInText;
+
     /// <summary>The colour of the card's edge, by its pool: "Start", "Long", "Auto", or "None" when it holds no slot.</summary>
     public string SlotKind => Card.SlotKind;
 
@@ -231,6 +237,11 @@ public sealed class CardView(SessionCard card) : ObservableObject
         if (card.ShowsSlot)
         {
             state += ", " + card.SlotSpoken;
+        }
+
+        if (card.IsOpenInApp)
+        {
+            state += ", open in " + card.OpenIn;
         }
 
         var where = card.AgeText.Length > 0 ? $"{card.Project}, {card.AgeText} ago" : card.Project;

@@ -26,6 +26,7 @@ public sealed class HubHost : IAsyncDisposable
     private Task _running = Task.CompletedTask;
     private Task _automating = Task.CompletedTask;
     private Task _recording = Task.CompletedTask;
+    private Task _selecting = Task.CompletedTask;
     private readonly HostSources _sources;
     private readonly TimeProvider _time;
 
@@ -65,6 +66,9 @@ public sealed class HubHost : IAsyncDisposable
             PauseStore = IsSample ? JsonFilePauseStore.ForCurrentUser("sample-paused.json") : JsonFilePauseStore.ForCurrentUser(),
         };
         Remote = new RemoteAccess(Engine, IsSample, settings, secrets, time);
+
+        // The session you have open in Claude Desktop gets its card marked (set by hand for the samples).
+        Selection = IsSample ? new ManualSelectedSession() : new ClaudeDesktopSelection(time: time);
 
         // The daily history for the dashboard, kept on the host like the pauses (made up for the samples).
         History = new HistoryRecorder(IsSample ? new InMemoryHistoryStore(SampleHistory.Make(time.GetUtcNow())) : JsonFileHistoryStore.ForCurrentUser(), time)
@@ -130,6 +134,9 @@ public sealed class HubHost : IAsyncDisposable
     /// <summary>The paired devices, and the door they come in by.</summary>
     public RemoteAccess Remote { get; }
 
+    /// <summary>Where the host learns which session you have open in the agent tool's app.</summary>
+    public ISelectedSessionSource Selection { get; }
+
     /// <summary>The daily history the dashboard draws from.</summary>
     public HistoryRecorder History { get; }
 
@@ -171,6 +178,7 @@ public sealed class HubHost : IAsyncDisposable
         _running = Task.Run(() => WatchSessionsAsync(_stop.Token));
         _automating = Task.Run(() => AutomateAsync(_stop.Token));
         _recording = Task.Run(() => RecordAsync(_stop.Token));
+        _selecting = Task.Run(() => FollowSelectionAsync(_stop.Token));
         if (localDoor is null)
         {
             return;
@@ -206,6 +214,25 @@ public sealed class HubHost : IAsyncDisposable
         catch (Exception e) when (e is not OperationCanceledException)
         {
             _log($"The autopilot's settings couldn't be read: {e.Message}");
+        }
+    }
+
+    /// <summary>Marks the card of the session you have open in the agent tool's app, as it changes.</summary>
+    private async Task FollowSelectionAsync(CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var selected in Selection.WatchAsync(ct))
+            {
+                Engine.Select(selected);
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"Following the session open in the agent's app stopped: {e.Message}");
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 
@@ -331,6 +358,7 @@ public sealed class HubHost : IAsyncDisposable
         await _running;
         await _automating;
         await _recording;
+        await _selecting;
         if (_door is not null)
         {
             await _door.DisposeAsync(); // Last: whoever asked the Hub to close waits for this one.

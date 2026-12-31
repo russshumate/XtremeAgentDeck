@@ -37,12 +37,15 @@ public sealed record CardData(
     WaitingFor Waiting = WaitingFor.Nothing,
     decimal Cost = 0m,
     Automation.WorkProgress? Progress = null,
-    string DesktopSessionId = "")
+    string DesktopSessionId = "",
+    string? OpenIn = null)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
         card.Folder, card.FirstPrompt, card.Wait, card.IsArchived, card.ProcessId, card.LastPromptAt, card.ToolVersion, card.ReadProblem, card.Origin, card.PausedAt, card.PauseNote,
-        card.Report, card.ReportNote, card.Trigger, card.AwaitsGoAhead, card.Waiting, card.Cost, card.Progress, card.DesktopSessionId);
+        card.Report, card.ReportNote, card.Trigger, card.AwaitsGoAhead, card.Waiting, card.Cost, card.Progress, card.DesktopSessionId,
+        // Only the one card open in an agent's app says so: the others leave it out of what travels.
+        card.IsOpenInApp ? card.OpenIn : null);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -65,6 +68,7 @@ public sealed record CardData(
         Cost = Cost,
         Progress = Progress,
         DesktopSessionId = DesktopSessionId ?? "",
+        OpenIn = OpenIn ?? "",
     };
 }
 

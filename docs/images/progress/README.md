@@ -239,3 +239,12 @@ The board's header no longer cuts off its buttons when the window is too narrow 
 - `toolbar-wrap-1440.png`: a usual desktop width: the buttons on a line of their own under the title, the last two wrapped onto a second row.
 - `toolbar-wrap-820.png`: a narrow desktop window: the search box on its own line, the buttons in two rows.
 - `toolbar-wrap-380.png`: phone width: the buttons in four rows, none cut off.
+
+## 2026-12-31-open-card-border
+
+The card of the session you have open in Claude Desktop gets a border, so with many cards on the board you can see at a glance which one you are working in. The host reads which session Claude Desktop has selected from its window's title, every second and a half on Windows (elsewhere it does nothing), and marks that one card; the mark travels to every companion with the card. Select another session and the border moves to its card; close Claude Desktop or leave no session selected and it goes. The border is more than twice as thick as a card's usual edge, so it shows by its shape and not by colour alone: near-black in the light theme, white in the dark one, and the system's highlight colour in high contrast. A screen reader says "open in Claude Desktop" in the card's name. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`; the check stands in for Claude Desktop by setting the selection on the sample host.
+
+- `open-card-border-dark.png`: "Feed panel beside the board" selected: its card in Needs you has the white border.
+- `open-card-border-light.png`: the same in the light theme, with a near-black border.
+- `open-card-border-moved.png`: "Settings page with Connections" selected instead: the border has moved to its card in Working.
+- `open-card-border-high-contrast.png`: high contrast, where the thicker border marks the card.

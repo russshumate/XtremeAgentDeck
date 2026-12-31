@@ -211,6 +211,16 @@
         </StackPanel>
       </Grid>
       </Button>
+      <!-- The session you have open in Claude Desktop: a border more than twice as thick as any other card's, so it shows by
+           its shape and not by colour alone (high contrast too); the card's name says it to a screen reader. -->
+      <Border BorderThickness="2.5"
+              CornerRadius="6"
+              BorderBrush="{ThemeResource OpenInAppBrush}"
+              IsHitTestVisible="False"
+              Visibility="{Binding IsOpenInApp, Converter={StaticResource BoolToVisibility}}"
+              ToolTipService.ToolTip="{Binding OpenInText}"
+              AutomationProperties.AccessibilityView="Raw"
+              AutomationProperties.AutomationId="CardOpenMark" />
       <!-- Put the session on the Shelf, or open it in Claude Desktop, ready to type. -->
       <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" Orientation="Horizontal" Spacing="0">
       <Button Padding="5,3"
