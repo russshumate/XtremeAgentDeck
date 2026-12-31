@@ -213,12 +213,14 @@ public static class AgentSlots
     public static bool IsBlockedOnYou(SessionCard card) => card.Wait is WaitKind.Permission or WaitKind.Question;
 
     /// <summary>
-    /// The pool a session counts against. On the Shelf: Long, whoever started it. Started by the Autopilot from a
-    /// trigger rule: Auto. Anything else is Start: sessions you start from the board, a ticket or a feed item, and those
-    /// the app can't classify, such as one started outside it, since someone at the desk started those too.
+    /// The pool a session counts against, by these rules in order. On the Shelf: Long, whoever started it. Started by
+    /// the Autopilot from a trigger rule: Auto. Its folder matches one of the Limits' folder patterns (marked on the card
+    /// by <see cref="FolderPools.Mark"/>): that pattern's pool. Anything else is Start: sessions you start from the
+    /// board, a ticket or a feed item, and those the app can't classify, such as one started outside it, since someone
+    /// at the desk started those too.
     /// </summary>
     public static SlotPool PoolOf(SessionCard card) =>
-        card.IsShelved ? SlotPool.Long : card.HasTrigger ? SlotPool.Auto : SlotPool.Start;
+        card.IsShelved ? SlotPool.Long : card.HasTrigger ? SlotPool.Auto : card.FolderPool ?? SlotPool.Start;
 
     /// <summary>How many sessions hold a slot.</summary>
     public static int Count(IEnumerable<SessionCard> cards) => cards.Count(HoldsSlot);

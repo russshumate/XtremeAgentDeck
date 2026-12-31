@@ -183,6 +183,41 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => !IsShown("DetailsPanel"), "the details to close again");
         });
 
+        await Check("A folder pattern in Limits moves a session started outside the Deck from Start to Auto, on its card and in the pills", async () =>
+        {
+            // "Arrow keys move between cards" works in a worktree named pool-check-keyboard, made for this check.
+            const string title = "Arrow keys move between cards";
+            CardView? Keyboard() => VisibleCards().Select(b => b.DataContext).OfType<CardView>().FirstOrDefault(c => c.Title == title);
+            await WaitFor(() => Keyboard() is { SlotKind: "Start" } && PillFree("Auto") == "1 free" && PillFree("Start") == "2 free", "the card in Start, with Auto 2 of 3 and Start 4 of 6");
+
+            Invoke("AutopilotButton");
+            await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot");
+            await WaitFor(() => One<TextBox>("MaxAutoBox").Text == "3" && One<TextBox>("LongFoldersBox").Text == "", "the limits, with no folder patterns to start with");
+            await TypeTextAsync("AutoFoldersBox", "Pool-Check-*");
+            Invoke("SaveLimitsButton");
+            await WaitFor(() => Text("SlotsText").StartsWith("Auto 3 of 3 · Start 3 of 6", StringComparison.Ordinal), "the host to count it as Auto");
+            Same(One<TextBox>("AutoFoldersBox").Text, "Pool-Check-*", "the pattern in its box");
+            await WaitFor(() => Text("LimitsUnsavedText") == "", "the pattern saved");
+            await Shot("folder-pools-limits", "AutoFoldersBox");
+            Invoke("AutopilotBackButton");
+
+            await WaitFor(() => Keyboard() is { SlotKind: "Auto" } card && card.SlotText.StartsWith("Auto ", StringComparison.Ordinal), "its card to show an Auto slot");
+            await WaitFor(() => PillFree("Auto") == "0 free" && PillFree("Start") == "3 free" && PillOver("Auto") == "", "the pills: Auto 3 of 3, Start 3 of 6");
+            await WaitFor(() => Dots("Auto").Any(d => AutomationProperties.GetName(d).EndsWith(": running, " + title, StringComparison.Ordinal)), "its dot in the Auto pill");
+            Same(Dots("Start").Any(d => AutomationProperties.GetName(d).EndsWith(", " + title, StringComparison.Ordinal)), false, "its dot still in the Start pill");
+            await WaitFor(() => Find("CardEdge").OfType<Controls.PoolAccent>().Any(e => e.DataContext is CardView { Title: title } && e.Pool == "Auto"), "its card's edge in Auto's colour");
+            await Shot("folder-pools-board");
+
+            // Clearing the pattern puts it back in Start, without a restart.
+            Invoke("AutopilotButton");
+            await WaitFor(() => One<Button>("SaveLimitsButton").Command is { } save && save.CanExecute(null), "Autopilot again");
+            await TypeTextAsync("AutoFoldersBox", "");
+            Invoke("SaveLimitsButton");
+            await WaitFor(() => Text("SlotsText").StartsWith("Auto 2 of 3 · Start 4 of 6", StringComparison.Ordinal), "the host to count it as Start again");
+            Invoke("AutopilotBackButton");
+            await WaitFor(() => Keyboard() is { SlotKind: "Start" } && PillFree("Auto") == "1 free" && PillFree("Start") == "2 free", "the card back in Start");
+        });
+
         await Check("A session's conversation reads like a chat: your prompts in bubbles on the right, the agent's words with their markdown, each run of tool calls one line that opens, failures in view, the end in view on open", async () =>
         {
             await ClearNotificationsAsync();
@@ -1668,6 +1703,29 @@ public sealed class UiSelfTest(Window window, string reportPath)
     /// Types the agent limit and waits until the screen says it isn't saved yet: the words have reached the model, so
     /// Save sends them and not the number before.
     /// </summary>
+    /// <summary>
+    /// Types words in one of the Limits' boxes until they stay and reach the screen's model. The page's own first values
+    /// can land a moment after it shows, over what was typed, so the words are typed again if they were.
+    /// </summary>
+    private async Task TypeTextAsync(string box, string text)
+    {
+        bool Typed()
+        {
+            var b = One<TextBox>(box);
+            if (b.Text != text)
+            {
+                b.Text = text;
+                return false;
+            }
+
+            return Text("LimitsUnsavedText") == "Not saved yet.";
+        }
+
+        await WaitFor(Typed, $"\u201C{text}\u201D in {box} to reach the screen's model");
+        await Task.Delay(300);
+        await WaitFor(Typed, $"\u201C{text}\u201D to stay in {box}");
+    }
+
     private async Task TypeLimitAsync(string box, string size)
     {
         One<TextBox>(box).Text = size;

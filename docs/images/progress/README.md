@@ -239,3 +239,10 @@ The board's header no longer cuts off its buttons when the window is too narrow 
 - `toolbar-wrap-1440.png`: a usual desktop width: the buttons on a line of their own under the title, the last two wrapped onto a second row.
 - `toolbar-wrap-820.png`: a narrow desktop window: the search box on its own line, the buttons in two rows.
 - `toolbar-wrap-380.png`: phone width: the buttons in four rows, none cut off.
+
+## 2026-12-31-folder-pools
+
+A session started outside the Deck used to count against the Start pool, whatever it was. Autopilot → Limits now has two boxes beside the pool sizes, "Folders that count as Auto" and "Folders that count as Long", for folder-name patterns such as `auto-*` or `long-*`, separated by commas. A pattern matches the session's working folder name or its worktree name, case ignored, with `*` for any characters. The rules go in this order: on the Shelf, Long; started by the Autopilot's own trigger, Auto; then the folder patterns (Auto's first, then Long's); anything else, Start. Both boxes are empty by default, so nothing changes until someone fills one in. The card's slot, its edge colour, the header's pills, the limits and the over-limit warning all go through the same rule, and saving the patterns moves the cards and pills at once, without a restart. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`; the sample session "Arrow keys move between cards" works in a worktree named `pool-check-keyboard`, made for the check.
+
+- `folder-pools-limits.png`: Limits with `Pool-Check-*` saved as a folder that counts as Auto; the saved message names it.
+- `folder-pools-board.png`: the board right after: "Arrow keys move between cards" shows "Auto 3 of 3" with the Auto edge, the Auto pill is full and Start has one more free slot.

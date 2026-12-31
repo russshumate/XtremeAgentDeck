@@ -741,8 +741,9 @@ public sealed class Autopilot : IHostAutomation
         // The engine's lock is never taken while this one is held: the engine calls in here under its own.
         var archived = Volatile.Read(ref _archivedIds);
         var shelved = Volatile.Read(ref _shelvedIds);
-        var running = _engine.Cards
-            .Select(c => c with { IsArchived = c.IsArchived || archived.Contains(c.Id), IsShelved = c.IsShelved || shelved.Contains(c.Id) })
+        var limits = Volatile.Read(ref _limits);
+        var running = FolderPools.Mark(_engine.Cards
+            .Select(c => c with { IsArchived = c.IsArchived || archived.Contains(c.Id), IsShelved = c.IsShelved || shelved.Contains(c.Id) }), limits)
             .Count(c => AgentSlots.HoldsSlot(c) && AgentSlots.PoolOf(c) == pool);
         var onBoard = _engine.Cards.Where(c => c.Folder.Length > 0).Select(c => SameFolder(c.Folder)).ToHashSet();
         var cutoff = Time.GetUtcNow() - LaunchGrace;
@@ -1442,7 +1443,8 @@ public sealed class Autopilot : IHostAutomation
         Announce();
         await PumpAsync(ct);
         return CommandResult.Ok($"Saved: {limits.MaxStart} Start, {limits.MaxLong} Long and {limits.MaxAuto} Auto agent slots, {limits.MaxHeavyJobs} builds or test runs at once, "
-            + (limits.DailySpendLimit > 0 ? $"and {SessionCard.Money(limits.DailySpendLimit)} a day." : "and no daily spend limit."));
+            + (limits.DailySpendLimit > 0 ? $"and {SessionCard.Money(limits.DailySpendLimit)} a day." : "and no daily spend limit.")
+            + FolderPools.SavedText(limits));
     }
 
     /// <summary>Work you started by hand: now when an agent slot is free, else it waits for one.</summary>
