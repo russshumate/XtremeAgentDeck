@@ -734,10 +734,7 @@ public sealed class Autopilot : IHostAutomation
         if (queued.Mode == NewWorkAction.WaitForYou)
         {
             // Started by hand (and maybe queued first): the audit log has the command already.
-            if (queued.ItemId == "")
-            {
-                await RememberAsync(new AutopilotEvent(now, AutopilotEvent.Started, "", queued.Title, $"Started what you asked for, on {result.Branch}."), ct);
-            }
+            await RememberAsync(new AutopilotEvent(now, AutopilotEvent.Started, queued.Key, queued.Title, $"Started what you asked for, on {result.Branch}."), ct);
 
             _engine.Republish();
             return new CommandResult(true, result.Message);
@@ -1613,6 +1610,60 @@ public sealed class Autopilot : IHostAutomation
         return result;
     }
 
+    /// <summary>
+    /// Starts work you asked for on a ticket, the way Start work on a feed item does, now or when a Start slot frees up:
+    /// the ticket is the task (after its repository's instructions, when it has any), in a branch named after its key.
+    /// The item is marked dealt with first, so a trigger rule that matches it (its auto-start label) doesn't start it twice.
+    /// </summary>
+    public async ValueTask<CommandResult> StartOnAsync(FeedItem item, string repository, CancellationToken ct)
+    {
+        var folder = (repository ?? "").Trim();
+        var request = HandRequestFor(item, folder, folder.Length > 0 ? await RepositoryAsync(folder, ct) : null);
+        if (folder.Length == 0)
+        {
+            var refused = await _engine.Starter.StartAsync(request, ct);
+            return new CommandResult(refused.Succeeded, refused.Message);
+        }
+
+        var work = new QueuedWork(Guid.NewGuid().ToString("N")[..8], folder, request.Task, request.Branch ?? "", item.Title, Time.GetUtcNow())
+        {
+            ItemId = item.Id,
+            Key = item.Key,
+            Url = item.Url,
+            Mode = NewWorkAction.WaitForYou,
+            Use = request.Use,
+        };
+        CommandResult result;
+        await _acting.WaitAsync(ct);
+        try
+        {
+            await HandledAsync(item, null, ct);
+            result = await StartOrQueueAsync(work, ct);
+        }
+        finally
+        {
+            _acting.Release();
+        }
+
+        await PumpIfAskedAsync(ct);
+        return result;
+    }
+
+    /// <summary>
+    /// The task for work you start on a ticket: the ticket, with its link back, in a branch named after its key; the
+    /// repository owner's rules come first when the repository has instructions. Someone asked for it, so it carries
+    /// none of the unattended rules.
+    /// </summary>
+    public static NewSessionRequest HandRequestFor(FeedItem item, string repository, RepositorySetup? setup = null)
+    {
+        var work = WorkLink.TaskFor(item.KeyText.Length > 0 ? item.KeyText : item.Key, item.Title, item.Body, item.Url);
+        var first = OwnerRulesFor(setup) is { Length: > 0 } rules ? rules + "\n\n" : "";
+        return new NewSessionRequest(repository, first + work, WorkLink.BranchFor(item.Key, item.Title)) { Use = BranchUse.NewName };
+    }
+
+    /// <summary>The label a ticket filed with "Start an agent on it" also gets; blank for none.</summary>
+    public string AutoStartLabel => Triggers.AutoStartLabelText;
+
     /// <summary>Your go-ahead for a summary: the agent carries on with the next step it suggested.</summary>
     private async ValueTask<CommandResult> GoAheadAsync(string sessionId, CancellationToken ct)
     {
@@ -1660,6 +1711,7 @@ public sealed class Autopilot : IHostAutomation
                 // Pauses are the host's to keep; only resuming clears them.
                 PausedBy = _triggers.PausedBy,
                 PausedAt = _triggers.PausedAt,
+                AutoStartLabel = wanted.AutoStartLabelText,
             };
             _triggers = saved;
         }

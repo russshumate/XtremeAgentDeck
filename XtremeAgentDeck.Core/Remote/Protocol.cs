@@ -220,6 +220,7 @@ public sealed record CommandRequest(int RequestId, HostCommand Command) : Compan
 [JsonDerivedType(typeof(TidyUpCommand), "tidy-up")]
 [JsonDerivedType(typeof(SaveHousekeepingCommand), "save-housekeeping")]
 [JsonDerivedType(typeof(CreateTicketCommand), "create-ticket")]
+[JsonDerivedType(typeof(NewTicketCommand), "new-ticket")]
 public abstract record HostCommand
 {
     /// <summary>The session it acts on, if one.</summary>
@@ -298,6 +299,17 @@ public sealed record CreateTicketCommand(string Session, TicketDraft Draft) : Ho
 {
     public override string? SessionId => Session;
     public override string Summary => "Created a ticket";
+}
+
+/// <summary>
+/// Files a new ticket from the Feed, with no session behind it. With <paramref name="StartAgent"/> the host then starts
+/// work on it at once, the way Start work on a feed item does: a branch and worktree of its own in
+/// <paramref name="Repository"/>, a Start slot (or a wait for one), and the ticket moved to In Progress. It also gets
+/// the auto-start label set in the Autopilot's settings, when one is set.
+/// </summary>
+public sealed record NewTicketCommand(TicketDraft Draft, bool StartAgent = false, string Repository = "") : HostCommand
+{
+    public override string Summary => StartAgent ? "Created a ticket and started work on it" : "Created a ticket";
 }
 
 /// <summary>A command for the host's autopilot: triggers, limits, guardrails and the work it follows.</summary>

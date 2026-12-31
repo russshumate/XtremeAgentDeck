@@ -231,6 +231,15 @@ public sealed record TriggerSettings
     /// <summary>True when something paused the triggers until you resume them.</summary>
     public bool IsPaused => PausedBy.Length > 0;
 
+    /// <summary>
+    /// The label a ticket filed with "Start an agent on it" also gets, so trigger rules treat it the same way whoever
+    /// files it; blank (the default) for none.
+    /// </summary>
+    public string AutoStartLabel { get; init; } = "";
+
+    /// <summary>The auto-start label, tidied: one label, no spaces; blank for none.</summary>
+    public string AutoStartLabelText => Board.TicketDraft.ParseLabels(AutoStartLabel).FirstOrDefault() ?? "";
+
     /// <summary>The first enabled rule that matches the item, or wait for you.</summary>
     public TriggerDecision Decide(FeedItem item) =>
         Rules.FirstOrDefault(r => r.Matches(item)) is { } rule ? new(rule.Action, rule) : TriggerDecision.WaitForYou;

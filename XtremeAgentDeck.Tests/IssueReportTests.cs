@@ -69,7 +69,8 @@ public class IssueReportTests
         var report = new IssueReport("Feed shows a ticket twice", "I opened the feed.\n\nDECK-26 was there twice.", "1.2.3", "Board", ["10:00 Info Feed: fetched"]);
         var filed = await hub.FileIssueAsync(report, CancellationToken.None);
 
-        filed.Should().Be(new IssueFiled(true, "Filed DECK-77. It shows in the feed, ready to start work on.", "DECK-77", "https://example.atlassian.net/browse/DECK-77"));
+        filed.Should().Be(new IssueFiled(true, "Filed DECK-77. It shows in the feed, ready to start work on.", "DECK-77", "https://example.atlassian.net/browse/DECK-77") { Source = "jira" },
+            "the hub says which source filed it, so starting work on it finds the ticket by the id the feed will know it by");
         var fields = created.Single().GetProperty("fields");
         fields.GetProperty("project").GetProperty("key").GetString().Should().Be("DECK");
         fields.GetProperty("issuetype").GetProperty("name").GetString().Should().Be("Bug");

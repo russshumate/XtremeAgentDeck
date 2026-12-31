@@ -78,7 +78,11 @@ public sealed record IssueReport(string Summary, string WhatHappened, string App
 
 /// <summary>How filing a report went.</summary>
 /// <param name="Key">The new ticket's key, when it was filed.</param>
-public sealed record IssueFiled(bool Succeeded, string Message, string Key = "", string Url = "");
+public sealed record IssueFiled(bool Succeeded, string Message, string Key = "", string Url = "")
+{
+    /// <summary>The id of the source that filed it, as its feed items' ids start; blank when unknown.</summary>
+    public string Source { get; init; } = "";
+}
 
 /// <summary>
 /// A source that can file a ticket: a problem with the app in the app's own project, or a session's work in the

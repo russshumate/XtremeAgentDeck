@@ -107,6 +107,15 @@ public interface IHostAutomation
     /// <summary>Starts a session you asked for, now or when an agent slot frees up.</summary>
     ValueTask<CommandResult> StartAsync(NewSessionRequest request, CancellationToken ct);
 
+    /// <summary>
+    /// Starts work you asked for on a ticket, as Start work on a feed item does, now or when a Start slot frees up.
+    /// </summary>
+    ValueTask<CommandResult> StartOnAsync(Feed.FeedItem item, string repository, CancellationToken ct) =>
+        StartAsync(Automation.Autopilot.HandRequestFor(item, repository), ct);
+
+    /// <summary>The label a ticket filed with "Start an agent on it" also gets, from the trigger settings; blank for none.</summary>
+    string AutoStartLabel => "";
+
     /// <summary>What a finished session changed and where its pull request stands, for review; null when there is nothing to review.</summary>
     ValueTask<Automation.ReviewData?> ReviewAsync(SessionCard card, CancellationToken ct);
 
@@ -192,6 +201,12 @@ public sealed class HostEngine
     /// host has no source that files tickets.
     /// </summary>
     public Func<Feed.IssueReport, CancellationToken, ValueTask<Feed.IssueFiled>>? FileTicket { get; set; }
+
+    /// <summary>
+    /// Tells a ticket's source that work on it started (Jira moves it to In Progress); null when the source can't track
+    /// that. None when the host has no ticket source.
+    /// </summary>
+    public Func<Feed.FeedItem, CancellationToken, ValueTask<Feed.WorkStarted?>>? MarkTicketStarted { get; set; }
 
     /// <summary>
     /// Where the host keeps the tickets made from sessions, so every device's card shows them. None keeps them in
@@ -698,6 +713,7 @@ public sealed class HostEngine
             DecideCommand d => d.Message ?? "",
             PauseCommand p => p.Note ?? "",
             CreateTicketCommand t => result.Key.Length > 0 ? $"{result.Key}: {t.Draft.Title}" : t.Draft.Title,
+            NewTicketCommand t => result.Key.Length > 0 ? $"{result.Key}: {t.Draft?.Title}" : t.Draft?.Title ?? "",
             _ => "",
         };
         await LogAsync(device, command.Summary, logged, detail, result.Succeeded);
@@ -735,6 +751,7 @@ public sealed class HostEngine
             PauseCommand pause => await SetPauseAsync(pause.Session, pause.Note, true, ct),
             ResumeCommand resume => await SetPauseAsync(resume.Session, null, false, ct),
             CreateTicketCommand create => await CreateTicketAsync(create.Session, create.Draft, ct),
+            NewTicketCommand created => await NewTicketAsync(created, ct),
             AutomationCommand automation when Automation is { } autopilot => await autopilot.ExecuteAsync(device, automation, ct),
             AutomationCommand => CommandResult.Failed("This host doesn't run triggers."),
             _ => CommandResult.Failed("The host doesn't know that command."),
@@ -816,6 +833,77 @@ public sealed class HostEngine
         }
 
         return new CommandResult(true, filed.Message, filed.Key, filed.Url);
+    }
+
+    /// <summary>
+    /// Files a new ticket from the Feed, masked like anything that leaves the desktop. With "Start an agent on it", it
+    /// gets the auto-start label when one is set, then work starts on it the way Start work on a feed item does: its own
+    /// branch and worktree, a Start slot or a wait for one, and the ticket moved to In Progress.
+    /// </summary>
+    private async ValueTask<CommandResult> NewTicketAsync(NewTicketCommand command, CancellationToken ct)
+    {
+        var draft = command.Draft;
+        if (draft is null || string.IsNullOrWhiteSpace(draft.Title))
+        {
+            return CommandResult.Failed("Give the ticket a summary.");
+        }
+
+        var repository = (command.Repository ?? "").Trim();
+        if (command.StartAgent && repository.Length == 0)
+        {
+            // Asked before anything is filed, so a missing folder never leaves a ticket nobody works on.
+            return CommandResult.Failed("Pick the repository the agent works in.");
+        }
+
+        if (FileTicket is not { } file)
+        {
+            return CommandResult.Failed("This host has no ticket source to create tickets with. Connect Jira in Settings > Connections.");
+        }
+
+        if (command.StartAgent && Automation?.AutoStartLabel is { Length: > 0 } label)
+        {
+            draft = draft.AddingLabel(label);
+        }
+
+        var report = draft.ToReport(Masker);
+        var filed = await file(report, ct);
+        if (!filed.Succeeded || filed.Key.Length == 0)
+        {
+            return CommandResult.Failed(filed.Message.Length > 0 ? filed.Message : "The ticket wasn't created.");
+        }
+
+        if (!command.StartAgent)
+        {
+            return new CommandResult(true, $"{filed.Message} It shows in the Feed.", filed.Key, filed.Url);
+        }
+
+        // The ticket as the feed will list it: the masked text is what the agent gets.
+        var item = new TicketDraft(report.Title, report.WhatHappened, report.Project, report.IssueType, report.Labels ?? [])
+            .AsFeedItem(filed.Source, filed.Key, filed.Url, Time.GetUtcNow());
+        CommandResult started;
+        if (Automation is { } automation)
+        {
+            started = await automation.StartOnAsync(item, repository, ct);
+        }
+        else
+        {
+            var result = await _starter.StartAsync(XtremeAgentDeck.Core.Automation.Autopilot.HandRequestFor(item, repository), ct);
+            started = new CommandResult(result.Succeeded, result.Message);
+        }
+
+        if (!started.Succeeded)
+        {
+            // The ticket is there all the same: it waits in the Feed, where Start work can try again.
+            return new CommandResult(true, $"{filed.Message} Work didn't start: {started.Message}", filed.Key, filed.Url);
+        }
+
+        var message = $"{filed.Message} {started.Message}";
+        if (MarkTicketStarted is { } mark && await mark(item, ct) is { } moved)
+        {
+            message = $"{message} {moved.Message}";
+        }
+
+        return new CommandResult(true, message, filed.Key, filed.Url);
     }
 
     private async ValueTask<CommandResult> Start(StartCommand start, CancellationToken ct)

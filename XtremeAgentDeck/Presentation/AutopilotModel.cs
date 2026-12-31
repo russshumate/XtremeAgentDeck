@@ -305,6 +305,31 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
     public async ValueTask RemoveRule(string id, CancellationToken ct) =>
         await Send(new SaveTriggersCommand(Latest.Triggers.WithoutRule(id)), ct);
 
+    /// <summary>
+    /// The label a ticket filed from the Feed with "Start an agent on it" also gets, so trigger rules treat it the same
+    /// way whoever files it; blank for none.
+    /// </summary>
+    public IState<string> AutoStartLabel => State<string>.Value(this, () => Latest.Triggers.AutoStartLabel);
+
+    /// <summary>The auto-start label as saved, in a line.</summary>
+    public IFeed<string> AutoStartLabelText => StateNow.Select(s => AutoStartText(s.Triggers.AutoStartLabelText));
+
+    private static string AutoStartText(string label) => label.Length > 0
+        ? $"Tickets filed with “Start an agent on it” also get the label {label}."
+        : "Tickets filed with “Start an agent on it” get no extra label.";
+
+    /// <summary>Saves the auto-start label with the trigger settings, on the host.</summary>
+    public async ValueTask SaveAutoStartLabel(CancellationToken ct)
+    {
+        var wanted = Latest.Triggers with { AutoStartLabel = await AutoStartLabel ?? "" };
+        var result = await Runtime.Link.SendAsync(new SaveTriggersCommand(wanted), ct);
+        await Message.UpdateAsync(_ => result.Succeeded ? AutoStartText(wanted.AutoStartLabelText) : result.Message, ct);
+        if (result.Succeeded)
+        {
+            await AutoStartLabel.UpdateAsync(_ => wanted.AutoStartLabelText, ct);
+        }
+    }
+
     /// <summary>Turns one rule off, or on again, keeping it.</summary>
     public async ValueTask ToggleRule(string id, CancellationToken ct)
     {

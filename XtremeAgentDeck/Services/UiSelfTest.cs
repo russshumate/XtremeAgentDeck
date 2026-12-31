@@ -906,23 +906,20 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("Settings opens and goes back", async () =>
         {
-            Invoke("SettingsButton");
-            await WaitFor(() => Find("SettingsBackButton").Any(), "Settings");
             // The back command arrives with the page's DataContext, a moment after the button appears.
-            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings to be ready");
+            await OpenPageAsync("SettingsButton", "SettingsBackButton", "Settings to be ready");
             await WaitFor(() => IsShown("OutlookConnection") && IsShown("SignInOutlookButton"), "the Outlook connection, ready to sign in");
             // The connections' state is read a moment after the page shows.
             await WaitFor(() => Text("OutlookStatus").Contains("Not connected", StringComparison.Ordinal), "Outlook not connected");
             Same(IsShown("TeamFolderBox") && IsShown("SaveTeamButton"), true, "the teammates' messages folder in Settings");
             await WaitFor(() => Text("GitHubStatus").Contains("Not connected", StringComparison.Ordinal), "GitHub not connected");
             // Devices: a code for one of your own devices, or a read-only one for a teammate.
-            Invoke("OpenDevicesButton");
+            await OpenPageAsync("OpenDevicesButton", "DevicesBackButton", "Devices to open");
             await WaitFor(() => IsShown("StartViewerPairingButton") && One<Button>("StartViewerPairingButton").Command is { } c && c.CanExecute(null), "Devices, ready");
             await WaitFor(() => Text("SharedScopeText").StartsWith("Shares every session", StringComparison.Ordinal), "what is shared");
             await WaitFor(() => One<Button>("DevicesBackButton").Command is { } back && back.CanExecute(null), "Devices to be ready to go back");
             await GoBackAsync("DevicesBackButton", SettingsAgain, "Settings again");
-            Invoke("SettingsBackButton");
-            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+            await GoBackAsync("SettingsBackButton", () => Find("BoardSummary").Any(), "the board");
         });
 
         await Check("Settings follow the system's high contrast and reduce-motion settings, and can turn less motion on", async () =>
@@ -1175,6 +1172,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             Invoke("PopOutFeedButton");
             await WaitFor(() => pops.Open.ContainsKey("feed") && !IsShown("FeedPanel"), "the feed in a window of its own");
             await WaitFor(() => In(pops.Open["feed"]).OfType<ItemsControl>().Any(i => AutomationProperties.GetAutomationId(i) == "FeedItems" && i.Items.Count > 0), "the feed's items there");
+            await WaitFor(() => In(pops.Open["feed"]).OfType<Button>().Any(b => AutomationProperties.GetAutomationId(b) == "FeedNewTicketButton" && IsVisible(b)), "New ticket in the popped-out feed");
 
             var titles = VisibleCards().Select(b => ((CardView)b.DataContext).Title).Distinct().Take(2).ToList();
             InvokeCard(titles[0]);
@@ -1471,6 +1469,95 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await Shot("card-shows-new-ticket");
         });
 
+        await Check("New ticket in the Feed files a ticket that shows in the Feed, and with \u201CStart an agent on it\u201D a session starts on it", async () =>
+        {
+            // The same form as from a card, blank, at the top of the Feed.
+            await WaitFor(() => Find("FeedNewTicketButton").OfType<Button>().FirstOrDefault(IsVisible) is { Command: { } c } && c.CanExecute(null), "the Feed's New ticket button");
+            var pressed = DateTime.MinValue;
+            await WaitFor(() =>
+            {
+                if (IsShown("FeedTicketForm") && Text("TicketFormHeading") == "New ticket")
+                {
+                    return true;
+                }
+
+                // A slow runner can lose the press while the board settles: press again every 3 s until the form opens.
+                if (DateTime.UtcNow - pressed > TimeSpan.FromSeconds(3))
+                {
+                    pressed = DateTime.UtcNow;
+                    Press(Find("FeedNewTicketButton").OfType<Button>().First(IsVisible));
+                }
+
+                return false;
+            }, "the blank ticket form in the Feed");
+            Same(One<TextBox>("TicketTitleBox").Text, "", "as the summary: the form is blank");
+            Same(One<CheckBox>("TicketStartAgentBox").IsChecked, false, "for Start an agent on it, to begin with");
+
+            // Choice off: the ticket is filed with its labels, and shows in the Feed below the form.
+            One<TextBox>("TicketTitleBox").Text = "Show the build time on each card";
+            One<TextBox>("TicketLabelsBox").Text = "triage";
+            await WaitFor(() => Text("TicketLabelsPreview") == "Labels: triage", "the label to read as typed");
+            await Shot("feed-new-ticket-form", "TicketLabelsBox");
+            await WaitFor(() => One<Button>("FileTicketButton") is { Command: { } f } && f.CanExecute(null), "Create to be ready");
+            Invoke("FileTicketButton");
+            await WaitFor(() => Text("TicketMessage").EndsWith("It shows in the Feed.", StringComparison.Ordinal) && IsShown("TicketCreatedLink"), "the ticket to be filed");
+            var filed = AutomationProperties.GetName(One<HyperlinkButton>("TicketCreatedLink"));
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().Any(i => i.Key == filed && i.Labels.SequenceEqual(["triage"])), $"{filed} in the Feed with its label");
+            Same(VisibleCards().Any(b => b.DataContext is CardView { Title: "Show the build time on each card" }), false, "a session for the ticket filed with the choice off");
+            await Shot("feed-new-ticket-filed", "TicketMessage");
+
+            // Choice on: once it's filed, a session starts on it at once, in its own branch, and its card links to it.
+            await WaitFor(() => One<TextBox>("TicketTitleBox").Text == "", "the form to be ready for the next ticket");
+            One<TextBox>("TicketTitleBox").Text = "Show the spend on each card";
+            One<CheckBox>("TicketStartAgentBox").IsChecked = true;
+            await WaitFor(() => IsShown("TicketRepositoryBox") && IsShown("TicketStartAgentText"), "the repository the agent works in");
+            if (One<TextBox>("TicketRepositoryBox").Text.Length == 0)
+            {
+                One<TextBox>("TicketRepositoryBox").Text = "~/code/agent-deck";
+            }
+
+            await WaitFor(() => One<TextBox>("TicketTitleBox").Text == "Show the spend on each card", "the summary to stay as typed");
+            await Shot("feed-new-ticket-start-agent", "TicketStartAgentBox");
+            await WaitFor(() => One<Button>("FileTicketButton") is { Command: { } f } && f.CanExecute(null), "Create to be ready again");
+            Invoke("FileTicketButton");
+            await WaitFor(() => Text("TicketMessage").Contains("Started on agent/", StringComparison.Ordinal) && IsShown("TicketCreatedLink")
+                && AutomationProperties.GetName(One<HyperlinkButton>("TicketCreatedLink")) != filed, "the ticket to be filed and work to start");
+            var started = AutomationProperties.GetName(One<HyperlinkButton>("TicketCreatedLink"));
+            Expect(Text("TicketMessage"), $"agent/{started.ToLowerInvariant()}-show-the-spend-on-each-card");
+            await WaitFor(() => VisibleCards().Any(b => b.DataContext is CardView { Title: "Show the spend on each card" } card && card.Tickets.Any(t => t.Key == started)),
+                $"a session's card for {started}, linked to it");
+            await Shot("feed-new-ticket-started-message", "TicketMessage");
+            VisibleCards().First(b => b.DataContext is CardView { Title: "Show the spend on each card" })
+                .StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.3, AnimationDesired = false });
+            await Shot("feed-new-ticket-started");
+
+            Invoke("CloseTicketButton");
+            await WaitFor(() => !IsShown("FeedTicketForm"), "the form to close");
+
+            // On a phone, the button is in the Feed tab's header too, and opens the same form.
+            await ResizeAsync(420, 860);
+            await WaitFor(() => IsShown("FeedTabButton"), "the Feed tab");
+            await WaitFor(() =>
+            {
+                if (IsShown("PhoneFeedPanel"))
+                {
+                    return true;
+                }
+
+                Invoke("FeedTabButton");
+                return false;
+            }, "the Feed on a phone");
+            await WaitFor(() => Find("FeedNewTicketButton").OfType<Button>().Any(IsVisible), "New ticket in the Feed on a phone");
+            Press(Find("FeedNewTicketButton").OfType<Button>().First(IsVisible));
+            await WaitFor(() => IsShown("FeedTicketForm") && IsShown("TicketTitleBox"), "the form on a phone");
+            await Shot("feed-new-ticket-phone", "TicketTitleBox");
+            Invoke("CloseTicketButton");
+            await WaitFor(() => !IsShown("FeedTicketForm"), "the form to close on a phone");
+            Invoke("BoardTabButton");
+            await ResizeAsync(1440, 900);
+            await WaitFor(() => IsShown("WideBoard") && IsShown("FeedPanel"), "the wide board with the Feed beside it");
+        });
+
         await Check("The kill switch stops every agent and pauses triggers until you resume them", async () =>
         {
             Invoke("StopAllButton");
@@ -1595,30 +1682,28 @@ public sealed class UiSelfTest(Window window, string reportPath)
                 NoNameless(open.Replace("Button", "", StringComparison.Ordinal));
                 if (open == "SettingsButton")
                 {
-                    Invoke("OpenDevicesButton");
-                    await WaitFor(() => One<Button>("DevicesBackButton").Command is { } d && d.CanExecute(null), "Devices to be ready");
+                    await OpenPageAsync("OpenDevicesButton", "DevicesBackButton", "Devices to be ready");
                     NoNameless("Devices");
                     await GoBackAsync("DevicesBackButton", SettingsAgain, "Settings again");
                 }
 
-                Invoke(back);
-                await WaitFor(() => Find("BoardSummary").Any(), "the board");
+                // Pressed again until the board shows: a slow runner can lose the press while the page settles.
+                await GoBackAsync(back, () => Find("BoardSummary").Any(), "the board");
             }
         });
 
         await Check("A new version is found from Settings, and the board offers to restart into it", async () =>
         {
             Same(IsShown("RestartToUpdateButton"), false, "nothing to restart for yet");
-            Invoke("SettingsButton");
+            await OpenPageAsync("SettingsButton", "SettingsBackButton", "Settings to be ready");
             await WaitFor(() => Find("CheckForUpdatesButton").OfType<Button>().FirstOrDefault()?.Command is { } c && c.CanExecute(null), "Settings, ready to look for a new version");
             Expect(Text("VersionText"), "XtremeAgentDeck ");
             await WaitFor(() => Text("UpdateText") == "You have the newest version.", "the look at start to have found nothing");
             Invoke("CheckForUpdatesButton");
             await WaitFor(() => Text("UpdateText").StartsWith("Version 9.9.9 is ready.", StringComparison.Ordinal) && IsShown("SettingsRestartToUpdateButton"), "the new version");
             await Shot("settings-new-version-ready", "AboutSection");
-            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings to be ready to go back");
-            Invoke("SettingsBackButton");
-            await WaitFor(() => Find("BoardSummary").Any() && IsShown("RestartToUpdateButton"), "the board, offering to restart");
+            await GoBackAsync("SettingsBackButton", () => Find("BoardSummary").Any(), "the board");
+            await WaitFor(() => IsShown("RestartToUpdateButton"), "the board, offering to restart");
             await Shot("restart-to-update");
             await WaitFor(() => One<Button>("RestartToUpdateButton").Command is { } r && r.CanExecute(null), "Restart to update to be ready");
             Invoke("RestartToUpdateButton");
