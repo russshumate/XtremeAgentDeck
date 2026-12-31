@@ -572,7 +572,20 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Text("NotificationCount") == "3" && IsShown("NotificationNewBadge"), "the count, marked new");
             await ExpectNothingCovered("folded at the bottom");
             await Shot("notification-dock-folded-bottom");
-            var saved = await board.Settings.LoadAsync(NotificationDockSettings.Section, new NotificationDockSettings(), CancellationToken.None);
+            // The dock saves in the background; on a slow machine the save can land after the strip shows.
+            var saved = new NotificationDockSettings();
+            var until = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+            while (DateTime.UtcNow < until)
+            {
+                saved = await board.Settings.LoadAsync(NotificationDockSettings.Section, new NotificationDockSettings(), CancellationToken.None);
+                if (saved.Edge == NotificationDockSettings.Bottom && !saved.Expanded)
+                {
+                    break;
+                }
+
+                await Task.Delay(100);
+            }
+
             Same((saved.Edge, saved.Expanded), (NotificationDockSettings.Bottom, false), "dock edge and state kept in the settings");
 
             Invoke("NotificationDockExpandButton");
