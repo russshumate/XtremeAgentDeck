@@ -373,6 +373,10 @@ public sealed class FeedHub
         try
         {
             result = await filer.FileAsync(report, ct);
+            if (filer is IFeedSource source)
+            {
+                result = result with { Source = source.Id };
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

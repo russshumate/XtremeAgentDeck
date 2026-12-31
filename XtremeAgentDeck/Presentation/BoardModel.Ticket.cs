@@ -15,6 +15,32 @@ public partial record BoardModel
     /// <summary>True while the conversation shows in the details: the form takes its place while it is open.</summary>
     public IFeed<bool> TicketFormClosed => TicketFormOpen.Select(open => !open);
 
+    /// <summary>What the form is for while it shows in the Feed: a new ticket, with no session behind it.</summary>
+    public const string FeedForm = "feed:new";
+
+    /// <summary>True while the form shows in the Feed, blank, for a new ticket.</summary>
+    public IFeed<bool> TicketFromFeed => TicketFormFor.Select(f => f == FeedForm);
+
+    /// <summary>True while the Feed's items show without the form above them.</summary>
+    public IFeed<bool> FeedTicketFormClosed => TicketFormFor.Select(f => f != FeedForm);
+
+    /// <summary>The form's heading: a new ticket from the Feed, or one made from a session.</summary>
+    public IFeed<string> TicketFormHeading => TicketFormFor.Select(f => f == FeedForm ? "New ticket" : "Create a ticket");
+
+    /// <summary>True to start an agent on the ticket as soon as it is filed, as Start work on a feed item does.</summary>
+    public IState<bool> TicketStartAgent => State<bool>.Value(this, () => false);
+
+    /// <summary>The repository the agent works in, when one starts on the new ticket.</summary>
+    public IState<string> TicketRepository => State<string>.Value(this, () => "");
+
+    /// <summary>True when the repository box shows: in the Feed's form, with "Start an agent on it" chosen.</summary>
+    public IFeed<bool> TicketShowsRepository => Feed.Combine(TicketFromFeed, TicketStartAgent).Select(x => x.Item1 && x.Item2);
+
+    /// <summary>What "Start an agent on it" does, with the auto-start label the host adds, when one is set.</summary>
+    public IFeed<string> TicketStartAgentText => AutopilotNow.Select(a => a.Triggers.AutoStartLabelText is { Length: > 0 } label
+        ? $"Once it's filed, an agent starts on it in a branch and worktree of its own, and it moves to In Progress. It also gets the label {label}."
+        : "Once it's filed, an agent starts on it in a branch and worktree of its own, and it moves to In Progress.");
+
     /// <summary>The ticket's summary.</summary>
     public IState<string> TicketTitle => State<string>.Value(this, () => "");
 
@@ -119,6 +145,34 @@ public partial record BoardModel
         await TicketFormFor.UpdateAsync(_ => id, ct);
     }
 
+    /// <summary>
+    /// Opens the form in the Feed, blank, for a new ticket: the scope's project and the default labels to start with,
+    /// and the repository Start work would use, for when an agent starts on it.
+    /// </summary>
+    public async ValueTask OpenFeedTicketForm(CancellationToken ct)
+    {
+        // The Feed steps aside while a card's details are open: they close, so the form shows.
+        await CloseDetails(ct);
+        var scope = await Scope;
+        var project = scope is { IsAll: false } && scope.KeyPrefixes.FirstOrDefault() is { } prefix ? prefix.TrimEnd('-') : "";
+        var settings = await TicketLabelSettings ?? new TicketSettings();
+        var draft = TicketDraft.Blank(project, settings.DefaultLabels);
+        var repository = scope?.Repositories.FirstOrDefault() is { Length: > 0 } scoped
+            ? BoardScope.Expand(scoped)
+            : await NewRepository is { Length: > 0 } typed ? typed : (await Repositories)?.FirstOrDefault() ?? "";
+        await TicketTitle.UpdateAsync(_ => draft.Title, ct);
+        await TicketDescription.UpdateAsync(_ => draft.Description, ct);
+        await TicketProject.UpdateAsync(_ => draft.Project, ct);
+        await TicketIssueType.UpdateAsync(_ => draft.IssueType, ct);
+        await TicketLabels.UpdateAsync(_ => TicketDraft.LabelsText(draft.Labels), ct);
+        await TicketStartAgent.UpdateAsync(_ => false, ct);
+        await TicketRepository.UpdateAsync(_ => repository, ct);
+        await TicketMessage.UpdateAsync(_ => "", ct);
+        await TicketCreatedKey.UpdateAsync(_ => "", ct);
+        await TicketCreatedUrl.UpdateAsync(_ => "", ct);
+        await TicketFormFor.UpdateAsync(_ => FeedForm, ct);
+    }
+
     /// <summary>Closes the form.</summary>
     public async ValueTask CloseTicketForm(CancellationToken ct) => await TicketFormFor.UpdateAsync(_ => "", ct);
 
@@ -167,9 +221,20 @@ public partial record BoardModel
 
         var labels = TicketDraft.ParseLabels(await TicketLabels);
         var draft = new TicketDraft(title, await TicketDescription ?? "", await TicketProject ?? "", await TicketIssueType ?? "", labels);
-        await TicketMessage.UpdateAsync(_ => "Creating…", ct);
+        var fromFeed = id == FeedForm;
+        var startAgent = fromFeed && await TicketStartAgent;
+        var repository = (await TicketRepository ?? "").Trim();
+        if (startAgent && repository.Length == 0)
+        {
+            await TicketMessage.UpdateAsync(_ => "Pick the repository the agent works in.", ct);
+            return;
+        }
+
+        await TicketMessage.UpdateAsync(_ => startAgent ? "Creating, then starting an agent on it…" : "Creating…", ct);
         await TicketCreatedKey.UpdateAsync(_ => "", ct);
-        var result = await Runtime.Link.SendAsync(new CreateTicketCommand(id, draft), ct);
+        // From the Feed there is no session: the host files it, and starts the work too when asked.
+        HostCommand command = fromFeed ? new NewTicketCommand(draft, startAgent, repository) : new CreateTicketCommand(id, draft);
+        var result = await Runtime.Link.SendAsync(command, ct);
         if (!result.Succeeded)
         {
             await TicketMessage.UpdateAsync(_ => result.Message, ct);
@@ -181,6 +246,15 @@ public partial record BoardModel
         await Settings.SaveAsync(TicketSettings.Section, settings, ct);
         await TicketCreatedUrl.UpdateAsync(_ => result.Url, ct);
         await TicketCreatedKey.UpdateAsync(_ => result.Key, ct);
+        if (fromFeed)
+        {
+            // Ready for the next one: the summary and text go, the project, type and labels stay.
+            await TicketTitle.UpdateAsync(_ => "", ct);
+            await TicketDescription.UpdateAsync(_ => "", ct);
+            await TicketMessage.UpdateAsync(_ => result.Message, ct);
+            return;
+        }
+
         await TicketMessage.UpdateAsync(_ => $"{result.Message} It shows on the card.", ct);
     }
 }

@@ -129,6 +129,20 @@
                          AutomationProperties.AutomationId="NewRuleText" />
               <Button Command="{Binding AddRule}" Content="Add rule" Style="{StaticResource AccentButtonStyle}"
                       AutomationProperties.AutomationId="AddRuleButton" />
+
+              <!-- The label a ticket filed with "Start an agent on it" also gets, so the rules treat it alike whoever files it. -->
+              <TextBlock Text="Auto-start label" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,0" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBox Header="Label for tickets filed with &#x201C;Start an agent on it&#x201D; (blank: none)"
+                         PlaceholderText="such as agent-ok"
+                         Text="{Binding AutoStartLabel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Auto-start label"
+                         AutomationProperties.AutomationId="AutoStartLabelBox" />
+                <Button Grid.Column="1" VerticalAlignment="Bottom" Content="Save label" Command="{Binding SaveAutoStartLabel}"
+                        AutomationProperties.AutomationId="SaveAutoStartLabelButton" />
+              </Grid>
+              <TextBlock Text="{Binding AutoStartLabelText}" Style="{StaticResource Explain}" TextWrapping="Wrap"
+                         AutomationProperties.AutomationId="AutoStartLabelText" />
             </StackPanel>
           </Border>
         </StackPanel>

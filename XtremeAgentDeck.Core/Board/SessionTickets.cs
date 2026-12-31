@@ -152,6 +152,29 @@ public sealed partial record TicketDraft(string Title, string Description, strin
         return new TicketDraft(title.Length > 250 ? title[..250] : title, string.Join("\n\n", parts), project.Trim().ToUpperInvariant(), DefaultIssueType, ParseLabels(string.Join(' ', labels)));
     }
 
+    /// <summary>A blank draft, for a new ticket from the Feed: no session to fill it in from, only the labels to start with.</summary>
+    public static TicketDraft Blank(string project, IEnumerable<string> labels) =>
+        new("", "", project.Trim().ToUpperInvariant(), DefaultIssueType, ParseLabels(string.Join(' ', labels)));
+
+    /// <summary>The draft with one more label, unless it has it already; the same draft for a blank label.</summary>
+    public TicketDraft AddingLabel(string label) =>
+        ParseLabels(label).FirstOrDefault() is { } one && !Labels.Contains(one, StringComparer.OrdinalIgnoreCase)
+            ? this with { Labels = Labels.Add(one) }
+            : this;
+
+    /// <summary>
+    /// The new ticket as a feed item, before its source lists it: what starting work on it needs (its key, title, text,
+    /// link and labels), with the id the feed will know it by.
+    /// </summary>
+    public Feed.FeedItem AsFeedItem(string sourceId, string key, string url, DateTimeOffset at) =>
+        new(sourceId.Length > 0 ? $"{sourceId}:{key}" : key, sourceId, key, Title.Trim(), "You", at, Feed.FeedReasons.Open)
+        {
+            Url = url,
+            Body = Description.Trim(),
+            Status = "To Do",
+            Labels = Labels,
+        };
+
     /// <summary>
     /// The labels in a text: split at spaces and commas (Jira's labels have no spaces), each once, in the order
     /// typed.

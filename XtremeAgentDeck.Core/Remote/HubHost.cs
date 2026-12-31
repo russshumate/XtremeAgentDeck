@@ -70,6 +70,8 @@ public sealed class HubHost : IAsyncDisposable
             TicketLinkStore = IsSample ? null : JsonFileTicketLinkStore.ForCurrentUser(),
             // Tickets made from a session are filed here, with the host's own connection: the token never leaves it.
             FileTicket = _feed.FileIssueAsync,
+            // A ticket filed with "Start an agent on it" moves to In Progress once work starts, as with Start work.
+            MarkTicketStarted = _feed.MarkStartedAsync,
         };
         Remote = new RemoteAccess(Engine, IsSample, settings, secrets, time);
 
