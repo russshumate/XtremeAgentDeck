@@ -77,6 +77,9 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
     public ValueTask<IReadOnlyList<SessionCard>> GetSessionsAsync(CancellationToken ct) =>
         ValueTask.FromResult<IReadOnlyList<SessionCard>>([.. Made().Concat(_added).Select(c => _changes.TryGetValue(c.Id, out var change) ? change(c) : c)]);
 
+    /// <summary>The worktree of the sample session "Arrow keys move between cards", made for the folder-pattern check.</summary>
+    public const string SampleWorktree = "pool-check-keyboard";
+
     private IReadOnlyList<SessionCard> Made()
     {
         var now = time.GetUtcNow();
@@ -132,6 +135,9 @@ public sealed class SampleSessionSource(TimeProvider time) : ISessionSource, Ses
         // Made-up folders, one per project, so the details panel has one to show, and made-up costs.
         decimal[] costs = [1.84m, 0.62m, 2.10m, 0.35m, 3.05m, 1.12m, 0m, 4.40m, 2.75m, 1.30m, 0.48m, 0.96m];
         sessions = [.. sessions.Select((s, i) => s with { Folder = Path.Combine("~", "code", s.Project), Cost = costs[i % costs.Length] })];
+
+        // One works in a worktree of its own, named for the folder-pattern check: "pool-check-*" in the Limits puts it in Auto.
+        sessions = [.. sessions.Select(s => s.Id == "s4" ? s with { Folder = Path.Combine("~", "code", s.Project, ".claude", "worktrees", SampleWorktree) } : s)];
 
         // Long-lasting sessions, kept on the Shelf (see Shelved): they watch something for weeks.
         IReadOnlyList<SessionCard> lasting =

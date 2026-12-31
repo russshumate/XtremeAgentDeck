@@ -800,8 +800,8 @@ public sealed class Autopilot : IHostAutomation
     private IReadOnlySet<string> _shelvedIds = new HashSet<string>();
 
     /// <summary>
-    /// The agents running now in every pool, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (at work, or stopped
-    /// mid-turn on you; never an idle session whose process stays open), plus the ones just started that don't show on
+    /// The agents running now in every pool, by the one rule of <see cref="AgentSlots.HoldsSlot"/> (at work; never one
+    /// stopped mid-turn on you, nor an idle session whose process stays open), plus the ones just started that don't show on
     /// the board yet.
     /// </summary>
     public int RunningCount() => Enum.GetValues<SlotPool>().Sum(RunningCount);
@@ -812,8 +812,9 @@ public sealed class Autopilot : IHostAutomation
         // The engine's lock is never taken while this one is held: the engine calls in here under its own.
         var archived = Volatile.Read(ref _archivedIds);
         var shelved = Volatile.Read(ref _shelvedIds);
-        var running = _engine.Cards
-            .Select(c => c with { IsArchived = c.IsArchived || archived.Contains(c.Id), IsShelved = c.IsShelved || shelved.Contains(c.Id) })
+        var limits = Volatile.Read(ref _limits);
+        var running = FolderPools.Mark(_engine.Cards
+            .Select(c => c with { IsArchived = c.IsArchived || archived.Contains(c.Id), IsShelved = c.IsShelved || shelved.Contains(c.Id) }), limits)
             .Count(c => AgentSlots.HoldsSlot(c) && AgentSlots.PoolOf(c) == pool && !c.Id.StartsWith(PreparingPrefix, StringComparison.Ordinal));
         var onBoard = _engine.Cards.Where(c => c.Folder.Length > 0).Select(c => SameFolder(c.Folder)).ToHashSet();
         var cutoff = Time.GetUtcNow() - LaunchGrace;
@@ -1563,7 +1564,8 @@ public sealed class Autopilot : IHostAutomation
         Announce();
         await PumpAsync(ct);
         return CommandResult.Ok($"Saved: {limits.MaxStart} Start, {limits.MaxLong} Long and {limits.MaxAuto} Auto agent slots, {limits.MaxHeavyJobs} builds or test runs at once, "
-            + (limits.DailySpendLimit > 0 ? $"and {SessionCard.Money(limits.DailySpendLimit)} a day." : "and no daily spend limit."));
+            + (limits.DailySpendLimit > 0 ? $"and {SessionCard.Money(limits.DailySpendLimit)} a day." : "and no daily spend limit.")
+            + FolderPools.SavedText(limits));
     }
 
     /// <summary>Work you started by hand: now when an agent slot is free, else it waits for one.</summary>

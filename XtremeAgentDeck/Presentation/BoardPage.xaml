@@ -1324,14 +1324,12 @@
                                 AutomationProperties.AutomationId="CapacityDot"
                                 ToolTipService.ToolTip="{Binding Name}">
                           <Grid Width="11" Height="11">
-                            <!-- Free: an empty ring. Running: a filled dot. Needs you: a filled square, so the shape tells too. -->
+                            <!-- Free: an empty ring. Running: a filled dot. A session stopped on you holds no slot. -->
                             <Ellipse Visibility="{Binding IsFree, Converter={StaticResource BoolToVisibility}}"
                                      Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.5" />
                             <!-- Filled in the pool's colour, the same as its card's edge. -->
                             <controls:PoolAccent Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}"
                                                  Pool="{Binding SlotKind}" CornerRadius="5.5" />
-                            <controls:PoolAccent Visibility="{Binding NeedsYou, Converter={StaticResource BoolToVisibility}}"
-                                                 Pool="{Binding SlotKind}" CornerRadius="2" Margin="1" />
                           </Grid>
                         </Button>
                       </DataTemplate>

@@ -138,6 +138,12 @@ public sealed record SessionCard(
     /// </summary>
     public bool IsShelved { get; init; }
 
+    /// <summary>
+    /// The pool the session's folder name puts it in, by the Limits' folder patterns (<see cref="FolderPools.Mark"/>);
+    /// null when no pattern matches. The Shelf and the Autopilot's own trigger come first (<see cref="AgentSlots.PoolOf"/>).
+    /// </summary>
+    public SlotPool? FolderPool { get; init; }
+
     /// <summary>The pool of agent slots the session counts against: Start, Long or Auto (see <see cref="AgentSlots.PoolOf"/>).</summary>
     public SlotPool Pool => AgentSlots.PoolOf(this);
 
