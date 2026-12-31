@@ -1,4 +1,5 @@
 using System.Text.Json;
+using XtremeAgentDeck.Core.Feed;
 
 namespace XtremeAgentDeck.Tests;
 
@@ -18,7 +19,16 @@ public class ClaudeCodeSessionSourceTests
     }
 
     [TearDown]
-    public void TearDown() => Directory.Delete(_home, recursive: true);
+    public void TearDown()
+    {
+        // Git marks some object files read-only.
+        foreach (var file in Directory.EnumerateFiles(_home, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+
+        Directory.Delete(_home, recursive: true);
+    }
 
     [Test]
     public void Reader_takes_title_folder_branch_and_last_words()
@@ -86,6 +96,116 @@ public class ClaudeCodeSessionSourceTests
         idle.Detail.Should().Be("Here is the plan. Go ahead?");
         idle.Project.Should().Be("shop");
     }
+
+    [TestCase("merged", "idle", "Merged and done.", SessionStatus.ReadyToArchive, WaitKind.None)]
+    [TestCase("merged", "idle", "Merged. Anything else?", SessionStatus.NeedsYou, WaitKind.Question)]
+    [TestCase("merged", "waiting", "Merged and done.", SessionStatus.NeedsYou, WaitKind.Permission)]
+    [TestCase("merged", "busy", "Merged and done.", SessionStatus.Working, WaitKind.None)]
+    [TestCase("dirty", "idle", "Merged and done.", SessionStatus.NeedsYou, WaitKind.TurnEnded)]
+    [TestCase("unmerged", "idle", "Finished.", SessionStatus.NeedsYou, WaitKind.TurnEnded)]
+    [TestCase("fresh", "idle", "Here is what I think.", SessionStatus.NeedsYou, WaitKind.TurnEnded)]
+    public async Task A_running_session_is_ready_to_archive_only_when_its_own_work_is_merged(
+        string work, string live, string lastReply, SessionStatus status, WaitKind wait)
+    {
+        var repo = RepoWith(work);
+        WriteTranscript(repo, "s1", "feat/a", User("Feature A", 60), Assistant(lastReply, 50));
+        WriteLive(101, "s1", repo, null, live);
+
+        var card = (await Source(running: [101]).GetSessionsAsync(CancellationToken.None)).Single();
+
+        card.Status.Should().Be(status);
+        card.Wait.Should().Be(wait);
+        card.ProcessId.Should().Be(101, "what removes its folder must know a process runs there");
+    }
+
+    [Test]
+    public async Task A_running_merged_session_with_a_tool_call_waiting_stays_in_needs_you()
+    {
+        var repo = RepoWith("merged");
+        WriteTranscript(repo, "s1", "feat/a", User("Feature A", 60), ToolUse("Bash", 50).Replace("\"name\":", "\"id\":\"t1\",\"name\":"));
+        WriteLive(101, "s1", repo, null, "idle");
+
+        var card = (await Source(running: [101]).GetSessionsAsync(CancellationToken.None)).Single();
+
+        card.Status.Should().Be(SessionStatus.NeedsYou);
+        card.Wait.Should().Be(WaitKind.Permission);
+    }
+
+    [Test]
+    public async Task A_running_merged_session_with_an_open_ticket_goes_to_review()
+    {
+        var repo = RepoWith("merged", "agent/shop-41-dates");
+        WriteTranscript(repo, "s1", "agent/shop-41-dates", User("Dates", 60), Assistant("Merged and done.", 50));
+        WriteLive(101, "s1", repo, null, "idle");
+        var cards = await Source(running: [101]).GetSessionsAsync(CancellationToken.None);
+        cards.Single().Status.Should().Be(SessionStatus.ReadyToArchive);
+
+        var settled = TicketLinks.Settle(cards, [new FeedItem("jira:SHOP-41", "Jira", "SHOP-41", "Dates", "Sam", Now, "Assigned to you")]);
+
+        settled.Single().Status.Should().Be(SessionStatus.ReadyToReview);
+        settled.Single().Detail.Should().StartWith("SHOP-41 is still open");
+    }
+
+    [Test]
+    public async Task Another_message_takes_a_merged_session_back_to_working_and_then_to_the_right_column()
+    {
+        var repo = RepoWith("merged");
+        var time = new FixedTime(Now);
+        var source = new ClaudeCodeSessionSource(new ClaudeCodeOptions { Home = _home }, time, pid => pid == 101);
+        var start = new[] { User("Feature A", 60), Assistant("Merged and done.", 50) };
+        async Task<SessionStatus> Next(string live, params string[] more)
+        {
+            WriteTranscript(repo, "s1", "feat/a", [.. start, .. more]);
+            WriteLive(101, "s1", repo, null, live);
+            return (await source.GetSessionsAsync(CancellationToken.None)).Single().Status;
+        }
+
+        (await Next("idle")).Should().Be(SessionStatus.ReadyToArchive);
+        (await Next("busy", User("One more thing", 0))).Should().Be(SessionStatus.Working);
+
+        // Within the time git's answers are kept: the short turn left a change behind.
+        File.WriteAllText(Path.Combine(repo, "more.txt"), "more");
+        time.Now = Now.AddSeconds(20);
+        (await Next("idle", User("One more thing", 0), At(Assistant("Changed it.", 0), Now.AddSeconds(10)))).Should().Be(SessionStatus.NeedsYou);
+
+        // Then it commits it, which isn't merged yet.
+        GitScratch.Commit(repo, "more");
+        time.Now = Now.AddSeconds(40);
+        (await Next("idle", At(Assistant("Committed it.", 0), Now.AddSeconds(30)))).Should().Be(SessionStatus.NeedsYou);
+
+        GitScratch.Git(repo, "branch", "--force", "main", "feat/a");
+        time.Now = Now.AddSeconds(60);
+        (await Next("idle", At(Assistant("Merged that too.", 0), Now.AddSeconds(50)))).Should().Be(SessionStatus.ReadyToArchive);
+    }
+
+    /// <summary>A scratch repository in the test's folder, on a work branch: merged, dirty (merged, then changed), unmerged or fresh.</summary>
+    private string RepoWith(string work, string branch = "feat/a")
+    {
+        var repo = Directory.CreateDirectory(Path.Combine(_home, "shop")).FullName;
+        GitScratch.Git(repo, "init", "--quiet", "--initial-branch=main");
+        File.WriteAllText(Path.Combine(repo, "readme.md"), "shop");
+        GitScratch.Commit(repo, "first");
+        GitScratch.Git(repo, "switch", "--quiet", "-c", branch);
+        if (work != "fresh")
+        {
+            File.WriteAllText(Path.Combine(repo, "a.txt"), "feature a");
+            GitScratch.Commit(repo, "feature a");
+        }
+
+        if (work is "merged" or "dirty")
+        {
+            GitScratch.Git(repo, "branch", "--force", "main", branch);
+        }
+
+        if (work == "dirty")
+        {
+            File.WriteAllText(Path.Combine(repo, "a.txt"), "changed since");
+        }
+
+        return repo;
+    }
+
+    private static string At(string line, DateTimeOffset at) => line.Replace(Stamp(0), at.ToString("O"));
 
     [Test]
     public async Task Ended_sessions_go_to_review_or_done_by_branch()
@@ -210,6 +330,8 @@ public class ClaudeCodeSessionSourceTests
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public DateTimeOffset Now { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 }

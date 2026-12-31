@@ -205,8 +205,15 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             };
         }
 
+        if (folder.Length > 0 && transcript.LastActivity is { } last && SessionRules.WaitOf(live, transcript) == WaitKind.TurnEnded)
+        {
+            // Its last turn may have changed or committed something: what git said before that turn ended is out of date.
+            _mergeCheck.Forget(folder, last);
+        }
+
         var status = SessionRules.StatusOf(
-            live, transcript, isMerged: _mergeCheck.IsMerged, hasChanges: _mergeCheck.HasUncommittedChanges, isAhead: _mergeCheck.HasUnpushedCommits);
+            live, transcript, isMerged: _mergeCheck.IsMerged, hasChanges: _mergeCheck.HasUncommittedChanges, isAhead: _mergeCheck.HasUnpushedCommits,
+            hasMergedWork: _mergeCheck.HasMergedWork);
         var detail = SessionRules.DetailOf(status, live, transcript);
         if (status == SessionStatus.ReadyToReview
             && SessionRules.ReviewReasonOf(transcript, _mergeCheck.HasUncommittedChanges, _mergeCheck.HasUnpushedCommits) is { } reason)
