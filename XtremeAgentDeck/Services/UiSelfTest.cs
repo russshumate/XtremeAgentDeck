@@ -835,23 +835,20 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("Settings opens and goes back", async () =>
         {
-            Invoke("SettingsButton");
-            await WaitFor(() => Find("SettingsBackButton").Any(), "Settings");
             // The back command arrives with the page's DataContext, a moment after the button appears.
-            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } back && back.CanExecute(null), "Settings to be ready");
+            await OpenPageAsync("SettingsButton", "SettingsBackButton", "Settings to be ready");
             await WaitFor(() => IsShown("OutlookConnection") && IsShown("SignInOutlookButton"), "the Outlook connection, ready to sign in");
             // The connections' state is read a moment after the page shows.
             await WaitFor(() => Text("OutlookStatus").Contains("Not connected", StringComparison.Ordinal), "Outlook not connected");
             Same(IsShown("TeamFolderBox") && IsShown("SaveTeamButton"), true, "the teammates' messages folder in Settings");
             await WaitFor(() => Text("GitHubStatus").Contains("Not connected", StringComparison.Ordinal), "GitHub not connected");
             // Devices: a code for one of your own devices, or a read-only one for a teammate.
-            Invoke("OpenDevicesButton");
+            await OpenPageAsync("OpenDevicesButton", "DevicesBackButton", "Devices to open");
             await WaitFor(() => IsShown("StartViewerPairingButton") && One<Button>("StartViewerPairingButton").Command is { } c && c.CanExecute(null), "Devices, ready");
             await WaitFor(() => Text("SharedScopeText").StartsWith("Shares every session", StringComparison.Ordinal), "what is shared");
             await WaitFor(() => One<Button>("DevicesBackButton").Command is { } back && back.CanExecute(null), "Devices to be ready to go back");
             await GoBackAsync("DevicesBackButton", SettingsAgain, "Settings again");
-            Invoke("SettingsBackButton");
-            await WaitFor(() => Find("BoardSummary").Any(), "the board");
+            await GoBackAsync("SettingsBackButton", () => Find("BoardSummary").Any(), "the board");
         });
 
         await Check("Settings follow the system's high contrast and reduce-motion settings, and can turn less motion on", async () =>
@@ -1613,8 +1610,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
                 NoNameless(open.Replace("Button", "", StringComparison.Ordinal));
                 if (open == "SettingsButton")
                 {
-                    Invoke("OpenDevicesButton");
-                    await WaitFor(() => One<Button>("DevicesBackButton").Command is { } d && d.CanExecute(null), "Devices to be ready");
+                    await OpenPageAsync("OpenDevicesButton", "DevicesBackButton", "Devices to be ready");
                     NoNameless("Devices");
                     await GoBackAsync("DevicesBackButton", SettingsAgain, "Settings again");
                 }
