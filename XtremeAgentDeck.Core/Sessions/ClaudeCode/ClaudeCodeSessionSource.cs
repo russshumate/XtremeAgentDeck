@@ -24,6 +24,12 @@ public sealed record ClaudeCodeOptions
     /// <summary>How often the board refreshes even when no file changed (ages, ended processes).</summary>
     public TimeSpan RefreshInterval { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Claude Desktop's <c>claude-code-sessions</c> folder, whose records say which sessions are archived there and what
+    /// they are named; blank reads none (<see cref="ClaudeDesktopSessions"/>).
+    /// </summary>
+    public string DesktopSessions { get; init; } = "";
+
     public static string DefaultHome() =>
         Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") is { Length: > 0 } dir
             ? dir
@@ -58,6 +64,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
     private readonly ConcurrentDictionary<string, (long Length, DateTime WrittenUtc, TranscriptSummary Summary)> _cache = new();
     private readonly ConcurrentDictionary<string, string> _transcripts = new(StringComparer.OrdinalIgnoreCase);
     private (string Path, long Length, DateTime WrittenUtc, SessionDetails Details)? _lastDetails;
+    private readonly ClaudeDesktopSessions _desktop;
 
     public ClaudeCodeSessionSource(ClaudeCodeOptions options, TimeProvider time, Func<int, bool>? isRunning = null, IMergeCheck? mergeCheck = null)
     {
@@ -65,6 +72,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
         _time = time;
         _isRunning = isRunning ?? IsProcessRunning;
         _mergeCheck = mergeCheck ?? new GitMergeCheck(time);
+        _desktop = new ClaudeDesktopSessions(options.DesktopSessions);
     }
 
     public ClaudeCodeSessionSource(TimeProvider time) : this(new ClaudeCodeOptions(), time) { }
@@ -148,7 +156,9 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             }
         }
 
-        return cards;
+        // What Claude Desktop says about each: archived there, and its name in the sidebar.
+        var desktop = _desktop.Read();
+        return desktop.Count == 0 ? cards : [.. cards.Select(c => desktop.TryGetValue(c.Id, out var record) ? c with { Desktop = record } : c)];
     }
 
     public ValueTask<SessionDetails> GetDetailsAsync(SessionCard card, CancellationToken ct) =>

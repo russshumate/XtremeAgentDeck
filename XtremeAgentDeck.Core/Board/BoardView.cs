@@ -167,6 +167,21 @@ public sealed class CardView(SessionCard card) : ObservableObject
     public string Folder => Card.Folder;
     public WaitKind Wait => Card.Wait;
     public bool IsArchived => Card.IsArchived;
+    public string ArchivedText => Card.ArchivedText;
+    public bool HasDesktopNote => Card.HasDesktopNote;
+    public string DesktopNote => Card.DesktopNote;
+
+    /// <summary>True when the session works in a numbered slot's folder: the card shows the slot as a tag ("start-2").</summary>
+    public bool HasFolderSlot => Card.HasFolderSlot;
+
+    /// <summary>The slot tag: "start-2".</summary>
+    public string FolderSlotName => Card.FolderSlotName;
+
+    /// <summary>The slot tag's colour key, its folder's pool: "Start", "Long", "Auto".</summary>
+    public string FolderSlotKind => Card.FolderSlotKind;
+
+    /// <summary>The slot tag's tooltip and spoken name: "Works in slot start-2 (the start-2 folder)".</summary>
+    public string FolderSlotTip => Card.FolderSlotTip;
     public bool OffersArchive => Card.OffersArchive;
     public bool IsPaused => Card.IsPaused;
     public bool HasPauseNote => Card.HasPauseNote;
@@ -242,6 +257,11 @@ public sealed class CardView(SessionCard card) : ObservableObject
         if (card.IsOpenInApp)
         {
             state += ", open in " + card.OpenIn;
+        }
+
+        if (card.HasFolderSlot)
+        {
+            state += ", works in slot " + card.FolderSlotName;
         }
 
         var where = card.AgeText.Length > 0 ? $"{card.Project}, {card.AgeText} ago" : card.Project;

@@ -332,3 +332,10 @@ A session in a folder or worktree named `start-N`, `auto-N` or `long-N` now hold
 
 - `01-before-start-4-free-while-its-session-waits.png`: before. The Start pill shows 1 of 6 (5 free): the session in `start-4` isn't working, so its slot showed as free.
 - `02-after-start-4-held-until-archived.png`: after. Start shows 2 of 6 (4 free): dot 1 is the session at work, and dot 4 is held by the session waiting in `start-4`.
+
+## 2026-12-31-slot-tags
+
+A card whose session works in a numbered slot's folder (`start-N`, `auto-N`, `long-N`) now shows the slot as a tag, in the colour of its pool, in any column. Its tooltip and screen-reader name say "Works in slot start-4 (the start-4 folder)", the card's spoken name says "works in slot start-4", and search finds the card by the slot's name. The same card template is used on the desktop, on a companion and at phone width. Both shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `slot-tag-search.png`: search for "start-4" narrows the board to "Encrypt messages end to end", waiting in Ready to review, with its pink `start-4` tag above its "Start 4 of 6 · waiting" slot line.
+- `slot-tag-phone.png`: at phone width, the card of "Pair a phone with the host" with its yellow `auto-2` tag (the card alone, drawn on a transparent background, since the header fills a phone's first screen).

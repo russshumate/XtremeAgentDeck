@@ -354,6 +354,43 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Pairing() is { SlotText: "Auto 2 of 3" }, "its card still in Auto slot 2");
         });
 
+        await Check("A card in a numbered slot's folder shows the slot as a tag in its pool's colour, in any column, found by search, on a phone too", async () =>
+        {
+            // The samples: "Pair a phone with the host" works in auto-2 (Working), "Encrypt messages end to end" in start-4 (Ready to review).
+            FrameworkElement? Tag(string title) => Find("CardFolderSlot").FirstOrDefault(t => t.DataContext is CardView c && c.Title == title && IsVisible(t));
+            await WaitFor(() => Tag("Pair a phone with the host") is not null && Tag("Encrypt messages end to end") is not null, "the slot tags on both cards");
+            Same(Find("CardFolderSlot").Count(IsVisible), 2, "cards showing a slot tag: the ones in auto-2 and start-4");
+            Same(AutomationProperties.GetName(Tag("Pair a phone with the host")!), "Works in slot auto-2 (the auto-2 folder)", "the auto-2 tag's spoken name");
+            Same(ToolTipService.GetToolTip(Tag("Encrypt messages end to end")!) as string, "Works in slot start-4 (the start-4 folder)", "the start-4 tag's tooltip");
+            Same(((CardView)Tag("Encrypt messages end to end")!.DataContext).Status, SessionStatus.ReadyToReview, "the start-4 card's column: not at work, still tagged");
+            Same(All(Tag("Pair a phone with the host")!).OfType<Controls.PoolAccent>().All(a => a.Pool == "Auto"), true, "the auto-2 tag in Auto's colour");
+            Same(All(Tag("Encrypt messages end to end")!).OfType<Controls.PoolAccent>().All(a => a.Pool == "Start"), true, "the start-4 tag in Start's colour");
+            Expect(AutomationProperties.GetName(VisibleCards().First(b => b.DataContext is CardView { Title: "Encrypt messages end to end" })), "works in slot start-4");
+
+            One<TextBox>("SearchBox").Text = "start-4";
+            await WaitFor(() => VisibleCards().Count == 1 && Tag("Encrypt messages end to end") is not null, "the board narrowed to the card in start-4");
+            Tag("Encrypt messages end to end")!.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+            await Shot("slot-tag-search");
+            One<TextBox>("SearchBox").Text = "";
+            await WaitFor(() => VisibleCards().Count == 12, "the whole board again");
+
+            await ResizeAsync(420, 860);
+            try
+            {
+                One<TextBox>("SearchBox").Text = "auto-2";
+                await WaitFor(() => VisibleCards().Count == 1 && Tag("Pair a phone with the host") is not null, "the auto-2 tag at phone width");
+                // The header fills a phone's first screen: the picture is of the card itself, as laid out at phone width.
+                await Shot("slot-tag-phone", root: VisibleCards().Single());
+            }
+            finally
+            {
+                One<TextBox>("SearchBox").Text = "";
+                await ResizeAsync(1440, 900);
+            }
+
+            await WaitFor(() => VisibleCards().Count == 12, "the whole board again");
+        });
+
         await Check("A folder pattern in Limits moves a session started outside the Deck from Start to Auto, on its card and in the pills", async () =>
         {
             // "Arrow keys move between cards" works in a worktree named pool-check-keyboard, made for this check.

@@ -1389,7 +1389,7 @@ public partial record BoardModel(
     /// <summary>Puts an archived card back on the board.</summary>
     public async ValueTask RestoreCard(string id, CancellationToken ct)
     {
-        await Archived.UpdateAsync(a => a is null ? null : SessionArchive.Restore(a, id), ct);
+        await Archived.UpdateAsync(a => a is null ? null : SessionArchive.Restore(a, id, Time.GetUtcNow()), ct);
         await SaveArchive(ct);
     }
 

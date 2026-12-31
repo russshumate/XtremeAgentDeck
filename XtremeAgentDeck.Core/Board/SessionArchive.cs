@@ -4,21 +4,58 @@ using System.Text.Json;
 namespace XtremeAgentDeck.Core.Board;
 
 /// <summary>
-/// The sessions taken off the board, and when. The list is the board's own: archiving never
-/// touches the agent's files. A session that does something after it was archived comes back.
+/// The sessions taken off the board, and when. The list is the board's own: archiving never touches the agent's files.
+/// A session that does something after it was archived here comes back. A session archived in Claude Desktop counts as
+/// archived too (<see cref="SessionCard.IsArchivedInDesktop"/>), until it is put back on the board.
 /// </summary>
 public static class SessionArchive
 {
     /// <summary>Entries older than this are forgotten when the list is saved.</summary>
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(90);
 
-    /// <summary>True when the card was archived and has done nothing since.</summary>
-    public static bool IsArchived(SessionCard card, IImmutableDictionary<string, DateTimeOffset> archive) =>
+    /// <summary>What starts the key of a put back: "putback:&lt;id&gt;", when a session archived in Claude Desktop was put back here.</summary>
+    public const string PutBackPrefix = "putback:";
+
+    /// <summary>The key that says when the session was put back on the board.</summary>
+    public static string PutBackKey(string id) => PutBackPrefix + id;
+
+    /// <summary>True when the board archived the card and it has done nothing since.</summary>
+    public static bool IsArchivedHere(SessionCard card, IImmutableDictionary<string, DateTimeOffset> archive) =>
         archive.TryGetValue(card.Id, out var at) && card.LastActivity <= at;
 
-    /// <summary>Marks every card that is archived.</summary>
+    /// <summary>True when Claude Desktop archived the card and it wasn't put back on the board after that.</summary>
+    public static bool IsArchivedThere(SessionCard card, IImmutableDictionary<string, DateTimeOffset> archive) =>
+        card.Desktop?.ArchivedAt is { } at && !(archive.TryGetValue(PutBackKey(card.Id), out var back) && back >= at);
+
+    /// <summary>True when the card was archived, here or in Claude Desktop, and has done nothing since.</summary>
+    public static bool IsArchived(SessionCard card, IImmutableDictionary<string, DateTimeOffset> archive) =>
+        IsArchivedHere(card, archive) || IsArchivedThere(card, archive);
+
+    /// <summary>
+    /// True when the card counts as archived by the ids alone, as the host's slot count sees them: archived here, or in
+    /// Claude Desktop and not put back.
+    /// </summary>
+    public static bool IsArchived(SessionCard card, IReadOnlySet<string> archivedIds) =>
+        card.IsArchived || archivedIds.Contains(card.Id) || (card.IsArchivedInDesktop && !archivedIds.Contains(PutBackKey(card.Id)));
+
+    /// <summary>
+    /// What the board waits for Claude Desktop to do about the card: archive it (archived here, not there yet) or put it
+    /// back (put back here, still archived there). Blank when they agree or Claude Desktop doesn't know the session.
+    /// </summary>
+    public static string DesktopNoteOf(SessionCard card, IImmutableDictionary<string, DateTimeOffset> archive) =>
+        card.Desktop is not { } desktop ? ""
+        : IsArchivedHere(card, archive) && !desktop.IsArchived ? "Archiving in Claude Desktop\u2026"
+        : desktop.IsArchived && !IsArchived(card, archive) ? "Putting back in Claude Desktop\u2026"
+        : "";
+
+    /// <summary>Marks every card that is archived, and what it waits for Claude Desktop to do.</summary>
     public static ImmutableList<SessionCard> Mark(IEnumerable<SessionCard> cards, IImmutableDictionary<string, DateTimeOffset> archive) =>
-        cards.Select(c => IsArchived(c, archive) == c.IsArchived ? c : c with { IsArchived = !c.IsArchived }).ToImmutableList();
+        cards.Select(c =>
+        {
+            var archived = IsArchived(c, archive);
+            var note = DesktopNoteOf(c, archive);
+            return archived == c.IsArchived && note == c.DesktopNote ? c : c with { IsArchived = archived, DesktopNote = note };
+        }).ToImmutableList();
 
     /// <summary>The cards to show: archived ones only when asked for.</summary>
     public static ImmutableList<SessionCard> Visible(IEnumerable<SessionCard> marked, bool showArchived) =>
@@ -26,11 +63,18 @@ public static class SessionArchive
 
     /// <summary>Archives a session as of now. Archiving after its last activity keeps it off until it does something new.</summary>
     public static IImmutableDictionary<string, DateTimeOffset> Archive(
-        IImmutableDictionary<string, DateTimeOffset> archive, string id, DateTimeOffset now) => archive.SetItem(id, now);
+        IImmutableDictionary<string, DateTimeOffset> archive, string id, DateTimeOffset now) => archive.SetItem(id, now).Remove(PutBackKey(id));
 
     /// <summary>Puts a session back on the board.</summary>
     public static IImmutableDictionary<string, DateTimeOffset> Restore(IImmutableDictionary<string, DateTimeOffset> archive, string id) =>
         archive.Remove(id);
+
+    /// <summary>
+    /// Puts a session back on the board as of now: one archived in Claude Desktop stays on the board too, and is put
+    /// back there when Claude can do it.
+    /// </summary>
+    public static IImmutableDictionary<string, DateTimeOffset> Restore(IImmutableDictionary<string, DateTimeOffset> archive, string id, DateTimeOffset now) =>
+        archive.Remove(id).SetItem(PutBackKey(id), now);
 
     /// <summary>The archive without entries older than <see cref="KeepFor"/>.</summary>
     public static IImmutableDictionary<string, DateTimeOffset> Prune(IImmutableDictionary<string, DateTimeOffset> archive, DateTimeOffset now) =>
