@@ -103,6 +103,7 @@ public sealed partial class SecretMasker
         Folder = Mask(card.Folder),
         Branch = Mask(card.Branch),
         Project = Mask(card.Project),
+        Question = card.Question is { } question ? Mask(question) : null,
     };
 
     public DetailsData Mask(DetailsData details) => details with

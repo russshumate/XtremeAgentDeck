@@ -246,6 +246,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
             Background = status == SessionStatus.Working ? SessionRules.BackgroundOf(transcript.BackgroundTasks) : "",
             AsksToArchive = asksToArchive,
+            Question = SessionRules.QuestionOf(status, status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None, transcript),
             Report = report.Report,
             ReportNote = report.Note,
         };

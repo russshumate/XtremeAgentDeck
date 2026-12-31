@@ -354,6 +354,26 @@ public static partial class SessionRules
         };
     }
 
+    /// <summary>The most of a question a card carries; the rest is in the session's conversation.</summary>
+    public const int MaxQuestion = 3000;
+
+    /// <summary>
+    /// The whole of what a session that waits for you asks, or said last: the question it asks with a tool, or its last
+    /// words when its turn ended. Blank for any other card. A very long one is cut, and says so.
+    /// </summary>
+    public static string QuestionOf(SessionStatus status, WaitKind wait, TranscriptSummary transcript)
+    {
+        if (status != SessionStatus.NeedsYou || wait == WaitKind.Permission)
+        {
+            return "";
+        }
+
+        var pending = transcript.PendingTools.LastOrDefault();
+        var text = pending is not null && IsAskingTool(pending.Name) ? pending.What ?? transcript.LastAssistantText : transcript.LastAssistantText;
+        text = text?.Trim() ?? "";
+        return text.Length <= MaxQuestion ? text : text[..MaxQuestion].TrimEnd() + "\u2026 (cut here: open the card for the rest)";
+    }
+
     /// <summary>The first non-blank line of the text, cut to the given length.</summary>
     public static string? OneLine(string? text, int max)
     {

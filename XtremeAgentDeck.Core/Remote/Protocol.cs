@@ -42,6 +42,8 @@ public sealed record CardData(
     string? Setup = null,
     bool AsksToArchive = false,
     string? OpenIn = null,
+    ReplyReach Reach = ReplyReach.None,
+    string? Question = null,
     string? Background = null)
 {
     public static CardData From(SessionCard card) => new(
@@ -52,6 +54,9 @@ public sealed record CardData(
         card.AsksToArchive,
         // Only the one card open in an agent's app says so: the others leave it out of what travels.
         card.IsOpenInApp ? card.OpenIn : null,
+        card.Reach,
+        // The whole question travels only while the session waits for you.
+        card.Question.Length > 0 && card.Status == SessionStatus.NeedsYou ? card.Question : null,
         card.IsInBackground ? card.Background : null);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
@@ -79,6 +84,8 @@ public sealed record CardData(
         Setup = Setup ?? "",
         AsksToArchive = AsksToArchive,
         OpenIn = OpenIn ?? "",
+        Reach = Reach,
+        Question = Question ?? "",
         Background = Background ?? "",
     };
 }
@@ -240,7 +247,12 @@ public abstract record HostCommand
 }
 
 /// <summary>Answers a session that is waiting for you: its question, or its finished turn.</summary>
-public sealed record ReplyCommand(string Session, string Text) : HostCommand
+/// <param name="ForProcess">
+/// Set when the reply answers a notification: the session's process when the notification came (0 for none). The host
+/// then sends it only while the session still waits for an answer the reply can reach, from that same process, so an
+/// old notification sends nothing.
+/// </param>
+public sealed record ReplyCommand(string Session, string Text, int? ForProcess = null) : HostCommand
 {
     public override string? SessionId => Session;
     public override string Summary => "Replied";
