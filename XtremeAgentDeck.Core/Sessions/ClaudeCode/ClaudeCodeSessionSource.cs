@@ -205,7 +205,8 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             };
         }
 
-        if (folder.Length > 0 && transcript.LastActivity is { } last && SessionRules.WaitOf(live, transcript) == WaitKind.TurnEnded)
+        if (folder.Length > 0 && transcript.LastActivity is { } last
+            && (SessionRules.WaitOf(live, transcript) == WaitKind.TurnEnded || SessionRules.AsksToArchive(live, transcript)))
         {
             // Its last turn may have changed or committed something: what git said before that turn ended is out of date.
             _mergeCheck.Forget(folder, last);
@@ -215,7 +216,8 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             live, transcript, isMerged: _mergeCheck.IsMerged, hasChanges: _mergeCheck.HasUncommittedChanges, isAhead: _mergeCheck.HasUnpushedCommits,
             hasMergedWork: _mergeCheck.HasMergedWork);
         var detail = SessionRules.DetailOf(status, live, transcript);
-        if (status == SessionStatus.ReadyToReview
+        var asksToArchive = status != SessionStatus.Working && SessionRules.AsksToArchive(live, transcript);
+        if ((status == SessionStatus.ReadyToReview || (status == SessionStatus.NeedsYou && asksToArchive))
             && SessionRules.ReviewReasonOf(transcript, _mergeCheck.HasUncommittedChanges, _mergeCheck.HasUnpushedCommits) is { } reason)
         {
             detail = detail.Length > 0 ? $"{reason} · {detail}" : reason;
@@ -241,6 +243,7 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             Origin = transcript.Entrypoint ?? "",
             DesktopSessionId = ClaudeDesktopOpener.DesktopSessionIdOf(live),
             Wait = status == SessionStatus.NeedsYou ? SessionRules.WaitOf(live, transcript) : WaitKind.None,
+            AsksToArchive = asksToArchive,
             Report = report.Report,
             ReportNote = report.Note,
         };

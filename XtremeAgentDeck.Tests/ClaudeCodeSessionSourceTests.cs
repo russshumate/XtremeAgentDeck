@@ -99,6 +99,8 @@ public class ClaudeCodeSessionSourceTests
 
     [TestCase("merged", "idle", "Merged and done.", SessionStatus.ReadyToArchive, WaitKind.None)]
     [TestCase("merged", "idle", "Merged. Anything else?", SessionStatus.NeedsYou, WaitKind.Question)]
+    [TestCase("merged", "idle", "Merged and done.\n\nArchive this session?", SessionStatus.ReadyToArchive, WaitKind.None)]
+    [TestCase("unmerged", "idle", "Finished.\n\nArchive this session?", SessionStatus.NeedsYou, WaitKind.Question)]
     [TestCase("merged", "waiting", "Merged and done.", SessionStatus.NeedsYou, WaitKind.Permission)]
     [TestCase("merged", "busy", "Merged and done.", SessionStatus.Working, WaitKind.None)]
     [TestCase("dirty", "idle", "Merged and done.", SessionStatus.NeedsYou, WaitKind.TurnEnded)]

@@ -25,6 +25,8 @@ public static partial class SessionRules
     /// <item>Running and busy: Working, unless it is asking you something.</item>
     /// <item>Running, its turn ended, on a work branch whose own work is merged, with no uncommitted changes: ready to
     /// archive, though its process is still open.</item>
+    /// <item>Running and asking only whether to archive or close it (<see cref="AsksToArchive"/>): ready to archive when the
+    /// rules for an ended session say its work has shipped, else it waits for you like any other question.</item>
     /// <item>Running and not busy otherwise (a question, a permission prompt, work not known to be merged): it waits for you.</item>
     /// <item>Ended, with its folder gone (a worktree cleaned up after its work shipped): ready to archive.</item>
     /// <item>Ended with uncommitted changes in its folder: ready to review, whatever its branch.</item>
@@ -55,10 +57,23 @@ public static partial class SessionRules
                 WaitKind.TurnEnded when transcript.Folder is { Length: > 0 } at && IsWorkBranch(transcript.Branch)
                     && hasMergedWork?.Invoke(at, transcript.Branch!) == true
                     && hasChanges?.Invoke(at) == false => SessionStatus.ReadyToArchive,
+                WaitKind.Question when AsksToArchive(live, transcript)
+                    && EndedStatusOf(transcript, folderExists, isMerged, hasChanges, isAhead) == SessionStatus.ReadyToArchive
+                    => SessionStatus.ReadyToArchive,
                 _ => SessionStatus.NeedsYou,
             };
         }
 
+        return EndedStatusOf(transcript, folderExists, isMerged, hasChanges, isAhead);
+    }
+
+    private static SessionStatus EndedStatusOf(
+        TranscriptSummary transcript,
+        Func<string, bool>? folderExists,
+        Func<string, string, bool>? isMerged,
+        Func<string, bool>? hasChanges,
+        Func<string, string, bool>? isAhead)
+    {
         folderExists ??= Directory.Exists;
         if (transcript.Folder is not { Length: > 0 } folder)
         {
@@ -156,6 +171,28 @@ public static partial class SessionRules
 
         var last = text.TrimEnd().Split('\n')[^1].TrimEnd('*', '_', ' ', ')');
         return last.EndsWith('?');
+    }
+
+    /// <summary>
+    /// True when a running session stopped on a question that only offers to archive or close it, such as "Archive this
+    /// session?" or "Shall I close it?": its last reply ends that way and it called no tool after. A question that asks
+    /// anything more ("Should I merge it and archive this session?") is a real question.
+    /// </summary>
+    public static bool AsksToArchive(LiveSession? live, TranscriptSummary transcript) =>
+        WaitOf(live, transcript) == WaitKind.Question && transcript.LastToolName is null && transcript.PendingTools.Count == 0
+        && IsArchiveQuestion(transcript.LastAssistantText);
+
+    /// <summary>True when the text's last sentence is a short question about archiving or closing the session.</summary>
+    public static bool IsArchiveQuestion(string? text)
+    {
+        if (!EndsInQuestion(text))
+        {
+            return false;
+        }
+
+        var line = text!.TrimEnd().Split('\n')[^1].Replace("**", "").Replace("`", "").Trim().TrimEnd('_', ')', ' ');
+        var sentence = SentenceEnd().Split(line)[^1].Trim().TrimStart('*', '_', '-', '>', ' ');
+        return ArchiveQuestion().IsMatch(sentence);
     }
 
     private static bool IsAskingTool(string tool) => AskingTools.Contains(ToolOf(tool), StringComparer.Ordinal);
@@ -265,6 +302,18 @@ public static partial class SessionRules
 
     private static string? FirstNonEmpty(params string?[] values) =>
         values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+
+    /// <summary>
+    /// A question that only offers to archive or close the session: a few words of asking ("shall I", "do you want me
+    /// to", "ready to"), then "archive" or "close", maybe "it", "this session" or "the session", and the question mark.
+    /// </summary>
+    [GeneratedRegex(
+        @"^(?:(?:shall|should|can|may|do|you|want|would|like|me|to|i|ready|ok|okay|good)\s+)*(?:archive|close)(?:\s+(?:it|this\s+session|the\s+session))?(?:\s+now)?\s*\?$",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex ArchiveQuestion();
+
+    [GeneratedRegex(@"(?<=[.!?])\s+")]
+    private static partial Regex SentenceEnd();
 
     [GeneratedRegex(@"\[([^\]]*)\]\([^)]*\)")]
     private static partial Regex MarkdownLink();

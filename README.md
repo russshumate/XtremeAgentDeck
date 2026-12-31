@@ -69,7 +69,7 @@ The board at the top, the search and the feed shots show the app at work on its 
 
    <img src="docs/images/how-3-details-phone.png" alt="The card details as a page on a narrow screen" width="320">
 
-4. When a finished session no longer needs a place on the board, archive it from its details. Sessions whose branch is merged move to **Ready to archive** on their own, with an Archive button on the card, even while their Claude process is still open: once such a session has ended its turn without a question, left nothing uncommitted and had work of its own merged (on any remote's main branch). One that has only just started stays in **Needs you**, and a worktree is never removed while a session runs in it. An ended session that left uncommitted changes, commits not merged or pushed, or an open ticket stays in **Ready to review**.
+4. When a finished session no longer needs a place on the board, archive it from its details. Sessions whose branch is merged move to **Ready to archive** on their own, with an Archive button on the card, even while their Claude process is still open: once such a session has ended its turn without a question (other than whether to archive it), left nothing uncommitted and had work of its own merged (on any remote's main branch). One that has only just started stays in **Needs you**, and a worktree is never removed while a session runs in it. An ended session that left uncommitted changes, commits not merged or pushed, or an open ticket stays in **Ready to review**.
 
    ![The Archive button in the details of a finished session](docs/images/how-4-archive-button.png)
 

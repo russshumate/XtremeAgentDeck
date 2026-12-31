@@ -210,6 +210,24 @@ public sealed record SessionCard(
     /// <summary>What a card in Needs you is waiting for.</summary>
     public WaitKind Wait { get; init; }
 
+    /// <summary>
+    /// True when the session's last words only ask whether to archive it ("Archive this session?"). Such a card is in
+    /// Ready to archive once its work has shipped; while the work hasn't, the question is yours and it stays in Needs you.
+    /// </summary>
+    public bool AsksToArchive { get; init; }
+
+    /// <summary>
+    /// The card for work found not to have shipped, saying why: back to Needs you with its question when it
+    /// <see cref="AsksToArchive"/>, else in Ready to review.
+    /// </summary>
+    public SessionCard NotShipped(string why)
+    {
+        var detail = Detail.Length > 0 ? $"{why} · {Detail}" : why;
+        return AsksToArchive
+            ? this with { Status = SessionStatus.NeedsYou, Wait = WaitKind.Question, Detail = detail }
+            : this with { Status = SessionStatus.ReadyToReview, Detail = detail };
+    }
+
     /// <summary>True when the card was taken off the board (it shows only while archived cards are shown).</summary>
     public bool IsArchived { get; init; }
 
