@@ -1481,7 +1481,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("FeedNewTicketButton").OfType<Button>().Any(IsVisible), "New ticket in the Feed on a phone");
             Press(Find("FeedNewTicketButton").OfType<Button>().First(IsVisible));
             await WaitFor(() => IsShown("FeedTicketForm") && IsShown("TicketTitleBox"), "the form on a phone");
-            await Shot("feed-new-ticket-phone");
+            await Shot("feed-new-ticket-phone", "TicketTitleBox");
             Invoke("CloseTicketButton");
             await WaitFor(() => !IsShown("FeedTicketForm"), "the form to close on a phone");
             Invoke("BoardTabButton");
@@ -1619,8 +1619,8 @@ public sealed class UiSelfTest(Window window, string reportPath)
                     await GoBackAsync("DevicesBackButton", SettingsAgain, "Settings again");
                 }
 
-                Invoke(back);
-                await WaitFor(() => Find("BoardSummary").Any(), "the board");
+                // Pressed again until the board shows: a slow runner can lose the press while the page settles.
+                await GoBackAsync(back, () => Find("BoardSummary").Any(), "the board");
             }
         });
 
