@@ -216,6 +216,21 @@ A card's coloured left edge now says its pool of agent slots instead of repeatin
 - `slot-pools-phone.png`: the pills and the cards' edges at phone width.
 - `slot-pools-dark.png`: the dark theme, later in the run, with the Autopilot's sessions in gold.
 
+## 2026-12-30-panel-resize
+
+The side panels resize by their inside edges: the feed column, the details beside the board, and the notification dock at the right (or its top edge when docked at the bottom). Drag a handle, or reach it with Tab and move it with the arrow keys (Shift for bigger steps, Home and End for the smallest and largest size, Enter for the default); a double-click puts the panel back to its default size. The pointer shows a resize cursor and the handle a faint line, and a screen reader reads it as a splitter, such as "Resize the details panel". Each panel stays within its limits, the board always keeps room for a column, and in a smaller window the panels make way so nothing runs off the screen. The sizes are kept for the next start; pop-out windows keep their own, and on a phone the panels are pages with no handles. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `panel-resize-details.png`: the details dragged wider than their default, beside the board.
+- `panel-resize-notifications-right.png`: the details and the notification dock, both made wider, the board keeping its column.
+- `panel-resize-notifications-bottom.png`: the dock at the bottom, dragged taller.
+
+## 2026-12-30-markdown-tables
+
+Tables in an agent's reply now show as tables, not as lines of pipes (XAD-178). Each has a header row set apart, columns aligned as its separator row says (`:---`, `:---:`, `---:`), and the cells' own markdown: inline code, bold, links. A table wider than the message scrolls sideways inside its own box, and its cells wrap at a readable width. Pipes that don't make a table show as a code block. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI checks with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `conversation-wide-table.png`: a finished session's details, scrolled to a six-column table in the agent's reply. Long cells are wrapped, and the columns past the panel's edge are reached by scrolling the table.
+- `conversation-wide-table-scrolled.png`: the same table scrolled to its last column, while the conversation stays where it was.
+
 ## 2026-12-31-toolbar-wrap
 
 The board's header no longer cuts off its buttons when the window is too narrow for them. When the title, the search box and every button fit on one line, they stay there, the buttons at the right end. When they don't, the buttons move to a line of their own under the title and wrap onto more rows as the window narrows, so every button stays whole and in reach at any width; before, they scrolled sideways out of sight. On a phone the search box keeps its own line and the buttons wrap under it. The buttons keep their order, names and tab order. A UI check resizes the window from 2400 down to 380 wide and checks that every button lies whole inside the window and the header. All shots use the made-up sample sessions (`--sample-sessions`), taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.

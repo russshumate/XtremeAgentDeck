@@ -12,7 +12,7 @@ public enum MarkdownBlockKind
     Quote,
     Code,
 
-    /// <summary>A table, kept as its lines and shown in a fixed-width font.</summary>
+    /// <summary>A table: its rows and cells in <see cref="MarkdownBlock.Table"/>, its lines as written in <see cref="MarkdownBlock.Text"/>.</summary>
     Table,
     Rule,
 }
@@ -31,13 +31,31 @@ public enum MarkdownInlineKind
 /// <param name="Url">For a link, where it goes: only http, https and mailto links are kept as links.</param>
 public sealed record MarkdownInline(MarkdownInlineKind Kind, string Text, string Url = "");
 
+/// <summary>How a table's column lines up, from the colons in its separator row.</summary>
+public enum MarkdownAlignment
+{
+    None,
+    Left,
+    Center,
+    Right,
+}
+
+/// <summary>A table's cells: the header row first, every row as wide as the header.</summary>
+/// <param name="Alignments">One per column.</param>
+/// <param name="Rows">The header, then the body rows; each cell is its runs of text.</param>
+public sealed record MarkdownTable(ImmutableList<MarkdownAlignment> Alignments, ImmutableList<ImmutableList<ImmutableList<MarkdownInline>>> Rows)
+{
+    public int Columns => Alignments.Count;
+}
+
 /// <summary>One block of a message.</summary>
 /// <param name="Kind">What the block is.</param>
 /// <param name="Inlines">The text of a paragraph, heading, list item or quote.</param>
 /// <param name="Text">The text of a code block or table, as written.</param>
 /// <param name="Level">A heading's level, or a list item's depth (0 at the left).</param>
 /// <param name="Marker">A list item's bullet or number: "•", "1.".</param>
-public sealed record MarkdownBlock(MarkdownBlockKind Kind, ImmutableList<MarkdownInline> Inlines, string Text = "", int Level = 0, string Marker = "");
+/// <param name="Table">A table's cells.</param>
+public sealed record MarkdownBlock(MarkdownBlockKind Kind, ImmutableList<MarkdownInline> Inlines, string Text = "", int Level = 0, string Marker = "", MarkdownTable? Table = null);
 
 /// <summary>
 /// Reads the bit of markdown agents write: paragraphs, headings, lists, quotes, code blocks, tables, rules,
@@ -90,6 +108,15 @@ public static class Markdown
                 continue;
             }
 
+            if (TableAt(lines, i) is { } table)
+            {
+                EndParagraph();
+                blocks.Add(table.Block);
+                i = table.End - 1;
+                continue;
+            }
+
+            // Pipes that don't make a table show as written, in a code block, never as a paragraph of pipes.
             if (trimmed.StartsWith('|'))
             {
                 EndParagraph();
@@ -100,7 +127,7 @@ public static class Markdown
                 }
 
                 i--;
-                blocks.Add(new(MarkdownBlockKind.Table, [], string.Join("\n", rows)));
+                blocks.Add(new(MarkdownBlockKind.Code, [], string.Join("\n", rows)));
                 continue;
             }
 
@@ -143,7 +170,7 @@ public static class Markdown
 
                 // Lines that carry on the item, indented under it.
                 while (i + 1 < lines.Length && lines[i + 1].Length > 0 && char.IsWhiteSpace(lines[i + 1][0])
-                       && lines[i + 1].Trim().Length > 0 && ListItem(lines[i + 1]) is null)
+                       && lines[i + 1].Trim().Length > 0 && ListItem(lines[i + 1]) is null && !StartsBlock(lines, i + 1))
                 {
                     body.Append(' ').Append(lines[++i].Trim());
                 }
@@ -262,6 +289,8 @@ public static class Markdown
     public static string PlainText(string? text) =>
         string.Join("\n", Parse(text).Select(b => b.Kind switch
         {
+            MarkdownBlockKind.Table when b.Table is { } table =>
+                string.Join("\n", table.Rows.Select(row => string.Join("\t", row.Select(cell => string.Concat(cell.Select(r => r.Text)))))),
             MarkdownBlockKind.Code or MarkdownBlockKind.Table => b.Text,
             MarkdownBlockKind.Rule => "",
             MarkdownBlockKind.ListItem => $"{b.Marker} {string.Concat(b.Inlines.Select(r => r.Text))}",
@@ -271,6 +300,120 @@ public static class Markdown
     /// <summary>Only web and mail links open from a message: never a file, a script or an app's own scheme.</summary>
     public static bool IsSafeLink(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" or "mailto";
+
+    /// <summary>
+    /// The GitHub-style table that starts at a line: a header row, a separator row of dashes with the same number of
+    /// cells (colons set the alignment), then every row up to a blank line or a line with no pipe. The outer pipes are
+    /// optional; a pipe inside inline code or after a backslash stays in its cell.
+    /// </summary>
+    private static (MarkdownBlock Block, int End)? TableAt(string[] lines, int at)
+    {
+        if (at + 1 >= lines.Length || !lines[at].Contains('|') || !lines[at + 1].Contains('|'))
+        {
+            return null;
+        }
+
+        var header = Cells(lines[at]);
+        var separator = Cells(lines[at + 1]);
+        if (header.Count == 0 || separator.Count != header.Count || !separator.All(IsSeparatorCell))
+        {
+            return null;
+        }
+
+        var alignments = separator.Select(c => (c.StartsWith(':'), c.EndsWith(':')) switch
+        {
+            (true, true) => MarkdownAlignment.Center,
+            (true, false) => MarkdownAlignment.Left,
+            (false, true) => MarkdownAlignment.Right,
+            _ => MarkdownAlignment.None,
+        }).ToImmutableList();
+
+        var rows = ImmutableList.CreateBuilder<ImmutableList<ImmutableList<MarkdownInline>>>();
+        var written = new List<string> { lines[at].Trim(), lines[at + 1].Trim() };
+        rows.Add(Row(header));
+        var end = at + 2;
+        for (; end < lines.Length && lines[end].Trim() is { Length: > 0 } line && line.Contains('|') && !IsFenceOrHeading(line); end++)
+        {
+            written.Add(line);
+            rows.Add(Row(Cells(line)));
+        }
+
+        var table = new MarkdownTable(alignments, rows.ToImmutable());
+        return (new(MarkdownBlockKind.Table, [], string.Join("\n", written), Table: table), end);
+
+        // Every row as wide as the header: short rows filled with empty cells, long ones cut.
+        ImmutableList<ImmutableList<MarkdownInline>> Row(List<string> cells) =>
+            [.. Enumerable.Range(0, header.Count).Select(c => c < cells.Count ? Inlines(LineBreaks(cells[c])) : [])];
+    }
+
+    /// <summary>A row's cells, trimmed: split at each pipe that isn't escaped or inside inline code.</summary>
+    private static List<string> Cells(string line)
+    {
+        var row = line.Trim();
+        if (row.StartsWith('|'))
+        {
+            row = row[1..];
+        }
+
+        if (row.EndsWith('|') && !row.EndsWith("\\|", StringComparison.Ordinal))
+        {
+            row = row[..^1];
+        }
+
+        var cells = new List<string>();
+        var cell = new StringBuilder();
+        for (var i = 0; i < row.Length; i++)
+        {
+            var c = row[i];
+            if (c == '\\' && i + 1 < row.Length)
+            {
+                // An escaped pipe is a pipe; any other escape is left for the cell's own markdown.
+                if (row[i + 1] != '|')
+                {
+                    cell.Append(c);
+                }
+
+                cell.Append(row[++i]);
+            }
+            else if (c == '`' && row.IndexOf('`', i + 1) is var close and > 0)
+            {
+                cell.Append(row.AsSpan(i, close - i + 1).ToString().Replace("\\|", "|", StringComparison.Ordinal));
+                i = close;
+            }
+            else if (c == '|')
+            {
+                cells.Add(cell.ToString().Trim());
+                cell.Clear();
+            }
+            else
+            {
+                cell.Append(c);
+            }
+        }
+
+        cells.Add(cell.ToString().Trim());
+        return cells;
+    }
+
+    private static bool IsSeparatorCell(string cell)
+    {
+        var dashes = cell.Trim(':');
+        return dashes.Length > 0 && dashes.All(c => c == '-') && cell.Length - dashes.Length <= 2;
+    }
+
+    /// <summary>A cell's line breaks, written as a &lt;br&gt; tag since a row has to stay on one line.</summary>
+    private static string LineBreaks(string cell) =>
+        cell.Contains("<br", StringComparison.OrdinalIgnoreCase)
+            ? System.Text.RegularExpressions.Regex.Replace(cell, @"\s*<br\s*/?>\s*", "\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            : cell;
+
+    /// <summary>True when a line opens a block of its own: a fence, a heading, a table or a line of pipes.</summary>
+    private static bool StartsBlock(string[] lines, int at) =>
+        IsFenceOrHeading(lines[at].Trim()) || lines[at].TrimStart().StartsWith('|') || TableAt(lines, at) is not null;
+
+    private static bool IsFenceOrHeading(string line) =>
+        line.StartsWith("```", StringComparison.Ordinal) || line.StartsWith("~~~", StringComparison.Ordinal)
+        || (line.StartsWith('#') && line.TrimStart('#') is var rest && line.Length - rest.Length <= 6 && rest.StartsWith(' '));
 
     private static (int Depth, string Marker, string Body)? ListItem(string line)
     {
