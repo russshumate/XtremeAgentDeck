@@ -811,7 +811,7 @@ public sealed class Autopilot : IHostAutomation
         var shelved = Volatile.Read(ref _shelvedIds);
         var limits = Volatile.Read(ref _limits);
         var running = AgentSlots.Count(FolderPools.Mark(_engine.Cards
-            .Select(c => c with { IsArchived = c.IsArchived || archived.Contains(c.Id), IsShelved = c.IsShelved || shelved.Contains(c.Id) }), limits)
+            .Select(c => c with { IsArchived = SessionArchive.IsArchived(c, archived), IsShelved = c.IsShelved || shelved.Contains(c.Id) }), limits)
             .Where(c => !c.Id.StartsWith(PreparingPrefix, StringComparison.Ordinal)), pool);
         var onBoard = _engine.Cards.Where(c => c.Folder.Length > 0).Select(c => SameFolder(c.Folder)).ToHashSet();
         var cutoff = Time.GetUtcNow() - LaunchGrace;
@@ -1361,7 +1361,7 @@ public sealed class Autopilot : IHostAutomation
             return w with
             {
                 Session = sessions.FirstOrDefault()?.Title ?? "",
-                IsArchived = sessions.Count > 0 && sessions.All(c => archived.Contains(c.Id) || c.IsArchived),
+                IsArchived = sessions.Count > 0 && sessions.All(c => SessionArchive.IsArchived(c, archived)),
                 IsRunning = IsRunningIn(cards, w.Path),
             };
         }).OrderByDescending(w => w.CanClean).ThenBy(w => w.Created).ToImmutableList();

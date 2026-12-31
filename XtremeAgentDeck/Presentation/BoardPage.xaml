@@ -41,7 +41,7 @@
                        TextWrapping="NoWrap"
                        TextTrimming="CharacterEllipsis" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" Margin="0,0,80,0">
-            <TextBlock Text="Archived"
+            <TextBlock Text="{Binding ArchivedText}"
                        Visibility="{Binding IsArchived, Converter={StaticResource BoolToVisibility}}"
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
@@ -50,6 +50,27 @@
                        Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
             </StackPanel>
           </Grid>
+          <!-- The numbered slot the session works in, by its folder's name ("start-2"), in its pool's colour, in any column. -->
+          <Grid HorizontalAlignment="Left"
+                CornerRadius="4"
+                Visibility="{Binding HasFolderSlot, Converter={StaticResource BoolToVisibility}}"
+                AutomationProperties.AutomationId="CardFolderSlot"
+                AutomationProperties.Name="{Binding FolderSlotTip}"
+                ToolTipService.ToolTip="{Binding FolderSlotTip}">
+            <controls:PoolAccent Pool="{Binding FolderSlotKind}" Opacity="0.18" />
+            <StackPanel Orientation="Horizontal" Spacing="5" Padding="6,1,8,2">
+              <controls:PoolAccent Pool="{Binding FolderSlotKind}" Width="7" Height="7" CornerRadius="1.5" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding FolderSlotName}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                         Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+            </StackPanel>
+          </Grid>
+          <!-- What the board waits for Claude Desktop to do about the session: archive it, or put it back. -->
+          <TextBlock Text="{Binding DesktopNote}"
+                     Visibility="{Binding HasDesktopNote, Converter={StaticResource BoolToVisibility}}"
+                     Style="{StaticResource CaptionTextBlockStyle}"
+                     Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                     AutomationProperties.AutomationId="CardDesktopNote"
+                     ToolTipService.ToolTip="Claude Desktop is changed only by Claude's own actions: a helper session with Claude Desktop's session tools does it. The board's own archive works meanwhile." />
           <!-- The pool and slot the session holds ("Auto 2 of 3"), matching its dot in the header's pills, or that it runs over its pool's limit. -->
           <StackPanel Orientation="Horizontal" Spacing="5"
                       Visibility="{Binding InSlot, Converter={StaticResource BoolToVisibility}}"

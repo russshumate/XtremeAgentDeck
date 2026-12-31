@@ -27,6 +27,7 @@ public sealed class HubHost : IAsyncDisposable
     private Task _automating = Task.CompletedTask;
     private Task _recording = Task.CompletedTask;
     private Task _selecting = Task.CompletedTask;
+    private Task _asking = Task.CompletedTask;
     private readonly HostSources _sources;
     private readonly TimeProvider _time;
 
@@ -173,7 +174,9 @@ public sealed class HubHost : IAsyncDisposable
     {
         // Read once at start: a new history window applies the next time the host starts.
         var board = settings.LoadAsync(BoardSettings.Section, new BoardSettings(), CancellationToken.None).AsTask().GetAwaiter().GetResult();
-        var options = new ClaudeCodeOptions { RecentWindow = board.HistoryWindow };
+        // Claude Desktop's own record of each session (archived there, its name) is read only beside the real Claude
+        // Code folder: another folder is a copy or a test, and Claude Desktop's records wouldn't be about it.
+        var options = new ClaudeCodeOptions { RecentWindow = board.HistoryWindow, DesktopSessions = claudeHome is null ? ClaudeDesktopSessions.DefaultFolder() : "" };
         return new ClaudeCodeSessionSource(claudeHome is null ? options : options with { Home = Path.GetFullPath(claudeHome) }, time);
     }
 
@@ -192,6 +195,10 @@ public sealed class HubHost : IAsyncDisposable
         _automating = Task.Run(() => AutomateAsync(_stop.Token));
         _recording = Task.Run(() => RecordAsync(_stop.Token));
         _selecting = Task.Run(() => FollowSelectionAsync(_stop.Token));
+        if (!IsSample)
+        {
+            _asking = Task.Run(() => AskDesktopAsync(DesktopRequestFile.ForCurrentUser(_time), _stop.Token));
+        }
         if (localDoor is null)
         {
             return;
@@ -227,6 +234,42 @@ public sealed class HubHost : IAsyncDisposable
         catch (Exception e) when (e is not OperationCanceledException)
         {
             _log($"The autopilot's settings couldn't be read: {e.Message}");
+        }
+    }
+
+    /// <summary>How often the board's wishes for Claude Desktop are looked at again.</summary>
+    public static TimeSpan AskDesktopEvery { get; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// Keeps the list of what the board wants Claude Desktop to do (archive, put back, rename) up to date, for a helper
+    /// session to act on with Claude's own actions (<see cref="DesktopRequests"/>). The board never edits Claude
+    /// Desktop's files, and its own archive works without the helper.
+    /// </summary>
+    private async Task AskDesktopAsync(DesktopRequestFile file, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var archive = await _sources.Archive.LoadAsync(ct);
+                var tickets = _feed.Snapshot().Tickets;
+                var requests = DesktopRequests.Plan(Engine.Cards, archive, key => tickets.TryGetValue(key, out var t) ? t.Title : null);
+                if (file.Write(requests) && requests.Count > 0)
+                {
+                    _log($"{requests.Count} request(s) for Claude Desktop are waiting in {file.Path}.");
+                }
+
+                await Task.Delay(AskDesktopEvery, _time, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception e)
+            {
+                _log($"The requests for Claude Desktop couldn't be written: {e.Message}");
+                await Task.Delay(AskDesktopEvery, _time, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
         }
     }
 
@@ -372,6 +415,7 @@ public sealed class HubHost : IAsyncDisposable
         await _automating;
         await _recording;
         await _selecting;
+        await _asking;
         if (_door is not null)
         {
             await _door.DisposeAsync(); // Last: whoever asked the Hub to close waits for this one.

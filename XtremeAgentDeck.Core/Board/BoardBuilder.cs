@@ -72,7 +72,7 @@ public static class BoardBuilder
 
     /// <summary>
     /// True when the card matches every word of the search: each word must appear in the title,
-    /// project, branch, folder, detail, agent, column name, what it waits for, or its tickets (key, status, title,
+    /// project, branch, folder, detail, agent, column name, what it waits for, the numbered slot it works in ("start-2"), or its tickets (key, status, title,
     /// epic). A blank search matches everything.
     /// </summary>
     public static bool Matches(SessionCard card, string? search)
@@ -84,7 +84,7 @@ public static class BoardBuilder
 
         string[] fields =
         [
-            card.Title, card.Project, card.Branch, card.Folder, card.Detail, card.Agent, TitleOf(card.Status), card.WaitText, card.PauseNote,
+            card.Title, card.Project, card.Branch, card.Folder, card.Detail, card.Agent, TitleOf(card.Status), card.WaitText, card.PauseNote, card.FolderSlotName,
             .. Feed.TicketKeys.In(card), .. card.Tickets.Select(t => t.SearchText),
         ];
         return search

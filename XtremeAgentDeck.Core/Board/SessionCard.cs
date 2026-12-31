@@ -65,6 +65,27 @@ public sealed record SessionCard(
     public string DesktopSessionId { get; init; } = "";
 
     /// <summary>
+    /// What Claude Desktop keeps about the session, open or not: its id, its name in the sidebar, and whether it is
+    /// archived there. Null for a session Claude Desktop doesn't know.
+    /// </summary>
+    public Sessions.ClaudeCode.DesktopRecord? Desktop { get; init; }
+
+    /// <summary>True when the session is archived in Claude Desktop.</summary>
+    public bool IsArchivedInDesktop => Desktop?.IsArchived == true;
+
+    /// <summary>
+    /// What the board waits for Claude Desktop to do about the session, in words: "Archiving in Claude Desktop…" or
+    /// "Putting back in Claude Desktop…"; blank when they agree (<see cref="SessionArchive.Mark"/>).
+    /// </summary>
+    public string DesktopNote { get; init; } = "";
+
+    /// <summary>True when the board waits for Claude Desktop to catch up with an archive or a put back.</summary>
+    public bool HasDesktopNote => DesktopNote.Length > 0;
+
+    /// <summary>The mark next to an archived card: "Archiving…" while Claude Desktop hasn't caught up, else "Archived".</summary>
+    public string ArchivedText => HasDesktopNote && IsArchived ? "Archiving\u2026" : "Archived";
+
+    /// <summary>
     /// The agent tool's app that has this session selected now, the one you are looking at there ("Claude Desktop");
     /// blank otherwise. One card at most has it (see <see cref="OpenInApp"/>).
     /// </summary>
@@ -207,6 +228,21 @@ public sealed record SessionCard(
     /// 0 when the name carries no number (<see cref="FolderPools.Mark"/>).
     /// </summary>
     public int FolderSlot { get; init; }
+
+    /// <summary>
+    /// The numbered slot the session's folder is, by its name: "start-2", "auto-3", "long-1"; blank when its folder isn't
+    /// one (<see cref="FolderPools.Numbered"/>).
+    /// </summary>
+    public string FolderSlotName => SlotNames.FolderName(FolderPool, FolderSlot);
+
+    /// <summary>True when the session works in a numbered slot's folder, so the card shows its tag.</summary>
+    public bool HasFolderSlot => FolderSlotName.Length > 0;
+
+    /// <summary>The colour key of the slot tag: the pool its folder's name says ("Start", "Long", "Auto").</summary>
+    public string FolderSlotKind => HasFolderSlot ? FolderPool!.Value.ToString() : NoSlot;
+
+    /// <summary>The slot tag's tooltip and spoken name: "Works in slot start-2 (the start-2 folder)".</summary>
+    public string FolderSlotTip => HasFolderSlot ? $"Works in slot {FolderSlotName} (the {FolderSlotName} folder)" : "";
 
     /// <summary>The pool of agent slots the session counts against: Start, Long or Auto (see <see cref="AgentSlots.PoolOf"/>).</summary>
     public SlotPool Pool => AgentSlots.PoolOf(this);
