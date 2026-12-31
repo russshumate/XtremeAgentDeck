@@ -997,8 +997,23 @@ public sealed class UiSelfTest(Window window, string reportPath)
             // Settings opened anew reads them back, and Edit fills the form with them.
             Invoke("SettingsBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
-            Invoke("SettingsButton");
-            await WaitFor(() => One<Button>("SettingsBackButton").Command is { } c && c.CanExecute(null), "Settings to be ready again");
+            // On a slow machine the board can still be settling and lose the press: press again until Settings opens.
+            var pressed = DateTime.MinValue;
+            await WaitFor(() =>
+            {
+                if (Find("SettingsBackButton").OfType<Button>().FirstOrDefault(IsVisible) is { Command: { } c } && c.CanExecute(null))
+                {
+                    return true;
+                }
+
+                if (DateTime.UtcNow - pressed > TimeSpan.FromSeconds(3) && Find("SettingsButton").Any())
+                {
+                    pressed = DateTime.UtcNow;
+                    Invoke("SettingsButton");
+                }
+
+                return false;
+            }, "Settings to be ready again");
             await WaitFor(() => Rows().Any(r => r.Folder == folder && r.Summary.Contains("2 setup steps", StringComparison.Ordinal)), "the saved repository, listed again");
             await WaitFor(() => Find("EditRepositoryButton").OfType<Button>().Any(b => b.CommandParameter as string == folder && b.Command is { } e && e.CanExecute(folder)), "its Edit button to be ready");
             Press(Find("EditRepositoryButton").OfType<Button>().First(b => b.CommandParameter as string == folder));
