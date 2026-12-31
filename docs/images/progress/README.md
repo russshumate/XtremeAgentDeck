@@ -270,3 +270,15 @@ A session can now become a ticket from its card or its details, with labels, in 
 - `ticket-form-labels.png`: the same form scrolled to the labels, read back one by one under the box, and the description filled in from the session.
 - `ticket-created.png`: the ticket created: its new key with a link in the form, and the same key on the session's card.
 - `card-shows-new-ticket.png`: the board again, the card showing the new ticket, and the ticket in the Feed, ready to be picked up.
+
+## 2026-12-31-feed-new-ticket
+
+New work often starts as an idea rather than a ticket. The Feed's header now has a **New ticket** button, on the desktop, on a phone and in the popped-out feed. It opens the same ticket form as a session's card, blank, at the top of the Feed: summary, project, issue type, labels with their suggestions and defaults, and a description. The filters step aside while it is open, so the form has room on a phone too. With **Start an agent on it** left off, the ticket is filed and shows in the Feed just below the form. With it on, the form asks for the repository (the scope's, or the last one used, to begin with), and once the ticket is filed, work starts on it at once, the way Start work does: a branch and worktree of its own named after the new key, the ticket as the task (after the repository's instructions, when it has any), and a Start slot, or a wait for one. The ticket moves to In Progress, and the session's card links to it. The host does all of it, so a companion does the same. Autopilot › Triggers gains an **auto-start label**, blank by default: a ticket filed with the choice on also gets it, so trigger rules treat it the same way whoever files it, and the Autopilot never starts it a second time. All shots use the made-up sample sessions (`--sample-sessions`) and the sample ticket source, taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`, in the dark theme the test machine was set to.
+
+- `feed-new-ticket-form.png`: the form opened from the Feed's New ticket button, blank, with a summary and a label typed; the filters step aside while it is open.
+- `feed-new-ticket-filed.png`: filed with the choice off: its key with a link in the form, and the new ticket in the Feed just below, ready to start work on.
+- `feed-new-ticket-start-agent.png`: the next ticket with Start an agent on it ticked: what it does, and the repository the agent will work in.
+- `feed-new-ticket-started-message.png`: filed and started: the new key, the branch and worktree the work started in.
+- `feed-new-ticket-started.png`: the board right after: a session for the new ticket in Working, in a Start slot, its card linked to the ticket.
+- `feed-new-ticket-phone.png`: the Feed tab at phone width with the form open from the same button.
+- `feed-new-ticket-popped-out.png`: the popped-out feed, with New ticket in its header.

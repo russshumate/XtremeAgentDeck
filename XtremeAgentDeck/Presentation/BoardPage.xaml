@@ -662,7 +662,9 @@
         </Button>
           </Grid>
         </Border>
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Padding="6,0" AutomationProperties.AutomationId="FeedFilters">
+        <!-- The filters step aside while the New ticket form is open, so it has room on a phone too. -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Padding="6,0" AutomationProperties.AutomationId="FeedFilters"
+                    Visibility="{Binding FeedTicketFormClosed, Converter={StaticResource BoolToVisibility}}">
           <RadioButton Style="{StaticResource FeedFilterButton}"
                        IsChecked="{Binding FeedFilterIsAll}"
                        Command="{Binding SetFeedFilter}" CommandParameter="All"
@@ -688,7 +690,8 @@
             <TextBlock Text="{Binding FeedChangedText}" Style="{StaticResource CaptionTextBlockStyle}" />
           </RadioButton>
         </StackPanel>
-        <StackPanel Grid.Row="2" Spacing="4" AutomationProperties.AutomationId="FeedSourceFilters">
+        <StackPanel Grid.Row="2" Spacing="4" AutomationProperties.AutomationId="FeedSourceFilters"
+                    Visibility="{Binding FeedTicketFormClosed, Converter={StaticResource BoolToVisibility}}">
           <ScrollViewer HorizontalScrollBarVisibility="Hidden" HorizontalScrollMode="Enabled" VerticalScrollBarVisibility="Disabled" VerticalScrollMode="Disabled">
             <ItemsControl ItemsSource="{Binding FeedSources}" IsTabStop="False" AutomationProperties.AutomationId="FeedSources">
               <ItemsControl.ItemsPanel>
