@@ -184,6 +184,15 @@
             <TextBlock Text="{Binding ProgressText}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" MaxLines="2" />
           </StackPanel>
+          <!-- Setting up its worktree went wrong: a setup step failed, a fetch didn't work. The worktree is kept. -->
+          <StackPanel Orientation="Horizontal" Spacing="5"
+                      Visibility="{Binding HasSetupProblem, Converter={StaticResource BoolToVisibility}}"
+                      AutomationProperties.AutomationId="CardSetupProblem"
+                      AutomationProperties.Name="{Binding Setup}">
+            <FontIcon Glyph="&#xE7BA;" FontSize="11" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+            <TextBlock Text="{Binding Setup}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="WrapWholeWords" MaxLines="2" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
           <!-- Started by a trigger, with no one at the desk. -->
           <StackPanel Orientation="Horizontal" Spacing="5"
                       Visibility="{Binding HasTrigger, Converter={StaticResource BoolToVisibility}}"

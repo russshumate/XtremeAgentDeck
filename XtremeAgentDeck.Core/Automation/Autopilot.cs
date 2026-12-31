@@ -163,6 +163,12 @@ public sealed record AutopilotMemory
     /// <summary>Work waiting for a free slot, oldest first.</summary>
     public ImmutableList<QueuedWork> Queue { get; init; } = [];
 
+    /// <summary>What went wrong setting up a new worktree, by its folder, so its card can say so.</summary>
+    public ImmutableDictionary<string, string> SetupNotes { get; init; } = ImmutableDictionary.Create<string, string>(StringComparer.Ordinal);
+
+    /// <summary>The most setup notes kept.</summary>
+    public const int SetupNotesKept = 100;
+
     public AutopilotMemory Log(AutopilotEvent entry) =>
         this with { Journal = Journal.Count >= JournalKept ? Journal.RemoveRange(0, Journal.Count - JournalKept + 1).Add(entry) : Journal.Add(entry) };
 }
@@ -655,7 +661,19 @@ public sealed class Autopilot : IHostAutomation
     /// <summary>Starts queued or new work now.</summary>
     private async ValueTask<CommandResult> LaunchAsync(QueuedWork queued, CancellationToken ct)
     {
-        var request = queued.Request;
+        // While its worktree is made and set up, the work shows on the board with how far it is.
+        var request = queued.Request with
+        {
+            OnProgress = text =>
+            {
+                lock (_gate)
+                {
+                    _preparing[queued.Id] = (queued, text);
+                }
+
+                _engine.Republish();
+            },
+        };
         if (queued.Mode != NewWorkAction.WaitForYou && await RepositoryAsync(queued.Repository, ct) is { HasInstructions: true } setup)
         {
             // Unattended work never starts without its repository's rules: when the file isn't there, nothing starts.
@@ -667,8 +685,26 @@ public sealed class Autopilot : IHostAutomation
             _launching.Add((queued.Id, Time.GetUtcNow(), PoolOf(queued)));
         }
 
-        var result = await _engine.Starter.StartAsync(request, ct);
+        NewSessionResult result;
+        try
+        {
+            result = await _engine.Starter.StartAsync(request, ct);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _preparing.Remove(queued.Id);
+            }
+        }
+
         var now = Time.GetUtcNow();
+        if (!result.Warnings.IsEmpty && result.Folder is { Length: > 0 } setUp)
+        {
+            // The work started (or its worktree is kept) all the same: its card says what went wrong.
+            await SetupWentWrongAsync(queued, result, setUp, ct);
+        }
+
         if (!result.Succeeded)
         {
             lock (_gate)
@@ -722,6 +758,35 @@ public sealed class Autopilot : IHostAutomation
         return new CommandResult(true, result.Message);
     }
 
+    /// <summary>
+    /// Keeps what went wrong setting up a worktree, so its card says so, and logs it. The work started all the same,
+    /// and the worktree stays as it is.
+    /// </summary>
+    private async ValueTask SetupWentWrongAsync(QueuedWork queued, NewSessionResult result, string folder, CancellationToken ct)
+    {
+        var note = $"Setup didn't fully work: {result.Warnings[0]}";
+        lock (_gate)
+        {
+            var notes = _memory.SetupNotes.SetItem(SameFolder(folder), note);
+            if (notes.Count > AutopilotMemory.SetupNotesKept)
+            {
+                notes = notes.Remove(notes.Keys.First(k => k != SameFolder(folder)));
+            }
+
+            _memory = _memory with { SetupNotes = notes };
+        }
+
+        await RememberAsync(new AutopilotEvent(Time.GetUtcNow(), AutopilotEvent.Stuck, queued.Key, queued.Title,
+            $"Setting up {result.Branch} didn't fully work: {string.Join(" ", result.Warnings)}"), ct);
+        await _engine.LogAsync(Device, "A worktree's setup didn't fully work", detail: $"{result.Branch} {result.Warnings[0]}", succeeded: false);
+    }
+
+    /// <summary>The cards for work whose worktree is being made and set up now, before its agent starts.</summary>
+    public const string PreparingPrefix = "preparing:";
+
+    // Work whose worktree is being made and set up now, by its id, with how far it is.
+    private readonly Dictionary<string, (QueuedWork Work, string Step)> _preparing = new(StringComparer.Ordinal);
+
     // Starts made lately whose agent may not show on the board yet: by folder, with when and the pool they go in.
     private readonly List<(string Id, DateTimeOffset At, SlotPool Pool)> _launching = [];
 
@@ -749,7 +814,7 @@ public sealed class Autopilot : IHostAutomation
         var shelved = Volatile.Read(ref _shelvedIds);
         var running = _engine.Cards
             .Select(c => c with { IsArchived = c.IsArchived || archived.Contains(c.Id), IsShelved = c.IsShelved || shelved.Contains(c.Id) })
-            .Count(c => AgentSlots.HoldsSlot(c) && AgentSlots.PoolOf(c) == pool);
+            .Count(c => AgentSlots.HoldsSlot(c) && AgentSlots.PoolOf(c) == pool && !c.Id.StartsWith(PreparingPrefix, StringComparison.Ordinal));
         var onBoard = _engine.Cards.Where(c => c.Folder.Length > 0).Select(c => SameFolder(c.Folder)).ToHashSet();
         var cutoff = Time.GetUtcNow() - LaunchGrace;
         lock (_gate)
@@ -939,7 +1004,13 @@ public sealed class Autopilot : IHostAutomation
     {
         var memory = Memory;
         var heavy = _heavy.State();
-        if (memory.Started.IsEmpty && memory.Queue.IsEmpty && heavy.Waiting.IsEmpty && _follower is null)
+        List<(QueuedWork Work, string Step)> preparing;
+        lock (_gate)
+        {
+            preparing = [.. _preparing.Values];
+        }
+
+        if (memory.Started.IsEmpty && memory.Queue.IsEmpty && heavy.Waiting.IsEmpty && _follower is null && preparing.Count == 0 && memory.SetupNotes.IsEmpty)
         {
             return cards;
         }
@@ -950,6 +1021,11 @@ public sealed class Autopilot : IHostAutomation
             if (WorkOf(c) is { } work)
             {
                 c = c with { Trigger = work.TriggerText, AwaitsGoAhead = work.AwaitsGoAhead && c.Status != SessionStatus.Working };
+            }
+
+            if (c.Folder.Length > 0 && memory.SetupNotes.TryGetValue(SameFolder(c.Folder), out var setup))
+            {
+                c = c with { Setup = setup };
             }
 
             if (_follower?.ProgressOf(c.Id) is { } progress)
@@ -972,7 +1048,16 @@ public sealed class Autopilot : IHostAutomation
             Waiting = WaitingFor.FreeSlot,
             Trigger = q.Mode == NewWorkAction.WaitForYou ? "" : q.Mode == NewWorkAction.Summarize ? $"Summarizing {q.Key} for you" : $"Started on its own from {q.Key}",
         });
-        return [.. decorated, .. queued];
+        // Work whose worktree is being set up shows in Working too, with the step it is on.
+        var settingUp = preparing.Select(p => new SessionCard(
+            PreparingPrefix + p.Work.Id, p.Work.Title, ProjectOf(p.Work.Repository), p.Work.Branch, "Claude Code", SessionStatus.Working,
+            p.Step, p.Work.QueuedAt)
+        {
+            FirstPrompt = p.Work.Task,
+            Folder = p.Work.Repository,
+            Trigger = p.Work.Mode == NewWorkAction.WaitForYou ? "" : p.Work.Mode == NewWorkAction.Summarize ? $"Summarizing {p.Work.Key} for you" : $"Started on its own from {p.Work.Key}",
+        });
+        return [.. decorated, .. queued, .. settingUp];
     }
 
     /// <summary>

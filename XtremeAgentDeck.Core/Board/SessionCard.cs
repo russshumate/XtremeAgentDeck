@@ -109,6 +109,12 @@ public sealed record SessionCard(
     /// <summary>True when a trigger started the session.</summary>
     public bool HasTrigger => Trigger.Length > 0;
 
+    /// <summary>What went wrong setting up the session's worktree, such as a setup step that failed; blank when nothing did.</summary>
+    public string Setup { get; init; } = "";
+
+    /// <summary>True when setting up the worktree went wrong.</summary>
+    public bool HasSetupProblem => Setup.Length > 0;
+
     /// <summary>What the session waits for that isn't you: a free agent slot, or a turn for its build.</summary>
     public WaitingFor Waiting { get; init; }
 
