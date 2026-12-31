@@ -63,6 +63,11 @@ public sealed class HubHost : IAsyncDisposable
         {
             // The host keeps the paused sessions, so a pause made on any device shows on every device.
             PauseStore = IsSample ? JsonFilePauseStore.ForCurrentUser("sample-paused.json") : JsonFilePauseStore.ForCurrentUser(),
+            // The tickets made from sessions, kept like the pauses (in memory for the samples, whose ticket keys start
+            // over each run).
+            TicketLinkStore = IsSample ? null : JsonFileTicketLinkStore.ForCurrentUser(),
+            // Tickets made from a session are filed here, with the host's own connection: the token never leaves it.
+            FileTicket = _feed.FileIssueAsync,
         };
         Remote = new RemoteAccess(Engine, IsSample, settings, secrets, time);
 

@@ -239,3 +239,12 @@ The board's header no longer cuts off its buttons when the window is too narrow 
 - `toolbar-wrap-1440.png`: a usual desktop width: the buttons on a line of their own under the title, the last two wrapped onto a second row.
 - `toolbar-wrap-820.png`: a narrow desktop window: the search box on its own line, the buttons in two rows.
 - `toolbar-wrap-380.png`: phone width: the buttons in four rows, none cut off.
+
+## 2026-12-31-ticket-from-card
+
+A session can now become a ticket from its card or its details, with labels, in two or three clicks. The tag button on a card (or Create ticket in the details) opens a short form in the session's details, in place of the conversation, filled in from the session: the summary from its title, the description from its task and the agent's latest summary with its branch and folder, the project from the board's scope (blank means the project reports go to), and the issue type. Labels are typed freely; the ones used lately, the defaults and those on the feed's tickets are offered as one-click suggestions, and "Make these the defaults" sets the labels every new ticket starts with. The host files the ticket with its own connection, so it works the same from a companion, and ties it to the card, which shows it like any other ticket, with its link. No connection, no permission, a refused label or issue type all show in the form in plain words. All shots use the made-up sample sessions (`--sample-sessions`) and the sample ticket source, taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `ticket-form.png`: the form opened from a card, filled in from the session, with two labels typed and Story picked as the issue type.
+- `ticket-form-labels.png`: the same form scrolled to the labels, read back one by one under the box, and the description filled in from the session.
+- `ticket-created.png`: the ticket created: its new key with a link in the form, and the same key on the session's card.
+- `card-shows-new-ticket.png`: the board again, the card showing the new ticket, and the ticket in the Feed, ready to be picked up.

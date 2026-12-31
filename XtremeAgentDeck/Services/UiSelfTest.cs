@@ -1240,6 +1240,53 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().Any(i => i.Key == "DECK-50"), "the new ticket in the Feed");
         });
 
+        await Check("A ticket is made from a session's card in a few clicks, with the labels chosen, and the card shows it", async () =>
+        {
+            const string session = "Publish the roadmap page";
+            await WaitFor(() => Find("CardTicketButton").OfType<Button>().Any(b => b.DataContext is CardView { Title: session }), "the card's Create ticket button");
+            Press(Find("CardTicketButton").OfType<Button>().First(b => b.DataContext is CardView { Title: session }));
+            await WaitFor(() => IsShown("TicketForm") && One<TextBox>("TicketTitleBox").Text == session, "the ticket form, filled in from the session");
+            await WaitFor(() => One<TextBox>("TicketDescriptionBox").Text.Contains("Branch: docs/roadmap", StringComparison.Ordinal), "the session's branch in the description");
+            Same(One<TextBox>("TicketTypeBox").Text, TicketDraft.DefaultIssueType, "as the issue type to start with");
+
+            One<TextBox>("TicketLabelsBox").Text = "needs-review, docs";
+            await WaitFor(() => Text("TicketLabelsPreview") == "Labels: needs-review, docs", "the labels to read as typed");
+            Press(Find("TicketTypeChoice").OfType<Button>().First(b => b.Content as string == "Story"));
+            await WaitFor(() => One<TextBox>("TicketTypeBox").Text == "Story", "Story as the issue type");
+            await Shot("ticket-form", "TicketForm");
+            await Shot("ticket-form-labels", "TicketLabelsBox");
+
+            Invoke("FileTicketButton");
+            await WaitFor(() => Text("TicketMessage").StartsWith("Created DECK-", StringComparison.Ordinal), "the ticket to be created");
+            var key = AutomationProperties.GetName(One<HyperlinkButton>("TicketCreatedLink"));
+            Same(key.StartsWith("DECK-", StringComparison.Ordinal), true, $"as the new key with its link ({key})");
+            Expect(Text("TicketMessage"), "It shows on the card.");
+            await WaitFor(() => One<Button>("FileTicketButton").IsEnabled, "the Create button to be ready again");
+            // The card shows the new ticket like any other, with its link.
+            await WaitFor(() => Find("CardTicketLink").OfType<HyperlinkButton>().Any(b => b.DataContext is TicketRef t && t.Key == key && b.NavigateUri is not null)
+                && VisibleCards().Any(b => b.DataContext is CardView { Title: session } card && card.Tickets.Any(t => t.Key == key)), $"{key} on the session's card");
+            await Shot("ticket-created", "TicketMessage");
+
+            // Next time, the labels used are suggested.
+            Invoke("CloseTicketButton");
+            await WaitFor(() => !IsShown("TicketForm"), "the ticket form to close");
+            Invoke("TicketButton");
+            await WaitFor(() => IsShown("TicketForm") && One<TextBox>("TicketTitleBox").Text == session, "the form again, from the details");
+            await WaitFor(() => Find("TicketLabelSuggestion").Any(e => AutomationProperties.GetName(e) == "needs-review"), "the label used last time, suggested");
+            Press(Find("TicketLabelSuggestion").OfType<Button>().First(b => AutomationProperties.GetName(b) == "needs-review"));
+            await WaitFor(() => Text("TicketLabelsPreview") == "Labels: needs-review", "the suggestion added");
+            Invoke("CloseTicketButton");
+            Invoke("CloseDetailsButton");
+            await WaitFor(() => !IsShown("DetailsPanel"), "the details to close");
+
+            // The labels went with the ticket: the sample source has them on it, in the Feed.
+            await WaitFor(() => One<ItemsControl>("FeedItems").Items.Cast<FeedItem>().Any(i => i.Key == key && i.Labels.SequenceEqual(["needs-review", "docs"])),
+                $"{key} in the Feed with its labels");
+            VisibleCards().First(b => b.DataContext is CardView { Title: session })
+                .StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.3, AnimationDesired = false });
+            await Shot("card-shows-new-ticket");
+        });
+
         await Check("The kill switch stops every agent and pauses triggers until you resume them", async () =>
         {
             Invoke("StopAllButton");
@@ -2321,7 +2368,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
     // A card is one button; the Open and Archive buttons laid over it share its data, so they are left out.
     private List<Button> VisibleCards() =>
         [.. All(window.Content!).OfType<Button>().Where(b => b.DataContext is CardView && IsVisible(b) && b.ActualHeight > 0
-            && AutomationProperties.GetAutomationId(b) is not ("CardArchiveButton" or "CardOpenButton" or "CardShelveButton"))];
+            && AutomationProperties.GetAutomationId(b) is not ("CardArchiveButton" or "CardOpenButton" or "CardShelveButton" or "CardTicketButton"))];
 
     private static IEnumerable<DependencyObject> All(DependencyObject root)
     {
