@@ -997,23 +997,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             // Settings opened anew reads them back, and Edit fills the form with them.
             Invoke("SettingsBackButton");
             await WaitFor(() => Find("BoardSummary").Any(), "the board");
-            // On a slow machine the board can still be settling and lose the press: press again until Settings opens.
-            var pressed = DateTime.MinValue;
-            await WaitFor(() =>
-            {
-                if (Find("SettingsBackButton").OfType<Button>().FirstOrDefault(IsVisible) is { Command: { } c } && c.CanExecute(null))
-                {
-                    return true;
-                }
-
-                if (DateTime.UtcNow - pressed > TimeSpan.FromSeconds(3) && Find("SettingsButton").Any())
-                {
-                    pressed = DateTime.UtcNow;
-                    Invoke("SettingsButton");
-                }
-
-                return false;
-            }, "Settings to be ready again");
+            await OpenPageAsync("SettingsButton", "SettingsBackButton", "Settings to be ready again");
             await WaitFor(() => Rows().Any(r => r.Folder == folder && r.Summary.Contains("2 setup steps", StringComparison.Ordinal)), "the saved repository, listed again");
             await WaitFor(() => Find("EditRepositoryButton").OfType<Button>().Any(b => b.CommandParameter as string == folder && b.Command is { } e && e.CanExecute(folder)), "its Edit button to be ready");
             Press(Find("EditRepositoryButton").OfType<Button>().First(b => b.CommandParameter as string == folder));
@@ -1534,8 +1518,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
             foreach (var (open, ready, back) in new[] { ("SettingsButton", "SettingsBackButton", "SettingsBackButton"), ("AutopilotButton", "AutopilotBackButton", "AutopilotBackButton") })
             {
-                Invoke(open);
-                await WaitFor(() => One<Button>(ready).Command is { } c && c.CanExecute(null), open + " to be ready");
+                await OpenPageAsync(open, ready, open + " to be ready");
                 await Task.Delay(300);
                 NoNameless(open.Replace("Button", "", StringComparison.Ordinal));
                 if (open == "SettingsButton")
@@ -2151,6 +2134,30 @@ public sealed class UiSelfTest(Window window, string reportPath)
     private string Text(string automationId) => One<TextBlock>(automationId).Text ?? "";
 
     private void Invoke(string automationId) => Press(One<ButtonBase>(automationId));
+
+    /// <summary>
+    /// Opens a page with its button and waits until its back button is ready. On a slow machine the board can still be
+    /// settling from the last page and lose the press, so the button is pressed again every 3 s until the page opens.
+    /// </summary>
+    private async Task OpenPageAsync(string openButton, string readyButton, string what)
+    {
+        var pressed = DateTime.MinValue;
+        await WaitFor(() =>
+        {
+            if (Find(readyButton).OfType<Button>().FirstOrDefault(IsVisible) is { Command: { } c } && c.CanExecute(null))
+            {
+                return true;
+            }
+
+            if (DateTime.UtcNow - pressed > TimeSpan.FromSeconds(3) && Find(openButton).Any())
+            {
+                pressed = DateTime.UtcNow;
+                Invoke(openButton);
+            }
+
+            return false;
+        }, what);
+    }
 
     /// <summary>The pools' pills, in order: Auto, Start, Long.</summary>
     private List<FrameworkElement> Pills() => [.. Find("CapacityPill")];
