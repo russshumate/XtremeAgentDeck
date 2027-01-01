@@ -422,12 +422,18 @@
               AutomationProperties.Name="{Binding Heading}">
         <StackPanel Spacing="4">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-          <Ellipse Width="8" Height="8" VerticalAlignment="Center"
-                   Fill="{ThemeResource UnreadDotBrush}"
-                   Visibility="{Binding IsUnread, Converter={StaticResource BoolToVisibility}}"
-                   ToolTipService.ToolTip="Changed since you last looked"
-                   AutomationProperties.Name="Unread"
-                   AutomationProperties.AutomationId="FeedUnreadDot" />
+          <!-- The blank line, in the title's own style, keeps the dot level with the title's first line (and the key)
+               when the title wraps, at any text size. -->
+          <Grid Width="8" VerticalAlignment="Top"
+                Visibility="{Binding IsUnread, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text=" " Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap"
+                       AutomationProperties.AccessibilityView="Raw" />
+            <Ellipse Width="8" Height="8" VerticalAlignment="Center"
+                     Fill="{ThemeResource UnreadDotBrush}"
+                     ToolTipService.ToolTip="Changed since you last looked"
+                     AutomationProperties.Name="Unread"
+                     AutomationProperties.AutomationId="FeedUnreadDot" />
+          </Grid>
           <!-- The key opens the item in its source, such as the ticket in Jira; the title wraps beside it. -->
           <Grid Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="6">
             <HyperlinkButton Padding="0" MinWidth="0" MinHeight="0" VerticalAlignment="Top"
