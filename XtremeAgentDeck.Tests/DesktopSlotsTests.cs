@@ -115,6 +115,44 @@ public class DesktopSlotsTests
         card.Desktop!.Id.Should().Be("local_a");
         card.IsArchivedInDesktop.Should().BeTrue();
         SessionArchive.Mark([card], SessionArchive.Empty).Single().IsArchived.Should().BeTrue();
+        card.Title.Should().Be("Fix the login", "Claude Desktop has no name for it, so the transcript's first prompt names it");
+
+        // Once Claude Desktop's sidebar names the session, the card takes that name.
+        WriteRecord("local_a", new { sessionId = "local_a", cliSessionId = "cli-a", isArchived = false, title = "SHOP-18 Nightly price import", titleSource = "tool" });
+        (await source.GetSessionsAsync(CancellationToken.None)).Single().Title.Should().Be("SHOP-18 Nightly price import");
+    }
+
+    // ── The name ─────────────────────────────────────────────────────────────────
+
+    [TestCase(null, "Fix the login", TestName = "No record: the transcript's name")]
+    [TestCase("", "Fix the login", TestName = "A record with no name: the transcript's name")]
+    [TestCase("  ", "Fix the login", TestName = "A blank name: the transcript's name")]
+    [TestCase("SHOP-18 Nightly price import", "SHOP-18 Nightly price import", TestName = "Claude Desktop's name wins")]
+    [TestCase("auto-1 \u00B7 SHOP-18 Nightly price import (auto)", "SHOP-18 Nightly price import", TestName = "The board's slot-first name reads as its work")]
+    [TestCase("start-2 \u00B7 SHOP-12 Fix the login", "SHOP-12 Fix the login", TestName = "A Start slot's name reads as its work")]
+    [TestCase("Auto slot 1", "Fix the login", TestName = "A free slot's plain name doesn't name the session")]
+    [TestCase("Start slot 12", "Fix the login", TestName = "A free Start slot's plain name doesn't either")]
+    [TestCase("Start slot machine", "Start slot machine", TestName = "A name that only looks like a slot's is kept")]
+    [TestCase("notes \u00B7 draft", "notes \u00B7 draft", TestName = "A dot that isn't after a slot is kept")]
+    public void The_card_is_named_by_Claude_Desktop_first_then_the_transcript(string? desktopTitle, string expected)
+    {
+        var record = desktopTitle is null ? null : Record(title: desktopTitle);
+        SessionRules.TitleOf(record, "Fix the login").Should().Be(expected);
+    }
+
+    [Test]
+    public void A_slot_first_name_the_board_asked_for_reads_the_same_before_and_after_Claude_Desktop_applies_it()
+    {
+        // The session named itself; the board asks for its slot-first name from that.
+        var before = In("a", Worktree("auto-1"), title: SessionRules.TitleOf(Record(title: "SHOP-18 Nightly price import"), "First prompt"))
+            with { FolderPool = SlotPool.Auto, FolderSlot = 1 };
+        var asked = SlotNames.Wanted(before);
+        asked.Should().Be("auto-1 \u00B7 SHOP-18 Nightly price import (auto)");
+
+        // Claude Desktop applies it: the card's name doesn't change, and the board asks for nothing more.
+        var after = before with { Title = SessionRules.TitleOf(Record(title: asked!), "First prompt") };
+        after.Title.Should().Be(before.Title);
+        SlotNames.Wanted(after).Should().Be(asked);
     }
 
     // ── One archive for both ─────────────────────────────────────────────────────

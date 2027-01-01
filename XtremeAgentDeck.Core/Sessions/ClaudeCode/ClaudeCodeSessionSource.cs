@@ -156,9 +156,12 @@ public sealed partial class ClaudeCodeSessionSource : ISessionSource, ISpendMete
             }
         }
 
-        // What Claude Desktop says about each: archived there, and its name in the sidebar.
+        // What Claude Desktop says about each: archived there, and its name in the sidebar, which the card takes.
         var desktop = _desktop.Read();
-        return desktop.Count == 0 ? cards : [.. cards.Select(c => desktop.TryGetValue(c.Id, out var record) ? c with { Desktop = record } : c)];
+        return desktop.Count == 0 ? cards
+            : [.. cards.Select(c => desktop.TryGetValue(c.Id, out var record)
+                ? c with { Desktop = record, Title = SessionRules.TitleOf(record, c.Title) }
+                : c)];
     }
 
     public ValueTask<SessionDetails> GetDetailsAsync(SessionCard card, CancellationToken ct) =>

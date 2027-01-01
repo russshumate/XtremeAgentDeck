@@ -13,6 +13,11 @@ on macOS, `~/.config/Claude` on Linux). It never writes those files.
 - **Archived on the board is archived on the board,** whatever Claude Desktop does, as before.
 - **Slot tags.** A card whose session works in a numbered slot's folder shows the slot as a tag (`start-2`), in the
   colour of its pool. Search finds it by that name.
+- **One name in both places.** A card, its slot dot, search and the companions call a session what Claude Desktop's
+  sidebar calls it. Without a name there, the card falls back to the name set in the session, then its first prompt. The
+  slot the board puts in front of a name (`auto-1 · … (auto)`) is left off the card, since the slot tag shows it, so the
+  card reads the same before and after Claude Desktop takes that name; a free slot's plain name (`Auto slot 1`) never
+  names a card.
 
 ## The helper
 
