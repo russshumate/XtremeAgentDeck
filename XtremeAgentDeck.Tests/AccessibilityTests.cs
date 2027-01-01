@@ -11,6 +11,16 @@ public class AccessibilityTests
         new("a", "Fix the login", "shop", "fix/login", "Claude Code", status, "", Now) { AgeText = "5m" };
 
     [Test]
+    public void The_short_column_names_say_they_are_columns()
+    {
+        BoardBuilder.TitleOf(SessionStatus.ReadyToReview).Should().Be("Review");
+        BoardBuilder.SpokenTitleOf(SessionStatus.ReadyToReview).Should().Be("Review column");
+        BoardBuilder.SpokenTitleOf(SessionStatus.Working).Should().Be("Working");
+        new BoardColumn(SessionStatus.ReadyToArchive, "Archive", [Card(SessionStatus.ReadyToArchive)]).SpokenName.Should().Be("Archive column, 1 card");
+        new BoardColumn(SessionStatus.NeedsYou, "Needs you", []).SpokenName.Should().Be("Needs you, 0 cards");
+    }
+
+    [Test]
     public void A_card_says_its_title_column_and_project()
     {
         CardView.SpokenNameOf(Card(SessionStatus.Working)).Should().Be("Fix the login. Working. shop, 5m ago.");
@@ -28,7 +38,7 @@ public class AccessibilityTests
     public void An_archived_card_says_so()
     {
         var card = Card(SessionStatus.ReadyToArchive) with { IsArchived = true };
-        CardView.SpokenNameOf(card).Should().Be("Fix the login. Ready to archive, archived. shop, 5m ago.");
+        CardView.SpokenNameOf(card).Should().Be("Fix the login. Archive column, archived. shop, 5m ago.");
     }
 
     [Test]

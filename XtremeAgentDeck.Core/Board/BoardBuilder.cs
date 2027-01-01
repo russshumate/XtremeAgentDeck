@@ -15,10 +15,18 @@ public static class BoardBuilder
         SessionStatus.NeedsYou => "Needs you",
         SessionStatus.Working => "Working",
         SessionStatus.Paused => "Paused",
-        SessionStatus.ReadyToReview => "Ready to review",
-        SessionStatus.ReadyToArchive => "Ready to archive",
+        SessionStatus.ReadyToReview => "Review",
+        SessionStatus.ReadyToArchive => "Archive",
         _ => status.ToString(),
     };
+
+    /// <summary>
+    /// A column's name for a screen reader: its title, with "column" after the short ones that read as a verb
+    /// alone ("Review column", "Archive column").
+    /// </summary>
+    public static string SpokenTitleOf(SessionStatus status) => status is SessionStatus.ReadyToReview or SessionStatus.ReadyToArchive
+        ? TitleOf(status) + " column"
+        : TitleOf(status);
 
     /// <summary>
     /// Builds every column, empty ones included. In <see cref="SessionStatus.NeedsYou"/> the agents blocked on

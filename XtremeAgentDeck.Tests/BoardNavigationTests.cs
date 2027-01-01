@@ -5,7 +5,7 @@ public class BoardNavigationTests
     private static readonly DateTimeOffset Now = new(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
 
     // Lane "a" comes first (an agent is blocked on you): Needs you, two Working, Done.
-    // Lane "b": Ready to review and Done.
+    // Lane "b": Review and Done.
     private static BoardView Board(params string[] folded)
     {
         SessionCard Card(string id, string project, SessionStatus status, int minutesAgo, WaitKind wait = WaitKind.None) =>
@@ -62,7 +62,7 @@ public class BoardNavigationTests
     {
         var board = Board();
 
-        // Ready to review is one column from Ready to archive and two from Working (Paused sits between).
+        // Review is one column from Archive and two from Working (Paused sits between).
         BoardNavigation.Next(board, "b-review", MoveDirection.Up).Should().Be("a-done");
         BoardNavigation.Next(board, "a-work2", MoveDirection.Down).Should().Be("b-review");
         BoardNavigation.Next(board, "a-needs", MoveDirection.Down).Should().Be("b-review", "the nearest column with cards");

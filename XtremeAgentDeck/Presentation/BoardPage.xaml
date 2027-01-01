@@ -309,7 +309,8 @@
 
     <!-- A column's header: status dot, title and card count. -->
     <DataTemplate x:Key="ColumnHeaderTemplate">
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="12,10">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Padding="12,10"
+            AutomationProperties.Name="{Binding SpokenName}">
         <controls:StatusAccent Status="{Binding Status}" Width="10" Height="10" CornerRadius="5" VerticalAlignment="Center" />
         <TextBlock Grid.Column="1" Text="{Binding Title}" Style="{StaticResource BodyStrongTextBlockStyle}" />
         <Border Grid.Column="2"
