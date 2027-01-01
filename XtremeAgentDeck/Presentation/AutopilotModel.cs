@@ -7,7 +7,7 @@ namespace XtremeAgentDeck.Presentation;
 /// The Autopilot screen: what the host does with new work on its own, and the guardrails around it. Everything here
 /// lives on the host; this screen reads it and edits it through commands, the same on the desktop and on a companion.
 /// </summary>
-public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, FeedHub Hub)
+public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, FeedHub Hub, IDispatcher Dispatcher)
 {
     /// <summary>Where the host's autopilot stands, as last heard.</summary>
     private IFeed<AutopilotState> StateNow => Feed.AsyncEnumerable(WatchState);
@@ -226,8 +226,40 @@ public partial record AutopilotModel(HostRuntime Runtime, INavigator Navigator, 
             return;
         }
 
-        await Send(new SaveHousekeepingCommand(new HousekeepingSettings { MinFreeGb = gb, AutoCleanMergedAfterDays = days }), ct);
+        await Send(new SaveHousekeepingCommand(Latest.HousekeepingSettings with { MinFreeGb = gb, AutoCleanMergedAfterDays = days }), ct);
     }
+
+    // ── Claude Desktop ──────────────────────────────────────────────────────────
+
+    /// <summary>Whether a helper listens in Claude Desktop, in a line.</summary>
+    public IFeed<string> DesktopHelperText => StateNow.Select(s => s.DesktopHelper.Text);
+
+    /// <summary>True while a helper listens.</summary>
+    public IFeed<bool> DesktopHelperListening => StateNow.Select(s => s.DesktopHelper.Listening);
+
+    /// <summary>What to ask a Claude Code session in Claude Desktop to make it the helper.</summary>
+    public IFeed<string> DesktopHelperPrompt => StateNow.Select(s => s.DesktopHelper.Prompt);
+
+    /// <summary>Whether archiving a card archives its session in Claude Desktop too, as edited.</summary>
+    public IState<bool> ArchiveInDesktop => State<bool>.Value(this, () => Latest.HousekeepingSettings.ArchiveInDesktop);
+
+    /// <summary>Copies the helper's instructions, to paste into a new Claude Code session in Claude Desktop.</summary>
+    public async ValueTask CopyHelperPrompt(CancellationToken ct)
+    {
+        var prompt = Latest.DesktopHelper.Prompt;
+        if (prompt.Length == 0)
+        {
+            await Message.UpdateAsync(_ => "The host hasn't said how to start its helper yet. Try again in a moment.", ct);
+            return;
+        }
+
+        await Dispatcher.ExecuteAsync(_ => Services.TextClipboard.Copy(prompt), ct);
+        await Message.UpdateAsync(_ => "Copied. In Claude Desktop, start a new Claude Code session, paste this as its first message, and leave it open.", ct);
+    }
+
+    /// <summary>Saves whether archiving reaches Claude Desktop.</summary>
+    public async ValueTask SaveDesktopHelper(CancellationToken ct) =>
+        await Send(new SaveHousekeepingCommand(Latest.HousekeepingSettings with { ArchiveInDesktop = await ArchiveInDesktop }), ct);
 
     // ── Triggers ────────────────────────────────────────────────────────────────
 

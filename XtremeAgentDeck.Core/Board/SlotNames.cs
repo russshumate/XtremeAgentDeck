@@ -60,6 +60,37 @@ public static class SlotNames
         return Working(pool, card.FolderSlot, key, summary);
     }
 
+    /// <summary>True when the name is the board's working name for that slot: "start-2 · …".</summary>
+    public static bool IsSlotName(string? name, string slot) =>
+        slot.Length > 0 && (name ?? "").StartsWith(slot + " \u00B7 ", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// What a session's name says it works on, without the slot this board put in front of it: "start-2 · SHOP-12 Fix
+    /// the login" and "auto-1 · SHOP-7 Nightly (auto)" give "SHOP-12 Fix the login" and "SHOP-7 Nightly"; a free slot's
+    /// plain name ("Start slot 2") gives "", since it says nothing about the session. Other names come back trimmed.
+    /// </summary>
+    public static string WorkOf(string? name)
+    {
+        var text = (name ?? "").Trim();
+        foreach (var pool in Enum.GetValues<SlotPool>())
+        {
+            var plain = $"{pool} slot ";
+            if (text.StartsWith(plain, StringComparison.OrdinalIgnoreCase) && int.TryParse(text[plain.Length..], out var n) && n > 0)
+            {
+                return "";
+            }
+        }
+
+        var dot = text.IndexOf(" \u00B7 ", StringComparison.Ordinal);
+        if (dot <= 0 || FolderPools.Numbered(text[..dot]) is null)
+        {
+            return text;
+        }
+
+        text = text[(dot + 3)..].Trim();
+        return text.EndsWith(AutoMark, StringComparison.Ordinal) ? text[..^AutoMark.Length].TrimEnd() : text;
+    }
+
     /// <summary>The summary without the key it may already start with, nor a name this board gave it before.</summary>
     private static string Clean(string? summary, string? key)
     {

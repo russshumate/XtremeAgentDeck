@@ -11,6 +11,7 @@ using XtremeAgentDeck.Core.Settings;
 //
 //   XtremeAgentDeck.Hub [--data-dir <folder>] [--claude-home <folder>] [--sample-sessions]
 //   XtremeAgentDeck.Hub --stop [--data-dir <folder>] [--sample-sessions]
+//   XtremeAgentDeck.Hub --desktop-helper wait|done|failed … [--data-dir <folder>]   (for the helper in Claude Desktop)
 //
 // One Hub runs per user and data folder. It uses the app's own data folder, so settings, paired devices, keys and
 // history are the ones you have. Claude Code runs this program too, as its hook.
@@ -24,6 +25,12 @@ if (After("--data-dir") is { } folder)
 if (args.Contains(HookInstaller.Marker))
 {
     return await HookClient.RunAsync(Console.In, Console.Out, HookEndpointInfo.DefaultPath);
+}
+
+// The helper session in Claude Desktop runs this program to wait for the board's requests and to say how each went.
+if (args.Contains(DesktopHelperClient.Marker))
+{
+    return await DesktopHelperClient.RunAsync(args, DesktopHelperClient.StandardOutput(), DesktopHelperFiles.ForCurrentUser(TimeProvider.System), TimeProvider.System, CancellationToken.None);
 }
 
 var isSample = args.Contains("--sample-sessions");

@@ -45,7 +45,8 @@ public sealed record CardData(
     ReplyReach Reach = ReplyReach.None,
     string? Question = null,
     string? Background = null,
-    Sessions.ClaudeCode.DesktopRecord? Desktop = null)
+    Sessions.ClaudeCode.DesktopRecord? Desktop = null,
+    string? DesktopAsk = null)
 {
     public static CardData From(SessionCard card) => new(
         card.Id, card.Title, card.Project, card.Branch, card.Agent, card.Status, card.Detail, card.LastActivity,
@@ -59,7 +60,8 @@ public sealed record CardData(
         // The whole question travels only while the session waits for you.
         card.Question.Length > 0 && card.Status == SessionStatus.NeedsYou ? card.Question : null,
         card.IsInBackground ? card.Background : null,
-        card.Desktop);
+        card.Desktop,
+        card.DesktopAsk.Length > 0 ? card.DesktopAsk : null);
 
     public SessionCard ToCard() => new(Id, Title, Project, Branch, Agent, Status, Detail, LastActivity)
     {
@@ -90,6 +92,7 @@ public sealed record CardData(
         Question = Question ?? "",
         Background = Background ?? "",
         Desktop = Desktop,
+        DesktopAsk = DesktopAsk ?? "",
     };
 }
 

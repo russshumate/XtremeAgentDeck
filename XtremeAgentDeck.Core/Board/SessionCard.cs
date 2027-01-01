@@ -82,8 +82,14 @@ public sealed record SessionCard(
     /// <summary>True when the board waits for Claude Desktop to catch up with an archive or a put back.</summary>
     public bool HasDesktopNote => DesktopNote.Length > 0;
 
-    /// <summary>The mark next to an archived card: "Archiving…" while Claude Desktop hasn't caught up, else "Archived".</summary>
-    public string ArchivedText => HasDesktopNote && IsArchived ? "Archiving\u2026" : "Archived";
+    /// <summary>
+    /// What the host says about the session's request to Claude Desktop, when it has one: "Archiving in Claude Desktop…",
+    /// "Not archived in Claude Desktop: no helper is running.", or why Claude Desktop refused. Blank otherwise.
+    /// </summary>
+    public string DesktopAsk { get; init; } = "";
+
+    /// <summary>The mark next to an archived card: "Archiving…" while the helper archives it in Claude Desktop, else "Archived".</summary>
+    public string ArchivedText => IsArchived && DesktopNote == Sessions.ClaudeCode.DesktopRequests.ArchivingNote ? "Archiving\u2026" : "Archived";
 
     /// <summary>
     /// The agent tool's app that has this session selected now, the one you are looking at there ("Claude Desktop");

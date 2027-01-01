@@ -294,6 +294,15 @@ public static partial class SessionRules
         ?? (folder.Length > 0 ? Path.GetFileName(folder.TrimEnd('\\', '/')) : "Untitled session");
 
     /// <summary>
+    /// The card's name with Claude Desktop's record in hand: the name its sidebar shows wins, so a session is called the
+    /// same in both places, then <paramref name="title"/> (<see cref="TitleOf(LiveSession?, TranscriptSummary, string)"/>).
+    /// The slot this board put in front of a name is left out, and a free slot's plain name ("Auto slot 1") doesn't count,
+    /// so a slot-first name the board asked for reads the same on the card before and after Claude Desktop applies it.
+    /// </summary>
+    public static string TitleOf(DesktopRecord? desktop, string title) =>
+        XtremeAgentDeck.Core.Board.SlotNames.WorkOf(desktop?.Title) is { Length: > 0 } name ? name : title;
+
+    /// <summary>
     /// The project a folder belongs to. A worktree under ".claude/worktrees" belongs to the
     /// repository that holds it.
     /// </summary>

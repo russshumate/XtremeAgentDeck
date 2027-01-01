@@ -62,6 +62,9 @@ public sealed record AutopilotState
 
     public HousekeepingSettings HousekeepingSettings { get; init; } = new();
 
+    /// <summary>The helper in Claude Desktop: whether one listens, how many requests wait, and how to start one.</summary>
+    public DesktopHelperState DesktopHelper { get; init; } = new();
+
     /// <summary>What the agents cost today, estimated at API prices.</summary>
     public decimal SpentToday { get; init; }
 
@@ -792,6 +795,34 @@ public sealed class Autopilot : IHostAutomation
 
     // The sessions archived on this desktop, as last read: an archived session holds no slot.
     private IReadOnlySet<string> _archivedIds = new HashSet<string>();
+    private DesktopHelperState _desktopHelper = new();
+    private ImmutableDictionary<string, string> _desktopAsks = ImmutableDictionary<string, string>.Empty;
+
+    /// <summary>
+    /// Takes what the host knows of the helper in Claude Desktop, and what each card waiting on it should say. Companions
+    /// hear of it, and the cards are published again, only when something changed.
+    /// </summary>
+    public void SetDesktopHelper(DesktopHelperState state, ImmutableDictionary<string, string> asks)
+    {
+        bool stateChanged, asksChanged;
+        lock (_gate)
+        {
+            stateChanged = state != _desktopHelper;
+            asksChanged = asks.Count != _desktopAsks.Count || asks.Any(a => !_desktopAsks.TryGetValue(a.Key, out var v) || v != a.Value);
+            _desktopHelper = state;
+            _desktopAsks = asks;
+        }
+
+        if (asksChanged)
+        {
+            _engine.Republish();
+        }
+
+        if (stateChanged)
+        {
+            Announce();
+        }
+    }
 
     // The sessions on the Shelf, as last read: a shelved session holds a Long slot.
     private IReadOnlySet<string> _shelvedIds = new HashSet<string>();
@@ -1008,7 +1039,14 @@ public sealed class Autopilot : IHostAutomation
             preparing = [.. _preparing.Values];
         }
 
-        if (memory.Started.IsEmpty && memory.Queue.IsEmpty && heavy.Waiting.IsEmpty && _follower is null && preparing.Count == 0 && memory.SetupNotes.IsEmpty)
+        ImmutableDictionary<string, string> asks;
+        lock (_gate)
+        {
+            asks = _desktopAsks;
+        }
+
+        if (memory.Started.IsEmpty && memory.Queue.IsEmpty && heavy.Waiting.IsEmpty && _follower is null && preparing.Count == 0 && memory.SetupNotes.IsEmpty
+            && asks.IsEmpty)
         {
             return cards;
         }
@@ -1030,6 +1068,9 @@ public sealed class Autopilot : IHostAutomation
             {
                 c = Settle(c with { Progress = progress }, progress);
             }
+
+            // What its request to Claude Desktop is waiting on, for the card to say.
+            c = c with { DesktopAsk = asks.TryGetValue(c.Id, out var ask) ? ask : "" };
 
             return waitingForBuild.Contains(c.Id)
                 ? c with { Detail = $"Waiting for a build slot ({heavy.Running.Count} of {heavy.Max} builds and test runs running)", Waiting = WaitingFor.BuildSlot }
@@ -1147,6 +1188,7 @@ public sealed class Autopilot : IHostAutomation
                         [new(SlotPool.Start, start, _limits.MaxStart), new(SlotPool.Long, @long, _limits.MaxLong), new(SlotPool.Auto, auto, _limits.MaxAuto)]),
                 },
                 HousekeepingSettings = _housekeepingSettings,
+                DesktopHelper = _desktopHelper,
                 Running = start + @long + auto,
                 RunningStart = start,
                 RunningLong = @long,
@@ -1531,9 +1573,12 @@ public sealed class Autopilot : IHostAutomation
 
         await _settings.SaveAsync(HousekeepingSettings.Section, settings, ct);
         Announce();
-        return CommandResult.Ok(settings.AutoCleanMergedAfterDays > 0
+        var desktop = settings.ArchiveInDesktop
+            ? " Archiving a card archives its session in Claude Desktop too, through the helper."
+            : " Archiving stays on the board: Claude Desktop keeps its sessions.";
+        return CommandResult.Ok((settings.AutoCleanMergedAfterDays > 0
             ? $"Saved: merged worktrees are cleaned up on their own after {settings.AutoCleanMergedAfterDays} days; a warning under {settings.MinFreeGb} GB free."
-            : $"Saved: worktrees are cleaned up only when you say; a warning under {settings.MinFreeGb} GB free.");
+            : $"Saved: worktrees are cleaned up only when you say; a warning under {settings.MinFreeGb} GB free.") + desktop);
     }
 
     /// <summary>What the agent is told when you send its work back.</summary>

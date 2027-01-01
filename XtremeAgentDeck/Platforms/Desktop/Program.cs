@@ -20,6 +20,21 @@ internal class Program
                 Console.In, Console.Out, XtremeAgentDeck.Core.Sessions.ClaudeCode.HookEndpointInfo.DefaultPath).GetAwaiter().GetResult());
         }
 
+        // The helper session in Claude Desktop runs this program to wait for the board's requests and to say how each
+        // went: no window.
+        if (args.Contains(XtremeAgentDeck.Core.Sessions.ClaudeCode.DesktopHelperClient.Marker))
+        {
+            var at = Array.IndexOf(args, "--data-dir");
+            if (at >= 0 && at + 1 < args.Length)
+            {
+                XtremeAgentDeck.Core.Settings.AppData.UseFolder(args[at + 1]);
+            }
+
+            var time = TimeProvider.System;
+            Environment.Exit(XtremeAgentDeck.Core.Sessions.ClaudeCode.DesktopHelperClient.RunAsync(
+                args, XtremeAgentDeck.Core.Sessions.ClaudeCode.DesktopHelperClient.StandardOutput(), XtremeAgentDeck.Core.Sessions.ClaudeCode.DesktopHelperFiles.ForCurrentUser(time), time, CancellationToken.None).GetAwaiter().GetResult());
+        }
+
         // Before anything else opens: the installer may only want an answer.
         InstalledApp.AnswerInstaller();
 

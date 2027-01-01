@@ -339,3 +339,9 @@ A card whose session works in a numbered slot's folder (`start-N`, `auto-N`, `lo
 
 - `slot-tag-search.png`: search for "start-4" narrows the board to "Encrypt messages end to end", waiting in Ready to review, with its pink `start-4` tag above its "Start 4 of 6 · waiting" slot line.
 - `slot-tag-phone.png`: at phone width, the card of "Pair a phone with the host" with its yellow `auto-2` tag (the card alone, drawn on a transparent background, since the header fills a phone's first screen).
+
+## 2026-12-31-desktop-helper
+
+Archiving a card can now archive its session in Claude Desktop too, and putting a card back can put it back there. Slot sessions get their slot-first names in Claude Desktop the same way. Claude Desktop can only be changed by Claude's own session tools, so a helper does it: a Claude Code session in Claude Desktop, started from the instructions the Autopilot page copies. It waits in a background command that writes a heartbeat and uses no agent usage, wakes when the board asks something, acts only on checked requests, and says how each went. The Autopilot page shows whether a helper is listening. Archiving in Claude Desktop is off until it is turned on there, under a warning about worktrees and side sessions. The shot uses the made-up sample sessions (`--sample-sessions`) and was taken by the app's own UI check with `XTREMEAGENTDECK_UI_SHOTS`.
+
+- `desktop-helper-autopilot.png`: the Claude Desktop section of the Autopilot page. No helper runs in the samples; the setting is off, with its warning, the helper's instructions, and the buttons to copy them and save.

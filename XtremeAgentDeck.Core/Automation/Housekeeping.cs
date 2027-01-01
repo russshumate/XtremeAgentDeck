@@ -102,6 +102,12 @@ public sealed record HousekeepingSettings
 
     /// <summary>Clean up merged worktrees on their own after this many days; 0 to never (the default).</summary>
     public int AutoCleanMergedAfterDays { get; init; }
+
+    /// <summary>
+    /// True when archiving a card archives its session in Claude Desktop too, and putting it back puts it back there,
+    /// through the helper session (see <see cref="Sessions.ClaudeCode.DesktopHelperState"/>). Off by default.
+    /// </summary>
+    public bool ArchiveInDesktop { get; init; }
 }
 
 /// <summary>Finds the worktrees made for sessions, measures them, and removes the ones that may go.</summary>
