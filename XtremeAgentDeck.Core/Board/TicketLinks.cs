@@ -56,7 +56,7 @@ public static class TicketLinks
     }
 
     /// <summary>
-    /// Keeps work tied to an open ticket out of Ready to archive: such a card goes back to Ready to review (or to Needs
+    /// Keeps work tied to an open ticket out of Archive: such a card goes back to Review (or to Needs
     /// you, when its session asks to be archived), saying which ticket is still open. Only tickets the feed knows about are checked.
     /// </summary>
     public static ImmutableList<SessionCard> Settle(IEnumerable<SessionCard> cards, IEnumerable<FeedItem> items)

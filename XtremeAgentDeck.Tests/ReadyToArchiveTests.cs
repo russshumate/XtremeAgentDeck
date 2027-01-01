@@ -5,7 +5,7 @@ using XtremeAgentDeck.Core.Sessions.Git;
 
 namespace XtremeAgentDeck.Tests;
 
-/// <summary>Only work that has nothing left to do reaches Ready to archive.</summary>
+/// <summary>Only work that has nothing left to do reaches the Archive column.</summary>
 public class ReadyToArchiveTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 27, 12, 0, 0, TimeSpan.Zero);
@@ -27,9 +27,9 @@ public class ReadyToArchiveTests
     }
 
     [Test]
-    public void The_column_is_called_ready_to_archive()
+    public void The_column_is_called_archive()
     {
-        BoardBuilder.TitleOf(SessionStatus.ReadyToArchive).Should().Be("Ready to archive");
+        BoardBuilder.TitleOf(SessionStatus.ReadyToArchive).Should().Be("Archive");
         BoardBuilder.ColumnOrder[^1].Should().Be(SessionStatus.ReadyToArchive);
     }
 

@@ -365,7 +365,7 @@ public partial record BoardModel(
 
     /// <summary>
     /// The sessions in the scope. Everything else on the screen derives from it. Work tied to a ticket the
-    /// feed shows as open is kept out of Ready to archive. The sessions you paused come from the host already in Paused.
+    /// feed shows as open is kept out of Archive. The sessions you paused come from the host already in Paused.
     /// </summary>
     /// <remarks>Each card gets the tickets it works on, with their status and epic, looked up by the feed's sources.</remarks>
     private IFeed<IImmutableList<SessionCard>> Sessions =>

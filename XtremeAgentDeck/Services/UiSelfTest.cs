@@ -33,7 +33,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
         {
             await WaitFor(() => Text("BoardSummary").Contains("needs you"), "the board summary");
             await WaitFor(() => VisibleCards().Count == 12, "the twelve sample cards");
-            Expect(Text("BoardSummary"), "4 needs you", "3 working", "2 ready to review", "3 ready to archive");
+            Expect(Text("BoardSummary"), "4 needs you", "3 working", "2 review", "3 archive");
             var asks = VisibleCards().Select(b => (CardView)b.DataContext).Single(c => c.Title == "Publish the roadmap page");
             Same((asks.Status, asks.HasWait), (SessionStatus.ReadyToArchive, false),
                 "a shipped session that only asks to be archived: ready to archive, with no question");
@@ -128,7 +128,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
             await WaitFor(() => Find("CardProgress").Any(e => e.DataContext is CardView { ProgressText: "PR #33 · checks passed · approved · merged · deployed to production · DECK-33 closed" }),
                 "PR #33 merged, deployed and its ticket closed");
             await Shot("work-followed-to-the-finish");
-            Expect(Text("BoardSummary"), "2 ready to review", "3 ready to archive");
+            Expect(Text("BoardSummary"), "2 review", "3 archive");
         });
 
         await Check("A card's details open beside the board, with a reply box", async () =>
@@ -356,7 +356,7 @@ public sealed class UiSelfTest(Window window, string reportPath)
 
         await Check("A card in a numbered slot's folder shows the slot as a tag in its pool's colour, in any column, found by search, on a phone too", async () =>
         {
-            // The samples: "Pair a phone with the host" works in auto-2 (Working), "Encrypt messages end to end" in start-4 (Ready to review).
+            // The samples: "Pair a phone with the host" works in auto-2 (Working), "Encrypt messages end to end" in start-4 (Review).
             FrameworkElement? Tag(string title) => Find("CardFolderSlot").FirstOrDefault(t => t.DataContext is CardView c && c.Title == title && IsVisible(t));
             await WaitFor(() => Tag("Pair a phone with the host") is not null && Tag("Encrypt messages end to end") is not null, "the slot tags on both cards");
             Same(Find("CardFolderSlot").Count(IsVisible), 2, "cards showing a slot tag: the ones in auto-2 and start-4");

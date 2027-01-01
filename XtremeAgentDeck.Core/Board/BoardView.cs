@@ -234,7 +234,7 @@ public sealed class CardView(SessionCard card) : ObservableObject
     /// <inheritdoc cref="SpokenName"/>
     public static string SpokenNameOf(SessionCard card)
     {
-        var state = card.StatusTitle;
+        var state = BoardBuilder.SpokenTitleOf(card.Status);
         if (card.Status == SessionStatus.NeedsYou && card.WaitText.Length > 0)
         {
             state += ": " + card.WaitText;

@@ -163,7 +163,7 @@ public sealed record SessionCard(
     /// <summary>True when the paused card says what it waits for.</summary>
     public bool HasPauseNote => IsPaused && PauseNote.Length > 0;
 
-    /// <summary>The name of the card's column, such as "Ready to review".</summary>
+    /// <summary>The name of the card's column, such as "Review".</summary>
     public string StatusTitle => BoardBuilder.TitleOf(Status);
 
     /// <summary>How the session said it finished, when it ended with a report line ("Report: ready to ship").</summary>
@@ -317,13 +317,13 @@ public sealed record SessionCard(
 
     /// <summary>
     /// True when the session's last words only ask whether to archive it ("Archive this session?"). Such a card is in
-    /// Ready to archive once its work has shipped; while the work hasn't, the question is yours and it stays in Needs you.
+    /// Archive once its work has shipped; while the work hasn't, the question is yours and it stays in Needs you.
     /// </summary>
     public bool AsksToArchive { get; init; }
 
     /// <summary>
     /// The card for work found not to have shipped, saying why: back to Needs you with its question when it
-    /// <see cref="AsksToArchive"/>, else in Ready to review.
+    /// <see cref="AsksToArchive"/>, else in Review.
     /// </summary>
     public SessionCard NotShipped(string why)
     {

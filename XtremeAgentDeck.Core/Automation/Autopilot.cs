@@ -1101,7 +1101,7 @@ public sealed class Autopilot : IHostAutomation
 
     /// <summary>
     /// A card is done when its work is, not when its session ends: work whose pull request isn't merged (or whose ticket
-    /// is open) stays in Ready to review, and work that is merged with its ticket closed is ready to archive, unless the
+    /// is open) stays in Review, and work that is merged with its ticket closed is ready to archive, unless the
     /// session left uncommitted changes behind. A session that asks to be archived waits in Needs you until its work is done.
     /// </summary>
     public static SessionCard Settle(SessionCard card, WorkProgress progress)
